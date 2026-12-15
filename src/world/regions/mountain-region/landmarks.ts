@@ -1,0 +1,204 @@
+import * as THREE from 'three';
+import type { CircleCollider } from '../../../types/world';
+import {
+  MOUNTAIN_OVERLOOK,
+  TUNNEL_CEILING_CLEARANCE,
+  TUNNEL_FLOOR_Y,
+  TUNNEL_PORTAL_HALF_X,
+  TUNNEL_Z,
+} from '../../terrainMath';
+
+/** Builds the stone Hill Tunnel (portals, interior arch vault, wall lanterns) and Mountain Overlook monument. */
+export function createMountainLandmarks(scene: THREE.Scene): CircleCollider[] {
+  const group = new THREE.Group();
+  group.name = 'MountainLandmarks';
+  const colliders: CircleCollider[] = [];
+
+  const stoneMat = new THREE.MeshStandardMaterial({
+    color: '#767c83',
+    roughness: 0.92,
+    metalness: 0.04,
+    flatShading: true,
+  });
+
+  const darkStoneMat = new THREE.MeshStandardMaterial({
+    color: '#464c54',
+    roughness: 0.95,
+    metalness: 0.05,
+    flatShading: true,
+    side: THREE.DoubleSide,
+  });
+
+  const portalAccentMat = new THREE.MeshStandardMaterial({
+    color: '#9ba1a8',
+    roughness: 0.88,
+    metalness: 0.05,
+    flatShading: true,
+  });
+
+  const lanternGlowMat = new THREE.MeshStandardMaterial({
+    color: '#fff1b5',
+    emissive: '#ffbf54',
+    emissiveIntensity: 1.5,
+    roughness: 0.25,
+    metalness: 0.05,
+    flatShading: true,
+  });
+
+  // Interior arched tunnel barrel vault spanning [-TUNNEL_PORTAL_HALF_X, +TUNNEL_PORTAL_HALF_X]
+  const tunnelLen = TUNNEL_PORTAL_HALF_X * 2 + 1.0;
+  const vaultRadius = 4.65;
+  const vaultGeo = new THREE.CylinderGeometry(
+    vaultRadius,
+    vaultRadius,
+    tunnelLen,
+    10,
+    1,
+    true,
+    0,
+    Math.PI,
+  );
+  // Rotate so cylinder runs along X and the half-circle arch opens downward (-Y)
+  vaultGeo.rotateZ(Math.PI * 0.5);
+  vaultGeo.rotateX(-Math.PI * 0.5);
+
+  const vaultMesh = new THREE.Mesh(vaultGeo, darkStoneMat);
+  vaultMesh.position.set(0, TUNNEL_FLOOR_Y + 0.65, TUNNEL_Z);
+  vaultMesh.receiveShadow = true;
+  group.add(vaultMesh);
+
+  // Side base curb walls inside the tunnel bore
+  const wallGeo = new THREE.BoxGeometry(tunnelLen, 1.3, 0.75);
+  for (const side of [-1, 1] as const) {
+    const wall = new THREE.Mesh(wallGeo, darkStoneMat);
+    wall.position.set(0, TUNNEL_FLOOR_Y + 0.65, TUNNEL_Z + side * (vaultRadius - 0.2));
+    wall.receiveShadow = true;
+    group.add(wall);
+  }
+
+  // Interior warm wall lanterns + single centered fill light (no shadow casting for FPS)
+  const lanternGeo = new THREE.BoxGeometry(0.45, 0.3, 0.22);
+  for (let x = -18; x <= 18; x += 9) {
+    for (const side of [-1, 1] as const) {
+      const lantern = new THREE.Mesh(lanternGeo, lanternGlowMat);
+      lantern.position.set(x, TUNNEL_FLOOR_Y + 2.85, TUNNEL_Z + side * 4.15);
+      group.add(lantern);
+    }
+  }
+
+  const tunnelLight = new THREE.PointLight('#ffcf7a', 18, 42, 1.3);
+  tunnelLight.position.set(0, TUNNEL_FLOOR_Y + TUNNEL_CEILING_CLEARANCE - 1.1, TUNNEL_Z);
+  tunnelLight.castShadow = false;
+  group.add(tunnelLight);
+
+  // Stone portal facades & wing walls at West (-24) and East (+24)
+  for (const dir of [-1, 1] as const) {
+    const px = dir * TUNNEL_PORTAL_HALF_X;
+    const portalGroup = new THREE.Group();
+    portalGroup.position.set(px, TUNNEL_FLOOR_Y, TUNNEL_Z);
+
+    // Tall side stone buttresses flanking the tunnel mouth
+    for (const side of [-1, 1] as const) {
+      const buttress = new THREE.Mesh(new THREE.BoxGeometry(2.6, 6.4, 3.2), stoneMat);
+      buttress.position.set(0, 3.1, side * 5.8);
+      buttress.castShadow = true;
+      buttress.receiveShadow = true;
+      portalGroup.add(buttress);
+
+      colliders.push({
+        x: px,
+        z: TUNNEL_Z + side * 5.6,
+        radius: 1.55,
+      });
+    }
+
+    // Overhead stone lintel header connecting the buttresses above the arch
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(2.8, 2.3, 14.8), stoneMat);
+    lintel.position.set(0, TUNNEL_CEILING_CLEARANCE + 0.95, 0);
+    lintel.castShadow = true;
+    lintel.receiveShadow = true;
+    portalGroup.add(lintel);
+
+    const keystone = new THREE.Mesh(new THREE.BoxGeometry(3.1, 1.1, 2.0), portalAccentMat);
+    keystone.position.set(dir * 0.2, TUNNEL_CEILING_CLEARANCE + 0.3, 0);
+    portalGroup.add(keystone);
+
+    group.add(portalGroup);
+  }
+
+  // Faceted low-poly hill cap bridging smoothly over the tunnel vault between the flanking hills
+  const capW = TUNNEL_PORTAL_HALF_X * 2 - 1.2;
+  const capD = 24;
+  const capBase = new THREE.PlaneGeometry(capW, capD, 16, 10);
+  capBase.rotateX(-Math.PI / 2);
+  const capPos = capBase.attributes.position;
+  if (capPos) {
+    for (let i = 0; i < capPos.count; i++) {
+      const lx = capPos.getX(i);
+      const lz = capPos.getZ(i);
+      const xNorm = Math.min(1, Math.abs(lx) / (capW * 0.5));
+      const zNorm = Math.min(1, Math.abs(lz) / (capD * 0.5));
+      const archLift = (1 - xNorm * xNorm * 0.62) * (1 - zNorm * zNorm * 0.48);
+      const ridgeNoise = Math.sin(lx * 0.28 + lz * 0.21) * 0.85 + Math.cos(lx * 0.19) * 0.55;
+      const worldY = TUNNEL_FLOOR_Y + TUNNEL_CEILING_CLEARANCE + 1.1 + archLift * 8.5 + ridgeNoise;
+      capPos.setY(i, worldY);
+    }
+  }
+  const capGeo = capBase.toNonIndexed();
+  capBase.dispose();
+  capGeo.computeVertexNormals();
+
+  const cPos = capGeo.attributes.position;
+  if (cPos) {
+    const colors = new Float32Array(cPos.count * 3);
+    const hillGreen = new THREE.Color('#4aa248');
+    const rockGray = new THREE.Color('#7f858b');
+    const triColor = new THREE.Color();
+    for (let i = 0; i < cPos.count; i += 3) {
+      const avgY = (cPos.getY(i) + cPos.getY(i + 1) + cPos.getY(i + 2)) / 3;
+      const t = Math.max(0, Math.min(1, (avgY - 9.5) / 6.5));
+      triColor.copy(hillGreen).lerp(rockGray, t);
+      for (let v = 0; v < 3; v++) {
+        const idx = (i + v) * 3;
+        colors[idx] = triColor.r;
+        colors[idx + 1] = triColor.g;
+        colors[idx + 2] = triColor.b;
+      }
+    }
+    capGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  }
+
+  const capMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.94,
+    metalness: 0.02,
+    flatShading: true,
+  });
+  const capMesh = new THREE.Mesh(capGeo, capMat);
+  capMesh.position.set(0, 0, TUNNEL_Z);
+  capMesh.castShadow = true;
+  capMesh.receiveShadow = true;
+  group.add(capMesh);
+
+  // Mountain Overlook stone cairn / monument on the summit loop
+  const overlookGroup = new THREE.Group();
+  overlookGroup.position.set(MOUNTAIN_OVERLOOK.x, MOUNTAIN_OVERLOOK.y, MOUNTAIN_OVERLOOK.z);
+
+  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.7, 0.7, 8), stoneMat);
+  plinth.position.y = 0.35;
+  plinth.castShadow = true;
+  plinth.receiveShadow = true;
+  overlookGroup.add(plinth);
+
+  const obelisk = new THREE.Mesh(new THREE.ConeGeometry(0.75, 3.2, 4), portalAccentMat);
+  obelisk.position.y = 2.3;
+  obelisk.rotation.y = Math.PI / 4;
+  obelisk.castShadow = true;
+  overlookGroup.add(obelisk);
+
+  group.add(overlookGroup);
+  colliders.push({ x: MOUNTAIN_OVERLOOK.x, z: MOUNTAIN_OVERLOOK.z, radius: 2.6 });
+
+  scene.add(group);
+  return colliders;
+}

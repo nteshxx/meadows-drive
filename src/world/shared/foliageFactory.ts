@@ -220,3 +220,86 @@ export function buildDriftwoodLogs(
   if (logMesh) parent.add(logMesh);
   return colliders;
 }
+
+export interface PineTreeOptions {
+  palette: readonly THREE.Color[];
+  snowTop?: boolean;
+}
+
+/** Builds multi-tiered low-poly instanced pine trees (with optional snow-dusted upper cones). */
+export function buildPineTrees(
+  parent: THREE.Group,
+  placements: readonly PropPlacement[],
+  options: PineTreeOptions,
+  rand: () => number,
+): CircleCollider[] {
+  if (placements.length === 0) return [];
+  const colliders: CircleCollider[] = [];
+  const dummy = new THREE.Object3D();
+
+  const trunkMatrices: THREE.Matrix4[] = [];
+  const coneMatrices: THREE.Matrix4[] = [];
+  const coneColors: THREE.Color[] = [];
+  const snowColor = new THREE.Color('#eef6fc');
+
+  for (const p of placements) {
+    const trunkH = 1.85 * p.scale;
+    dummy.position.set(p.x, p.y + trunkH * 0.48, p.z);
+    dummy.rotation.set(0, p.yaw, 0);
+    dummy.scale.set(0.28 * p.scale, trunkH, 0.28 * p.scale);
+    dummy.updateMatrix();
+    trunkMatrices.push(dummy.matrix.clone());
+
+    const baseColor =
+      options.palette[Math.floor(rand() * options.palette.length)] ?? options.palette[0];
+    const tiers = [
+      { yOffset: trunkH * 0.72, radius: 1.55 * p.scale, height: 2.25 * p.scale, snow: false },
+      { yOffset: trunkH * 1.38, radius: 1.2 * p.scale, height: 1.95 * p.scale, snow: false },
+      {
+        yOffset: trunkH * 1.98,
+        radius: 0.85 * p.scale,
+        height: 1.65 * p.scale,
+        snow: options.snowTop ?? false,
+      },
+    ];
+
+    for (const tier of tiers) {
+      dummy.position.set(p.x, p.y + tier.yOffset + tier.height * 0.45, p.z);
+      dummy.rotation.set(0, p.yaw, 0);
+      dummy.scale.set(tier.radius, tier.height, tier.radius);
+      dummy.updateMatrix();
+      coneMatrices.push(dummy.matrix.clone());
+      coneColors.push(tier.snow ? snowColor : (baseColor ?? snowColor));
+    }
+
+    colliders.push({ x: p.x, z: p.z, radius: 0.65 * p.scale });
+  }
+
+  const trunkMat = new THREE.MeshStandardMaterial({
+    color: '#6b472f',
+    roughness: 0.94,
+    metalness: 0,
+    flatShading: true,
+  });
+  const coneMat = new THREE.MeshStandardMaterial({
+    roughness: 0.85,
+    metalness: 0,
+    flatShading: true,
+  });
+
+  const trunkMesh = buildInstancedMesh(
+    new THREE.CylinderGeometry(0.75, 1.0, 1, 6),
+    trunkMat,
+    trunkMatrices,
+  );
+  const coneMesh = buildInstancedMesh(
+    new THREE.ConeGeometry(1, 1, 6),
+    coneMat,
+    coneMatrices,
+    coneColors,
+  );
+
+  if (trunkMesh) parent.add(trunkMesh);
+  if (coneMesh) parent.add(coneMesh);
+  return colliders;
+}

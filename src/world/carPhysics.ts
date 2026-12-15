@@ -8,6 +8,8 @@ import {
   getTerrainHeight,
   PLAYABLE_RADIUS,
   ROAD_HALF_WIDTH,
+  TUNNEL_PORTAL_HALF_X,
+  TUNNEL_Z,
   WATER_LEVEL,
 } from './terrainMath';
 
@@ -182,6 +184,18 @@ export function stepCarPhysics(
           }
           state.speed *= 0.85;
         }
+      }
+    }
+
+    // Hill tunnel inner wall clamping
+    if (
+      state.surface === 'tunnel' ||
+      (Math.abs(nextX) < TUNNEL_PORTAL_HALF_X && Math.abs(state.z - TUNNEL_Z) < 5.0)
+    ) {
+      const maxOffset = ROAD_HALF_WIDTH - 0.6;
+      if (Math.abs(nextZ - TUNNEL_Z) > maxOffset) {
+        nextZ = TUNNEL_Z + Math.sign(nextZ - TUNNEL_Z) * maxOffset;
+        state.speed *= 0.82;
       }
     }
 

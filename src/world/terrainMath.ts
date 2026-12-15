@@ -241,16 +241,130 @@ export const WEST_CONNECTOR_SAMPLES: RoadSample[] = buildOpenRoadSamples(
   36,
 );
 
+export function buildOpen3DRoadSamples(
+  controlPoints: [number, number, number][],
+  segments: number,
+): RoadSample[] {
+  const vectors = controlPoints.map(([x, y, z]) => new THREE.Vector3(x, y, z));
+  const curve = new THREE.CatmullRomCurve3(vectors, false, 'centripetal', 0.5);
+  const samples: RoadSample[] = [];
+
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments;
+    const pt = curve.getPointAt(t);
+    const tan = curve.getTangentAt(t);
+    const len2D = Math.hypot(tan.x, tan.z) || 1;
+    samples.push({
+      x: pt.x,
+      z: pt.z,
+      y: pt.y,
+      tx: tan.x / len2D,
+      tz: tan.z / len2D,
+      isBridge: false,
+    });
+  }
+  return samples;
+}
+
+export const TUNNEL_Z = -212;
+export const TUNNEL_PORTAL_HALF_X = 24;
+export const TUNNEL_FLOOR_Y = 1.65;
+export const TUNNEL_CEILING_CLEARANCE = 5.4;
+
 const northEastExitStart = findClosestSamplePoint(HIGHWAY_RING_SAMPLES, 54, -128);
+export const MOUNTAIN_JUNCTION_POINT: [number, number] = [northEastExitStart[0] + 6, -172];
 export const NORTH_EAST_CONNECTOR_SAMPLES: RoadSample[] = buildOpenRoadSamples(
-  [northEastExitStart, [northEastExitStart[0] + 4, -150], [northEastExitStart[0] + 6, -172]],
+  [northEastExitStart, [northEastExitStart[0] + 4, -150], MOUNTAIN_JUNCTION_POINT],
   18,
 );
 
 const northWestExitStart = findClosestSamplePoint(HIGHWAY_RING_SAMPLES, -54, -128);
+export const PINE_JUNCTION_POINT: [number, number] = [northWestExitStart[0] - 6, -172];
 export const NORTH_WEST_CONNECTOR_SAMPLES: RoadSample[] = buildOpenRoadSamples(
-  [northWestExitStart, [northWestExitStart[0] - 4, -150], [northWestExitStart[0] - 6, -172]],
+  [northWestExitStart, [northWestExitStart[0] - 4, -150], PINE_JUNCTION_POINT],
   18,
+);
+
+export const PINE_FOREST_LOOP_SAMPLES: RoadSample[] = buildClosedLoopSamples(
+  [
+    PINE_JUNCTION_POINT,
+    [-102, -182],
+    [-132, -214],
+    [-108, -252],
+    [-66, -246],
+    [-44, TUNNEL_Z],
+    [-48, -188],
+  ],
+  140,
+);
+
+function buildStraightTunnelSamples(
+  startX: number,
+  endX: number,
+  segments: number,
+  startY: number,
+  endY: number,
+): RoadSample[] {
+  const samples: RoadSample[] = [];
+  for (let i = 0; i <= segments; i++) {
+    const u = i / segments;
+    const smoothU = u * u * (3 - 2 * u);
+    samples.push({
+      x: startX + (endX - startX) * u,
+      z: TUNNEL_Z,
+      y: startY + (endY - startY) * smoothU,
+      tx: 1,
+      tz: 0,
+      isBridge: false,
+    });
+  }
+  return samples;
+}
+
+export const TUNNEL_WEST_APPROACH_SAMPLES: RoadSample[] = buildStraightTunnelSamples(
+  -44,
+  -TUNNEL_PORTAL_HALF_X,
+  14,
+  ROAD_BASE_Y,
+  TUNNEL_FLOOR_Y,
+);
+
+export const HILL_TUNNEL_SAMPLES: RoadSample[] = buildStraightTunnelSamples(
+  -TUNNEL_PORTAL_HALF_X - 0.5,
+  TUNNEL_PORTAL_HALF_X + 0.5,
+  24,
+  TUNNEL_FLOOR_Y,
+  TUNNEL_FLOOR_Y,
+);
+
+export const TUNNEL_EAST_APPROACH_SAMPLES: RoadSample[] = buildStraightTunnelSamples(
+  TUNNEL_PORTAL_HALF_X,
+  44,
+  14,
+  TUNNEL_FLOOR_Y,
+  TUNNEL_FLOOR_Y,
+);
+
+export const MOUNTAIN_OVERLOOK = { x: -16, y: 16.5, z: -272 } as const;
+
+export const MOUNTAIN_SWITCHBACK_SAMPLES: RoadSample[] = buildOpen3DRoadSamples(
+  [
+    [MOUNTAIN_JUNCTION_POINT[0], ROAD_BASE_Y, MOUNTAIN_JUNCTION_POINT[1]],
+    [58, 0.85, -194],
+    [44, TUNNEL_FLOOR_Y, TUNNEL_Z],
+    [76, 3.0, -216],
+    [108, 4.9, -230],
+    [72, 7.0, -246],
+    [38, 9.0, -256],
+    [76, 11.4, -270],
+    [48, 13.8, -285],
+    [14, 15.6, -284],
+    [-8, 16.5, -282],
+    [-22, 16.5, -274],
+    [-14, 16.5, -264],
+    [4, 16.5, -267],
+  ],
+  180,
 );
 
 function getCoastalBridgeArchY(x: number, startX: number, endX: number): number {
@@ -368,6 +482,42 @@ export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
     id: 'coastal-loop',
     samples: COASTAL_LOOP_SAMPLES,
     closed: true,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'pine-forest-loop',
+    samples: PINE_FOREST_LOOP_SAMPLES,
+    closed: true,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'tunnel-west-approach',
+    samples: TUNNEL_WEST_APPROACH_SAMPLES,
+    closed: false,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'hill-tunnel',
+    samples: HILL_TUNNEL_SAMPLES,
+    closed: false,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'tunnel',
+    isTunnel: true,
+  },
+  {
+    id: 'tunnel-east-approach',
+    samples: TUNNEL_EAST_APPROACH_SAMPLES,
+    closed: false,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'mountain-switchbacks',
+    samples: MOUNTAIN_SWITCHBACK_SAMPLES,
+    closed: false,
     halfWidth: ROAD_HALF_WIDTH,
     surface: 'road',
   },
@@ -566,7 +716,21 @@ export function getCoastalSandBlend(x: number, z: number): number {
   return latFade * northFade;
 }
 
-/** Underlying natural terrain height (riverbed, lake basin, southern sea, headland, meadows, perimeter hills). */
+/** Returns 0..1 blend weight for the northern Pine Forest biome. */
+export function getPineForestBlend(x: number, z: number): number {
+  const xMask = smoothstep(-165, -125, x) * (1 - smoothstep(-38, -14, x));
+  const zMask = (1 - smoothstep(-155, -125, z)) * smoothstep(-290, -255, z);
+  return xMask * zMask;
+}
+
+/** Returns 0..1 blend weight for the northern Alpine Mountain & Tunnel biome. */
+export function getMountainBlend(x: number, z: number): number {
+  const xMask = smoothstep(-30, -8, x) * (1 - smoothstep(115, 145, x));
+  const zMask = 1 - smoothstep(-190, -162, z);
+  return xMask * zMask;
+}
+
+/** Underlying natural terrain height (riverbed, lake basin, southern sea, northern mountains, meadows). */
 export function getTerrainHeight(x: number, z: number): number {
   const gentleRoll =
     Math.sin(x * 0.055) * Math.cos(z * 0.05) * 0.65 +
@@ -587,19 +751,39 @@ export function getTerrainHeight(x: number, z: number): number {
   );
   const headlandBoost = (1 - smoothstep(9, 27, headlandDist)) * 4.8;
 
-  let height = Math.max(0.02, gentleRoll * 0.6 + 0.12) + hills + headlandBoost;
+  // Northern hill shoulders flanking the hill tunnel (with clean open bore slot along TUNNEL_Z)
+  const tunnelHillDist = Math.hypot(x * 0.78, (z - TUNNEL_Z) * 0.85);
+  const boreSlotMask =
+    (1 - smoothstep(4.4, 8.6, Math.abs(z - TUNNEL_Z))) * (1 - smoothstep(23, 33, Math.abs(x)));
+  const tunnelHill = (1 - smoothstep(12, 36, tunnelHillDist)) * 16.5 * (1 - boreSlotMask);
 
-  // Flatten/grade terrain below land roads so concrete/highway surfaces sit cleanly above ground
+  // Northern alpine mountain slope rising beneath the switchbacks and overlook
+  const mtnXMask = smoothstep(-34, 18, x) * (1 - smoothstep(108, 145, x));
+  const mtnZMask = (1 - smoothstep(-292, -186, z)) * smoothstep(-338, -292, z);
+  const mountainSlope = mtnXMask * mtnZMask * 17.5 * (1 - boreSlotMask);
+
+  let height =
+    Math.max(0.02, gentleRoll * 0.6 + 0.12) + hills + headlandBoost + tunnelHill + mountainSlope;
+
+  // Keep tunnel bore floor level at TUNNEL_FLOOR_Y - 0.1 so terrain triangles never block tunnel interior
+  if (boreSlotMask > 0) {
+    const boreFloor = TUNNEL_FLOOR_Y - 0.1;
+    height = height * (1 - boreSlotMask) + boreFloor * boreSlotMask;
+  }
+
+  // Flatten/grade terrain below land roads (skipping bridges and tunnels)
   const landRoad = queryRoadGrid(x, z, LAND_ROAD_GRID);
   const edgeDist = Math.max(0, landRoad.distance - landRoad.halfWidth);
   const flatten = 1 - smoothstep(3.2, 8.5, edgeDist);
   const roadGroundY = Math.max(0, landRoad.y - ROAD_BASE_Y);
   height = height * (1 - flatten) + roadGroundY * flatten;
 
-  // Carve North-South meandering river channel
+  // Carve North-South meandering river channel (originating at northern foothills z ≈ -162)
+  const riverNorthFade = smoothstep(-166, -148, z);
   const riverDx = Math.abs(x - getRiverCenterX(z));
   const riverHalfWidth = 9.5 + 1.5 * Math.sin(z * 0.07);
-  const riverCarve = 1 - smoothstep(riverHalfWidth - 3.2, riverHalfWidth + 4.8, riverDx);
+  const riverCarve =
+    (1 - smoothstep(riverHalfWidth - 3.2, riverHalfWidth + 4.8, riverDx)) * riverNorthFade;
 
   // Carve scenic lake widening on the south-central stretch
   const lakeDist = Math.hypot((x + 1.5) * 0.9, z - 40);
@@ -630,7 +814,7 @@ export function getRegionAt(x: number, z: number): RegionId {
     return 'meadows';
   }
   if (z <= -105 && Math.abs(x) <= Math.abs(z)) {
-    return Math.abs(x) < 95 && z < -155 ? 'mountains' : 'pine-forest';
+    return x >= -26 && z < -155 ? 'mountains' : 'pine-forest';
   }
   if (z >= 105 && Math.abs(x) <= Math.abs(z)) {
     return 'coast';

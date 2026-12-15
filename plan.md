@@ -155,7 +155,7 @@ Expanding from `WORLD_SIZE = 280` (`PLAYABLE_RADIUS = 92`) to **`WORLD_SIZE = 72
 
 ---
 
-### [ ] Milestone 4: Pine Forest, Mountain Switchbacks & Hill Tunnel
+### [x] Milestone 4: Pine Forest, Mountain Switchbacks & Hill Tunnel
 
 **Goal**: Build the Northern pine forest and alpine mountain region with elevated switchbacks and a drive-through tunnel.
 

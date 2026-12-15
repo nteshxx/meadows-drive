@@ -3,6 +3,8 @@ import type { CircleCollider, RegionId } from '../../types/world';
 import { coastRegion } from './coast-region';
 import { highwayNetworkRegion } from './highway-network';
 import { meadowsRegion } from './meadows-region';
+import { mountainRegion } from './mountain-region';
+import { pineForestRegion } from './pine-forest-region';
 import type { RegionDefinition } from './types';
 
 export const REGION_LABELS: Record<RegionId, string> = {
@@ -19,6 +21,8 @@ const REGION_DEFINITIONS: readonly RegionDefinition[] = [
   meadowsRegion,
   highwayNetworkRegion,
   coastRegion,
+  pineForestRegion,
+  mountainRegion,
 ];
 
 export interface WorldRegionsRig {

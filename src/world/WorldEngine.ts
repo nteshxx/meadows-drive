@@ -13,7 +13,14 @@ import { createEnvironment, type EnvironmentRig } from './builders/createEnviron
 import { createTerrainAndWater, type TerrainWaterRig } from './builders/createTerrainAndWater';
 import { createInitialCarState, stepCarPhysics } from './carPhysics';
 import { buildWorldRegions, type WorldRegionsRig } from './regions';
-import { getRegionAt, getTerrainHeight, WATER_LEVEL } from './terrainMath';
+import {
+  getRegionAt,
+  getTerrainHeight,
+  TUNNEL_FLOOR_Y,
+  TUNNEL_PORTAL_HALF_X,
+  TUNNEL_Z,
+  WATER_LEVEL,
+} from './terrainMath';
 
 function normalizeAngle(angle: number): number {
   let a = (angle + Math.PI) % (Math.PI * 2);
@@ -344,22 +351,44 @@ export class WorldEngine {
     const carFz = -Math.cos(this.carState.heading);
 
     if (this.cameraMode === 'chase') {
+      const inOrEnteringTunnel =
+        this.carState.surface === 'tunnel' ||
+        (Math.abs(this.carState.z - TUNNEL_Z) < 6.0 &&
+          Math.abs(this.carState.x) < TUNNEL_PORTAL_HALF_X + 10);
+
       const speedPullback = Math.min(2.8, Math.abs(this.carState.speed) * 0.041);
-      const backDist = 10.2 + speedPullback;
-      const baseHeight = 5.1 + speedPullback * 0.3;
+      const backDist =
+        (inOrEnteringTunnel ? 8.2 : 10.2) + speedPullback * (inOrEnteringTunnel ? 0.5 : 1);
+      const baseHeight =
+        (inOrEnteringTunnel ? 2.45 : 5.1) + speedPullback * (inOrEnteringTunnel ? 0.1 : 0.3);
       const baseRadius = Math.hypot(backDist, baseHeight);
       const radius = Math.max(5.5, baseRadius + this.orbitDistanceOffset);
       const basePitch = Math.atan2(baseHeight, backDist);
-      const pitch = Math.max(0.08, Math.min(1.25, basePitch + this.orbitPitch));
+      const maxPitch = inOrEnteringTunnel ? 0.42 : 1.25;
+      const pitch = Math.max(0.08, Math.min(maxPitch, basePitch + this.orbitPitch));
 
       const yaw = this.carState.heading + this.orbitYaw;
       const horizDist = radius * Math.cos(pitch);
       const vertOffset = radius * Math.sin(pitch);
 
       const camX = this.carState.x + Math.sin(yaw) * horizDist;
-      const camZ = this.carState.z + Math.cos(yaw) * horizDist;
-      const floorY = Math.max(getTerrainHeight(camX, camZ), WATER_LEVEL) + 1.2;
-      const camY = Math.max(floorY, this.carState.y + vertOffset);
+      let camZ = this.carState.z + Math.cos(yaw) * horizDist;
+
+      const camInTunnelBore =
+        Math.abs(camX) < TUNNEL_PORTAL_HALF_X + 1.5 &&
+        (this.carState.surface === 'tunnel' || Math.abs(camZ - TUNNEL_Z) < 6.5);
+
+      let camY: number;
+      if (camInTunnelBore) {
+        camZ = Math.max(TUNNEL_Z - 3.6, Math.min(TUNNEL_Z + 3.6, camZ));
+        camY = Math.min(
+          TUNNEL_FLOOR_Y + 3.4,
+          Math.max(TUNNEL_FLOOR_Y + 1.2, this.carState.y + vertOffset),
+        );
+      } else {
+        const floorY = Math.max(getTerrainHeight(camX, camZ), WATER_LEVEL) + 1.2;
+        camY = Math.max(floorY, this.carState.y + vertOffset);
+      }
 
       this.desiredCamPos.set(camX, camY, camZ);
 
