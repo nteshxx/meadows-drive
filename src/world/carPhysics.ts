@@ -1,7 +1,8 @@
+import type { CarState, CircleCollider, DriveInput } from '../types/world';
 import {
-  BRIDGE_END_X,
-  BRIDGE_START_X,
-  type CircleCollider,
+  BRIDGE_ARCH_END_X,
+  BRIDGE_ARCH_START_X,
+  BRIDGE_FLARE_LEN,
   getDriveableSurfaceHeight,
   getTerrainHeight,
   PLAYABLE_RADIUS,
@@ -9,30 +10,11 @@ import {
   WATER_LEVEL,
 } from './terrainMath';
 
-export interface DriveInput {
-  forward: boolean;
-  backward: boolean;
-  left: boolean;
-  right: boolean;
-  brake: boolean;
-}
+export const MAX_SPEED_KMH = 285;
+const MAX_FORWARD_SPEED_MPS = MAX_SPEED_KMH / 3.6;
 
-export type SurfaceType = 'road' | 'bridge' | 'meadow' | 'shore';
-
-export interface CarState {
-  x: number;
-  y: number;
-  z: number;
-  heading: number; // 0 = facing -Z
-  speed: number; // m/s signed forward velocity
-  steerAngle: number;
-  wheelSpin: number;
-  pitch: number;
-  roll: number;
-  bodyPitch: number;
-  bodyRoll: number;
-  isBraking: boolean;
-  surface: SurfaceType;
+function approachZero(value: number, step: number): number {
+  return Math.abs(value) <= step ? 0 : value - Math.sign(value) * step;
 }
 
 export function createInitialCarState(): CarState {
@@ -65,12 +47,12 @@ export function stepCarPhysics(
 ): void {
   const clampedDt = Math.min(dt, 0.05);
 
-  const maxForwardSpeed = 24; // ~86 km/h arcade feel
-  const maxReverseSpeed = 9.5;
-  const accel = 18.5;
-  const reverseAccel = 12.5;
-  const brakeDecel = 28;
-  const coastDrag = 5.2;
+  const maxForwardSpeed = MAX_FORWARD_SPEED_MPS;
+  const maxReverseSpeed = 14;
+  const accel = 42;
+  const reverseAccel = 18;
+  const brakeDecel = 65;
+  const coastDrag = 9.5;
 
   const throttle = (input.forward ? 1 : 0) - (input.backward ? 1 : 0);
   const steerInput = (input.left ? 1 : 0) - (input.right ? 1 : 0);
@@ -82,8 +64,7 @@ export function stepCarPhysics(
   let braking = false;
   if (input.brake) {
     braking = true;
-    const drop = brakeDecel * 1.35 * clampedDt;
-    state.speed = Math.abs(state.speed) <= drop ? 0 : state.speed - Math.sign(state.speed) * drop;
+    state.speed = approachZero(state.speed, brakeDecel * 1.35 * clampedDt);
   } else if (throttle > 0) {
     if (state.speed < -0.5) {
       braking = true;
@@ -99,8 +80,7 @@ export function stepCarPhysics(
       state.speed = Math.max(-maxReverseSpeed, state.speed - reverseAccel * clampedDt);
     }
   } else {
-    const drag = coastDrag * clampedDt;
-    state.speed = Math.abs(state.speed) <= drag ? 0 : state.speed - Math.sign(state.speed) * drag;
+    state.speed = approachZero(state.speed, coastDrag * clampedDt);
   }
 
   // Off-road surface drag
@@ -118,61 +98,73 @@ export function stepCarPhysics(
   const turnRate = 2.35;
   state.heading += state.steerAngle * turnRate * speedNorm * steerDir * clampedDt;
 
-  // Move along car heading (heading=0 points toward -Z)
+  // Move along car heading (heading=0 points toward -Z) with sub-stepping to prevent high-speed tunneling
   const fx = -Math.sin(state.heading);
   const fz = -Math.cos(state.heading);
-  let nextX = state.x + fx * state.speed * clampedDt;
-  let nextZ = state.z + fz * state.speed * clampedDt;
+  const travelDist = Math.abs(state.speed) * clampedDt;
+  const subSteps = Math.max(1, Math.min(6, Math.ceil(travelDist / 0.85)));
+  const subDt = clampedDt / subSteps;
 
-  // Bridge side parapet guardrails so the car stays safely on the bridge over the river
-  if (state.surface === 'bridge' && nextX > BRIDGE_START_X + 1 && nextX < BRIDGE_END_X - 1) {
-    const railLimit = ROAD_HALF_WIDTH - 0.9;
-    if (Math.abs(nextZ) > railLimit) {
-      nextZ = Math.sign(nextZ) * railLimit;
-      state.speed *= 0.85;
+  for (let step = 0; step < subSteps; step++) {
+    let nextX = state.x + fx * state.speed * subDt;
+    let nextZ = state.z + fz * state.speed * subDt;
+
+    // Bridge side parapet guardrails (flaring out smoothly at T-junctions)
+    if (state.surface === 'bridge' && nextX > BRIDGE_ARCH_START_X && nextX < BRIDGE_ARCH_END_X) {
+      const distFromWest = nextX - BRIDGE_ARCH_START_X;
+      const distFromEast = BRIDGE_ARCH_END_X - nextX;
+      const flareDist = Math.min(distFromWest, distFromEast);
+      let flareExtra = 0;
+      if (flareDist < BRIDGE_FLARE_LEN) {
+        const u = 1 - flareDist / BRIDGE_FLARE_LEN;
+        flareExtra = BRIDGE_FLARE_LEN * (1 - Math.sqrt(Math.max(0, 1 - u * u)));
+      }
+      const railLimit = ROAD_HALF_WIDTH - 0.9 + flareExtra;
+      if (Math.abs(nextZ) > railLimit) {
+        nextZ = Math.sign(nextZ) * railLimit;
+        state.speed *= 0.85;
+      }
     }
-  }
 
-  // Resolve tree trunk & boulder collisions
-  const carRadius = 1.28;
-  for (let i = 0; i < colliders.length; i++) {
-    const c = colliders[i];
-    const dx = nextX - c.x;
-    const dz = nextZ - c.z;
-    const minDist = carRadius + c.radius;
-    const distSq = dx * dx + dz * dz;
-    if (distSq < minDist * minDist && distSq > 1e-6) {
-      const dist = Math.sqrt(distSq);
-      const overlap = minDist - dist;
-      nextX += (dx / dist) * overlap;
-      nextZ += (dz / dist) * overlap;
-      state.speed *= 0.55;
+    // Resolve tree trunk & boulder collisions
+    const carRadius = 1.28;
+    for (const c of colliders) {
+      const dx = nextX - c.x;
+      const dz = nextZ - c.z;
+      const minDist = carRadius + c.radius;
+      const distSq = dx * dx + dz * dz;
+      if (distSq < minDist * minDist && distSq > 1e-6) {
+        const dist = Math.sqrt(distSq);
+        const overlap = minDist - dist;
+        nextX += (dx / dist) * overlap;
+        nextZ += (dz / dist) * overlap;
+        state.speed *= 0.55;
+      }
     }
-  }
 
-  // Prevent driving into deep river/lake outside bridge
-  const candidateSurface = getDriveableSurfaceHeight(nextX, nextZ);
-  if (candidateSurface.surface === 'shore') {
-    const rawY = getTerrainHeight(nextX, nextZ);
-    if (rawY < WATER_LEVEL - 0.55) {
-      // Gently push back from deep water
-      nextX = state.x;
-      nextZ = state.z;
-      state.speed *= -0.25;
+    // Prevent driving into deep river/lake outside bridge
+    const candidateSurface = getDriveableSurfaceHeight(nextX, nextZ);
+    if (candidateSurface.surface === 'shore') {
+      const rawY = getTerrainHeight(nextX, nextZ);
+      if (rawY < WATER_LEVEL - 0.55) {
+        // Gently push back from deep water
+        state.speed *= -0.25;
+        break;
+      }
     }
-  }
 
-  // Soft perimeter boundary inside outer hills
-  const radial = Math.hypot(nextX, nextZ);
-  if (radial > PLAYABLE_RADIUS) {
-    const scale = PLAYABLE_RADIUS / radial;
-    nextX *= scale;
-    nextZ *= scale;
-    state.speed *= 0.6;
-  }
+    // Soft perimeter boundary inside outer hills
+    const radial = Math.hypot(nextX, nextZ);
+    if (radial > PLAYABLE_RADIUS) {
+      const scale = PLAYABLE_RADIUS / radial;
+      nextX *= scale;
+      nextZ *= scale;
+      state.speed *= 0.6;
+    }
 
-  state.x = nextX;
-  state.z = nextZ;
+    state.x = nextX;
+    state.z = nextZ;
+  }
 
   const finalSurface = getDriveableSurfaceHeight(state.x, state.z);
   state.surface = finalSurface.surface;

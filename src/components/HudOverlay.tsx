@@ -1,6 +1,6 @@
-import type { CSSProperties } from 'react';
-import type { DriveInput, SurfaceType } from '../world/carPhysics';
-import type { CameraMode } from '../world/WorldEngine';
+import type { CSSProperties, MouseEvent } from 'react';
+import type { CameraMode, DriveInput, SurfaceType } from '../types/world';
+import { MAX_SPEED_KMH } from '../world/carPhysics';
 
 interface HudOverlayProps {
   speedKmh: number;
@@ -11,12 +11,36 @@ interface HudOverlayProps {
   onTouchControl: (control: keyof DriveInput, active: boolean) => void;
 }
 
+type SpeedMeterStyle = CSSProperties & {
+  '--speed-ratio': string;
+};
+
 const SURFACE_LABELS: Record<SurfaceType, string> = {
   road: 'Concrete Road',
   bridge: 'River Bridge',
   meadow: 'Green Meadow',
   shore: 'Lakeside Shore',
 };
+
+const TOUCH_CLUSTERS: {
+  id: string;
+  controls: { control: keyof DriveInput; label: string; symbol: string }[];
+}[] = [
+  {
+    id: 'steer',
+    controls: [
+      { control: 'left', label: 'Steer left', symbol: '←' },
+      { control: 'right', label: 'Steer right', symbol: '→' },
+    ],
+  },
+  {
+    id: 'throttle',
+    controls: [
+      { control: 'backward', label: 'Brake or reverse', symbol: '↓' },
+      { control: 'forward', label: 'Accelerate', symbol: '↑' },
+    ],
+  },
+];
 
 /** Accessible translucent HUD for vehicle telemetry, keyboard legend, and camera/reset actions. */
 export function HudOverlay({
@@ -27,15 +51,19 @@ export function HudOverlay({
   onResetCar,
   onTouchControl,
 }: HudOverlayProps) {
-  const speedRatio = Math.min(1, speedKmh / 86);
-  const meterStyle = { '--speed-ratio': speedRatio.toFixed(3) } as CSSProperties;
+  const speedRatio = Math.min(1, speedKmh / MAX_SPEED_KMH);
+  const meterStyle: SpeedMeterStyle = { '--speed-ratio': speedRatio.toFixed(3) };
 
-  const bindHold = (control: keyof DriveInput) => ({
-    onPointerDown: () => onTouchControl(control, true),
-    onPointerUp: () => onTouchControl(control, false),
-    onPointerLeave: () => onTouchControl(control, false),
-    onPointerCancel: () => onTouchControl(control, false),
-  });
+  const bindHold = (control: keyof DriveInput) => {
+    const release = () => onTouchControl(control, false);
+    return {
+      onPointerDown: () => onTouchControl(control, true),
+      onPointerUp: release,
+      onPointerLeave: release,
+      onPointerCancel: release,
+      onContextMenu: (event: MouseEvent<HTMLButtonElement>) => event.preventDefault(),
+    };
+  };
 
   return (
     <aside className="hud-layer" aria-label="Driving controls and telemetry">
@@ -74,37 +102,21 @@ export function HudOverlay({
       </section>
 
       <section className="hud-touch-pad" aria-label="Touch driving controls">
-        <div className="touch-cluster">
-          <button type="button" className="touch-btn" aria-label="Steer left" {...bindHold('left')}>
-            ←
-          </button>
-          <button
-            type="button"
-            className="touch-btn"
-            aria-label="Steer right"
-            {...bindHold('right')}
-          >
-            →
-          </button>
-        </div>
-        <div className="touch-cluster">
-          <button
-            type="button"
-            className="touch-btn"
-            aria-label="Brake or reverse"
-            {...bindHold('backward')}
-          >
-            ↓
-          </button>
-          <button
-            type="button"
-            className="touch-btn"
-            aria-label="Accelerate"
-            {...bindHold('forward')}
-          >
-            ↑
-          </button>
-        </div>
+        {TOUCH_CLUSTERS.map((cluster) => (
+          <div key={cluster.id} className="touch-cluster">
+            {cluster.controls.map(({ control, label, symbol }) => (
+              <button
+                key={control}
+                type="button"
+                className="touch-btn"
+                aria-label={label}
+                {...bindHold(control)}
+              >
+                {symbol}
+              </button>
+            ))}
+          </div>
+        ))}
       </section>
 
       <section className="hud-card hud-speedometer" aria-label="Speedometer" style={meterStyle}>

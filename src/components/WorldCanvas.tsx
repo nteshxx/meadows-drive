@@ -1,26 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
-import type { DriveInput } from '../world/carPhysics';
-import { type CameraMode, type TelemetrySnapshot, WorldEngine } from '../world/WorldEngine';
-
-export interface WorldControlsApi {
-  resetCar: () => void;
-  toggleCamera: () => void;
-  setTouchControl: (control: keyof DriveInput, active: boolean) => void;
-}
+import type { CameraMode, TelemetrySnapshot, WorldControlsApi } from '../types/world';
+import { WorldEngine } from '../world/WorldEngine';
 
 interface WorldCanvasProps {
   onTelemetry: (telemetry: TelemetrySnapshot) => void;
   onCameraModeChange: (mode: CameraMode) => void;
-  onReady: (api: WorldControlsApi) => void;
+  onReady: (api: WorldControlsApi | null) => void;
 }
 
 /** Mounts and disposes the Three.js open-world engine cleanly inside React StrictMode. */
 export function WorldCanvas({ onTelemetry, onCameraModeChange, onReady }: WorldCanvasProps) {
   const containerRef = useRef<HTMLElement | null>(null);
   const callbacksRef = useRef({ onTelemetry, onCameraModeChange, onReady });
-  callbacksRef.current = { onTelemetry, onCameraModeChange, onReady };
-
   const [webglError, setWebglError] = useState<string | null>(null);
+
+  useEffect(() => {
+    callbacksRef.current = { onTelemetry, onCameraModeChange, onReady };
+  }, [onTelemetry, onCameraModeChange, onReady]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -45,6 +41,7 @@ export function WorldCanvas({ onTelemetry, onCameraModeChange, onReady }: WorldC
     }
 
     return () => {
+      callbacksRef.current.onReady(null);
       engine?.dispose();
     };
   }, []);

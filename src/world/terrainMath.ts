@@ -1,36 +1,26 @@
 import * as THREE from 'three';
+import type { RoadSample, SurfaceType } from '../types/world';
 
 export const WORLD_SIZE = 280;
 export const PLAYABLE_RADIUS = 92;
 export const WATER_LEVEL = -0.65;
 export const ROAD_HALF_WIDTH = 4.2;
 export const CURB_WIDTH = 0.45;
-export const ROAD_BASE_Y = 0.08;
-export const BRIDGE_PEAK_Y = 2.15;
 export const BRIDGE_START_X = -20;
 export const BRIDGE_END_X = 18;
+export const BRIDGE_ARCH_START_X = BRIDGE_START_X + ROAD_HALF_WIDTH + CURB_WIDTH;
+export const BRIDGE_ARCH_END_X = BRIDGE_END_X - ROAD_HALF_WIDTH - CURB_WIDTH;
+export const BRIDGE_FLARE_LEN = 3.0;
 
-export interface RoadSample {
-  x: number;
-  z: number;
-  y: number;
-  tx: number;
-  tz: number;
-  isBridge: boolean;
-}
+const ROAD_BASE_Y = 0.08;
+const BRIDGE_PEAK_Y = 2.15;
 
-export interface RoadProximity {
+interface RoadProximity {
   distance: number;
   y: number;
   isBridge: boolean;
   onRoad: boolean;
   onBridge: boolean;
-}
-
-export interface CircleCollider {
-  x: number;
-  z: number;
-  radius: number;
 }
 
 /** Deterministic PRNG for repeatable low-poly world placement. */
@@ -50,14 +40,14 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
 }
 
 /** Meandering river center X coordinate as a function of Z. */
-export function getRiverCenterX(z: number): number {
+function getRiverCenterX(z: number): number {
   return -1.5 + 4.5 * Math.sin(z * 0.038);
 }
 
-/** Bridge deck elevation along X between BRIDGE_START_X and BRIDGE_END_X. */
+/** Bridge deck elevation along X between BRIDGE_ARCH_START_X and BRIDGE_ARCH_END_X. */
 export function getBridgeDeckY(x: number): number {
-  if (x <= BRIDGE_START_X || x >= BRIDGE_END_X) return ROAD_BASE_Y;
-  const u = (x - BRIDGE_START_X) / (BRIDGE_END_X - BRIDGE_START_X);
+  if (x <= BRIDGE_ARCH_START_X || x >= BRIDGE_ARCH_END_X) return ROAD_BASE_Y;
+  const u = (x - BRIDGE_ARCH_START_X) / (BRIDGE_ARCH_END_X - BRIDGE_ARCH_START_X);
   const arch = Math.sin(u * Math.PI);
   return ROAD_BASE_Y + (BRIDGE_PEAK_Y - ROAD_BASE_Y) * arch ** 1.35;
 }
@@ -146,6 +136,7 @@ function toSegments(samples: RoadSample[], closed: boolean): Segment2D[] {
   for (let i = 0; i < count; i++) {
     const a = samples[i];
     const b = samples[(i + 1) % samples.length];
+    if (!a || !b) continue;
     segs.push({
       ax: a.x,
       az: a.z,
@@ -159,20 +150,30 @@ function toSegments(samples: RoadSample[], closed: boolean): Segment2D[] {
   return segs;
 }
 
-const ALL_ROAD_SEGMENTS: Segment2D[] = [
+const LAND_ROAD_SEGMENTS: Segment2D[] = [
   ...toSegments(EAST_LOOP_SAMPLES, true),
   ...toSegments(WEST_LOOP_SAMPLES, true),
+];
+
+const ALL_ROAD_SEGMENTS: Segment2D[] = [
+  ...LAND_ROAD_SEGMENTS,
   ...toSegments(BRIDGE_SAMPLES, false),
 ];
 
-/** Computes closest distance to any road or bridge centerline. */
-export function getRoadProximity(x: number, z: number): RoadProximity {
+function getMinDistanceToSegments(
+  x: number,
+  z: number,
+  segments: Segment2D[],
+): {
+  distance: number;
+  y: number;
+  isBridge: boolean;
+} {
   let minDistSq = Infinity;
   let bestY = ROAD_BASE_Y;
   let bestIsBridge = false;
 
-  for (let i = 0; i < ALL_ROAD_SEGMENTS.length; i++) {
-    const s = ALL_ROAD_SEGMENTS[i];
+  for (const s of segments) {
     const abx = s.bx - s.ax;
     const abz = s.bz - s.az;
     const lenSq = abx * abx + abz * abz;
@@ -191,14 +192,23 @@ export function getRoadProximity(x: number, z: number): RoadProximity {
     }
   }
 
-  const distance = Math.sqrt(minDistSq);
+  return {
+    distance: Math.sqrt(minDistSq),
+    y: bestY,
+    isBridge: bestIsBridge,
+  };
+}
+
+/** Computes closest distance to any road or bridge centerline. */
+export function getRoadProximity(x: number, z: number): RoadProximity {
+  const { distance, y, isBridge } = getMinDistanceToSegments(x, z, ALL_ROAD_SEGMENTS);
   const onRoad = distance <= ROAD_HALF_WIDTH + CURB_WIDTH;
-  const onBridge = bestIsBridge && distance <= ROAD_HALF_WIDTH + 0.35;
+  const onBridge = isBridge && distance <= ROAD_HALF_WIDTH + 0.35;
 
   return {
     distance,
-    y: bestY,
-    isBridge: bestIsBridge,
+    y,
+    isBridge,
     onRoad,
     onBridge,
   };
@@ -219,12 +229,10 @@ export function getTerrainHeight(x: number, z: number): number {
 
   let height = Math.max(0.02, gentleRoll * 0.6 + 0.12) + hills;
 
-  // Flatten terrain smoothly around non-bridge land roads
-  const roadInfo = getRoadProximity(x, z);
-  if (!roadInfo.isBridge) {
-    const flatten = 1 - smoothstep(ROAD_HALF_WIDTH + 1.2, ROAD_HALF_WIDTH + 6.5, roadInfo.distance);
-    height = height * (1 - flatten) + 0.02 * flatten;
-  }
+  // Always flatten terrain below land roads & T-junction aprons so concrete roads stay cleanly above ground
+  const landRoad = getMinDistanceToSegments(x, z, LAND_ROAD_SEGMENTS);
+  const flatten = 1 - smoothstep(ROAD_HALF_WIDTH + 3.2, ROAD_HALF_WIDTH + 8.5, landRoad.distance);
+  height = height * (1 - flatten) + 0.0 * flatten;
 
   // Carve North-South meandering river channel
   const riverDx = Math.abs(x - getRiverCenterX(z));
@@ -250,7 +258,7 @@ export function getDriveableSurfaceHeight(
   z: number,
 ): {
   y: number;
-  surface: 'road' | 'bridge' | 'meadow' | 'shore';
+  surface: SurfaceType;
 } {
   const road = getRoadProximity(x, z);
   if (road.onBridge) {

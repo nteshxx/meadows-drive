@@ -1,0 +1,59 @@
+export type SurfaceType = 'road' | 'bridge' | 'meadow' | 'shore';
+
+export type CameraMode = 'chase' | 'overhead';
+
+export interface TelemetrySnapshot {
+  speedKmh: number;
+  surface: SurfaceType;
+}
+
+export interface DriveInput {
+  forward: boolean;
+  backward: boolean;
+  left: boolean;
+  right: boolean;
+  brake: boolean;
+}
+
+export interface CarState {
+  x: number;
+  y: number;
+  z: number;
+  heading: number; // 0 = facing -Z
+  speed: number; // m/s signed forward velocity
+  steerAngle: number;
+  wheelSpin: number;
+  pitch: number;
+  roll: number;
+  bodyPitch: number;
+  bodyRoll: number;
+  isBraking: boolean;
+  surface: SurfaceType;
+}
+
+export interface RoadSample {
+  x: number;
+  z: number;
+  y: number;
+  tx: number;
+  tz: number;
+  isBridge: boolean;
+}
+
+export interface CircleCollider {
+  x: number;
+  z: number;
+  radius: number;
+}
+
+export interface WorldControlsApi {
+  resetCar: () => void;
+  toggleCamera: () => void;
+  setTouchControl: (control: keyof DriveInput, active: boolean) => void;
+}
+
+export interface WorldEngineOptions {
+  container: HTMLElement;
+  onTelemetry: (telemetry: TelemetrySnapshot) => void;
+  onCameraModeChange: (mode: CameraMode) => void;
+}

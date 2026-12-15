@@ -1,8 +1,7 @@
 import * as THREE from 'three';
-import { createSeededRandom } from './terrainMath';
+import { createSeededRandom } from '../terrainMath';
 
 export interface EnvironmentRig {
-  group: THREE.Group;
   update: (elapsed: number, carX: number, carZ: number, reducedMotion: boolean) => void;
 }
 
@@ -90,7 +89,6 @@ export function createEnvironment(scene: THREE.Scene): EnvironmentRig {
   scene.add(group);
 
   return {
-    group,
     update(elapsed, carX, carZ, reducedMotion) {
       // Keep directional shadow frustum centered around the car for crisp close shadows
       sunLight.target.position.set(carX, 0, carZ);
@@ -98,8 +96,7 @@ export function createEnvironment(scene: THREE.Scene): EnvironmentRig {
       sunLight.target.updateMatrixWorld();
 
       if (!reducedMotion) {
-        for (let i = 0; i < clouds.length; i++) {
-          const c = clouds[i];
+        for (const c of clouds) {
           const wrapped = ((c.baseX + elapsed * c.speed + 130) % 260) - 130;
           c.mesh.position.x = wrapped;
         }

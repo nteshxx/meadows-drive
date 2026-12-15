@@ -59,12 +59,13 @@ export function createCar(scene: THREE.Scene): CarRig {
   chassis.receiveShadow = true;
   bodyGroup.add(chassis);
 
-  const frontBumper = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.24, 0.24), trimMat);
+  const bumperGeo = new THREE.BoxGeometry(2.1, 0.24, 0.24);
+  const frontBumper = new THREE.Mesh(bumperGeo, trimMat);
   frontBumper.position.set(0, 0.42, -2.04);
   frontBumper.castShadow = true;
   bodyGroup.add(frontBumper);
 
-  const rearBumper = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.24, 0.24), trimMat);
+  const rearBumper = new THREE.Mesh(bumperGeo, trimMat);
   rearBumper.position.set(0, 0.42, 2.04);
   rearBumper.castShadow = true;
   bodyGroup.add(rearBumper);
@@ -91,12 +92,14 @@ export function createCar(scene: THREE.Scene): CarRig {
   bodyGroup.add(sideWindows);
 
   // Headlights & taillights
+  const headlightGeo = new THREE.BoxGeometry(0.34, 0.18, 0.08);
+  const taillightGeo = new THREE.BoxGeometry(0.36, 0.18, 0.08);
   for (const side of [-0.72, 0.72]) {
-    const headlight = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.18, 0.08), headlightMat);
+    const headlight = new THREE.Mesh(headlightGeo, headlightMat);
     headlight.position.set(side, 0.68, -2.06);
     bodyGroup.add(headlight);
 
-    const taillight = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.18, 0.08), brakeMaterial);
+    const taillight = new THREE.Mesh(taillightGeo, brakeMaterial);
     taillight.position.set(side, 0.7, 2.06);
     bodyGroup.add(taillight);
   }

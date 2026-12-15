@@ -1,6 +1,6 @@
 import * as THREE from 'three';
+import type { CircleCollider } from '../../types/world';
 import {
-  type CircleCollider,
   CURB_WIDTH,
   createSeededRandom,
   getRoadProximity,
@@ -8,11 +8,17 @@ import {
   PLAYABLE_RADIUS,
   ROAD_HALF_WIDTH,
   WATER_LEVEL,
-} from './terrainMath';
+} from '../terrainMath';
 
 export interface FoliageResult {
-  group: THREE.Group;
   colliders: CircleCollider[];
+}
+
+function pickPaletteColor(
+  palette: readonly [THREE.Color, ...THREE.Color[]],
+  rand: () => number,
+): THREE.Color {
+  return palette[Math.floor(rand() * palette.length)] ?? palette[0];
 }
 
 function addInstanceTransform(
@@ -48,8 +54,10 @@ function buildInstancedMesh(
 ): THREE.InstancedMesh {
   const mesh = new THREE.InstancedMesh(geometry, material, matrices.length);
   for (let i = 0; i < matrices.length; i++) {
-    mesh.setMatrixAt(i, matrices[i]);
-    mesh.setColorAt(i, colors[i]);
+    const matrix = matrices[i];
+    const color = colors[i];
+    if (matrix) mesh.setMatrixAt(i, matrix);
+    if (color) mesh.setColorAt(i, color);
   }
   mesh.castShadow = castShadow;
   mesh.receiveShadow = receiveShadow;
@@ -74,12 +82,12 @@ export function createFoliage(scene: THREE.Scene): FoliageResult {
   const oakCrownColors: THREE.Color[] = [];
 
   const trunkBaseColor = new THREE.Color('#7a5236');
-  const pineGreens = [
+  const pineGreens: readonly [THREE.Color, ...THREE.Color[]] = [
     new THREE.Color('#2f7d44'),
     new THREE.Color('#398f4d'),
     new THREE.Color('#266b3a'),
   ];
-  const oakGreens = [
+  const oakGreens: readonly [THREE.Color, ...THREE.Color[]] = [
     new THREE.Color('#4aa848'),
     new THREE.Color('#5dbd52'),
     new THREE.Color('#3f9642'),
@@ -98,9 +106,9 @@ export function createFoliage(scene: THREE.Scene): FoliageResult {
     if (y < WATER_LEVEL + 0.55) continue;
 
     let tooClose = false;
-    for (let i = 0; i < placedTrees.length; i++) {
-      const dx = x - placedTrees[i].x;
-      const dz = z - placedTrees[i].z;
+    for (const placed of placedTrees) {
+      const dx = x - placed.x;
+      const dz = z - placed.z;
       if (dx * dx + dz * dz < 22) {
         tooClose = true;
         break;
@@ -131,14 +139,13 @@ export function createFoliage(scene: THREE.Scene): FoliageResult {
         trunkBaseColor,
       );
 
-      const paletteColor = pineGreens[Math.floor(rand() * pineGreens.length)];
+      const paletteColor = pickPaletteColor(pineGreens, rand);
       const tierOffsets = [
         { y: 1.85, r: 1.55, h: 2.1 },
         { y: 2.95, r: 1.2, h: 1.85 },
         { y: 3.9, r: 0.82, h: 1.5 },
       ];
-      for (let t = 0; t < tierOffsets.length; t++) {
-        const tier = tierOffsets[t];
+      for (const [t, tier] of tierOffsets.entries()) {
         const shade = paletteColor.clone().offsetHSL(0, 0, t * 0.035);
         addInstanceTransform(
           dummy,
@@ -174,7 +181,7 @@ export function createFoliage(scene: THREE.Scene): FoliageResult {
         trunkBaseColor,
       );
 
-      const crownColor = oakGreens[Math.floor(rand() * oakGreens.length)];
+      const crownColor = pickPaletteColor(oakGreens, rand);
       addInstanceTransform(
         dummy,
         oakCrownMatrices,
@@ -200,7 +207,7 @@ export function createFoliage(scene: THREE.Scene): FoliageResult {
   // Low-poly rocks near shores & hill bases
   const rockMatrices: THREE.Matrix4[] = [];
   const rockColors: THREE.Color[] = [];
-  const rockPalette = [
+  const rockPalette: readonly [THREE.Color, ...THREE.Color[]] = [
     new THREE.Color('#8c9298'),
     new THREE.Color('#777d84'),
     new THREE.Color('#9ca1a6'),
@@ -218,7 +225,7 @@ export function createFoliage(scene: THREE.Scene): FoliageResult {
     const sx = 0.55 + rand() * 0.75;
     const sy = 0.4 + rand() * 0.45;
     const sz = 0.55 + rand() * 0.75;
-    const color = rockPalette[Math.floor(rand() * rockPalette.length)];
+    const color = pickPaletteColor(rockPalette, rand);
     addInstanceTransform(
       dummy,
       rockMatrices,
@@ -243,7 +250,7 @@ export function createFoliage(scene: THREE.Scene): FoliageResult {
   // Low-poly grass tufts scattered across green meadows
   const grassMatrices: THREE.Matrix4[] = [];
   const grassColors: THREE.Color[] = [];
-  const grassPalette = [
+  const grassPalette: readonly [THREE.Color, ...THREE.Color[]] = [
     new THREE.Color('#6ee062'),
     new THREE.Color('#58c452'),
     new THREE.Color('#7ee870'),
@@ -259,7 +266,7 @@ export function createFoliage(scene: THREE.Scene): FoliageResult {
     if (y < WATER_LEVEL + 0.45 || y > 5.5) continue;
 
     const s = 0.65 + rand() * 0.65;
-    const color = grassPalette[Math.floor(rand() * grassPalette.length)];
+    const color = pickPaletteColor(grassPalette, rand);
     addInstanceTransform(
       dummy,
       grassMatrices,
@@ -316,5 +323,5 @@ export function createFoliage(scene: THREE.Scene): FoliageResult {
   }
 
   scene.add(group);
-  return { group, colliders };
+  return { colliders };
 }

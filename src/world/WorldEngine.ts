@@ -1,36 +1,24 @@
 import * as THREE from 'three';
-import {
-  type CarState,
-  createInitialCarState,
-  type DriveInput,
-  type SurfaceType,
-  stepCarPhysics,
-} from './carPhysics';
-import { createCar } from './createCar';
-import { createEnvironment } from './createEnvironment';
-import { createFoliage } from './createFoliage';
-import { createRoads } from './createRoads';
-import { createTerrainAndWater } from './createTerrainAndWater';
-
-export type CameraMode = 'chase' | 'overhead';
-
-export interface TelemetrySnapshot {
-  speedKmh: number;
-  surface: SurfaceType;
-}
-
-export interface WorldEngineOptions {
-  container: HTMLElement;
-  onTelemetry: (telemetry: TelemetrySnapshot) => void;
-  onCameraModeChange: (mode: CameraMode) => void;
-}
+import type {
+  CameraMode,
+  CarState,
+  DriveInput,
+  SurfaceType,
+  WorldEngineOptions,
+} from '../types/world';
+import { type CarRig, createCar } from './builders/createCar';
+import { createEnvironment, type EnvironmentRig } from './builders/createEnvironment';
+import { createFoliage, type FoliageResult } from './builders/createFoliage';
+import { createRoads } from './builders/createRoads';
+import { createTerrainAndWater, type TerrainWaterRig } from './builders/createTerrainAndWater';
+import { createInitialCarState, stepCarPhysics } from './carPhysics';
 
 function disposeObjectTree(root: THREE.Object3D): void {
   const geometries = new Set<THREE.BufferGeometry>();
   const materials = new Set<THREE.Material>();
 
   root.traverse((obj) => {
-    if (obj instanceof THREE.Mesh || obj instanceof THREE.InstancedMesh) {
+    if (obj instanceof THREE.Mesh) {
       geometries.add(obj.geometry);
       if (Array.isArray(obj.material)) {
         for (const mat of obj.material) materials.add(mat);
@@ -44,14 +32,36 @@ function disposeObjectTree(root: THREE.Object3D): void {
   for (const mat of materials) mat.dispose();
 }
 
+const KEY_BINDINGS: Record<string, keyof DriveInput> = {
+  KeyW: 'forward',
+  ArrowUp: 'forward',
+  KeyS: 'backward',
+  ArrowDown: 'backward',
+  KeyA: 'left',
+  ArrowLeft: 'left',
+  KeyD: 'right',
+  ArrowRight: 'right',
+  Space: 'brake',
+};
+
+function isEditableElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return (
+    target.tagName === 'INPUT' ||
+    target.tagName === 'TEXTAREA' ||
+    target.tagName === 'SELECT' ||
+    target.isContentEditable
+  );
+}
+
 /** Self-contained Three.js open-world engine with clean React mount/unmount lifecycle. */
 export class WorldEngine {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly container: HTMLElement;
-  private readonly onTelemetry: (telemetry: TelemetrySnapshot) => void;
-  private readonly onCameraModeChange: (mode: CameraMode) => void;
+  private readonly onTelemetry: WorldEngineOptions['onTelemetry'];
+  private readonly onCameraModeChange: WorldEngineOptions['onCameraModeChange'];
 
   private readonly carState: CarState;
   private readonly driveInput: DriveInput = {
@@ -62,10 +72,10 @@ export class WorldEngine {
     brake: false,
   };
 
-  private readonly environment;
-  private readonly terrainWater;
-  private readonly foliage;
-  private readonly car;
+  private readonly environment: EnvironmentRig;
+  private readonly terrainWater: TerrainWaterRig;
+  private readonly foliage: FoliageResult;
+  private readonly car: CarRig;
 
   private readonly camPos = new THREE.Vector3();
   private readonly camLookAt = new THREE.Vector3();
@@ -78,7 +88,7 @@ export class WorldEngine {
   private lastTime = 0;
   private elapsed = 0;
   private lastHudUpdate = 0;
-  private lastReportedSpeed = -1;
+  private lastReportedSpeed = 0;
   private lastReportedSurface: SurfaceType = 'road';
   private resizeObserver: ResizeObserver;
   private disposed = false;
@@ -118,13 +128,15 @@ export class WorldEngine {
     this.syncCarTransform();
     this.snapCamera();
 
+    this.lastReportedSpeed = 0;
+    this.lastReportedSurface = this.carState.surface;
     this.onTelemetry({ speedKmh: 0, surface: this.carState.surface });
 
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
-    window.addEventListener('blur', this.handleWindowBlur);
+    window.addEventListener('blur', this.resetInputs);
 
-    this.resizeObserver = new ResizeObserver(() => this.handleResize());
+    this.resizeObserver = new ResizeObserver(this.handleResize);
     this.resizeObserver.observe(this.container);
 
     this.lastTime = performance.now();
@@ -146,44 +158,24 @@ export class WorldEngine {
     this.driveInput[control] = active;
   }
 
-  private handleResize(): void {
+  private readonly handleResize = (): void => {
     if (this.disposed) return;
     const width = Math.max(1, this.container.clientWidth);
     const height = Math.max(1, this.container.clientHeight);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
-  }
+  };
 
   private updateKey(code: string, pressed: boolean): boolean {
-    switch (code) {
-      case 'KeyW':
-      case 'ArrowUp':
-        this.driveInput.forward = pressed;
-        return true;
-      case 'KeyS':
-      case 'ArrowDown':
-        this.driveInput.backward = pressed;
-        return true;
-      case 'KeyA':
-      case 'ArrowLeft':
-        this.driveInput.left = pressed;
-        return true;
-      case 'KeyD':
-      case 'ArrowRight':
-        this.driveInput.right = pressed;
-        return true;
-      case 'Space':
-        this.driveInput.brake = pressed;
-        return true;
-      default:
-        return false;
-    }
+    const control = KEY_BINDINGS[code];
+    if (!control) return false;
+    this.driveInput[control] = pressed;
+    return true;
   }
 
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
-    const target = event.target as HTMLElement | null;
-    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+    if (isEditableElement(event.target)) return;
 
     if (event.code === 'KeyR' && !event.repeat) {
       this.resetCar();
@@ -194,7 +186,11 @@ export class WorldEngine {
       return;
     }
 
-    if (this.updateKey(event.code, true) && event.code.startsWith('Arrow')) {
+    if (
+      this.updateKey(event.code, true) &&
+      (event.code === 'Space' || event.code.startsWith('Arrow'))
+    ) {
+      // Prevent Space from activating a focused HUD button and Arrows from scrolling
       event.preventDefault();
     }
   };
@@ -203,7 +199,7 @@ export class WorldEngine {
     this.updateKey(event.code, false);
   };
 
-  private readonly handleWindowBlur = (): void => {
+  private readonly resetInputs = (): void => {
     this.driveInput.forward = false;
     this.driveInput.backward = false;
     this.driveInput.left = false;
@@ -224,8 +220,8 @@ export class WorldEngine {
     this.car.frontLeftPivot.rotation.y = this.carState.steerAngle;
     this.car.frontRightPivot.rotation.y = this.carState.steerAngle;
 
-    for (let i = 0; i < this.car.wheels.length; i++) {
-      this.car.wheels[i].rotation.x = this.carState.wheelSpin;
+    for (const wheel of this.car.wheels) {
+      wheel.rotation.x = this.carState.wheelSpin;
     }
 
     this.car.brakeMaterial.emissiveIntensity = this.carState.isBraking ? 1.85 : 0.3;
@@ -236,7 +232,7 @@ export class WorldEngine {
     const fz = -Math.cos(this.carState.heading);
 
     if (this.cameraMode === 'chase') {
-      const speedPullback = Math.min(2.4, Math.abs(this.carState.speed) * 0.09);
+      const speedPullback = Math.min(2.8, Math.abs(this.carState.speed) * 0.035);
       const backDist = 10.2 + speedPullback;
       this.desiredCamPos.set(
         this.carState.x - fx * backDist,
@@ -307,11 +303,12 @@ export class WorldEngine {
     if (this.disposed) return;
     this.disposed = true;
 
+    this.resetInputs();
     cancelAnimationFrame(this.rafId);
     this.resizeObserver.disconnect();
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
-    window.removeEventListener('blur', this.handleWindowBlur);
+    window.removeEventListener('blur', this.resetInputs);
 
     disposeObjectTree(this.scene);
     this.renderer.dispose();

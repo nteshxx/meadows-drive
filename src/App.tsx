@@ -1,8 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { HudOverlay } from './components/HudOverlay';
-import { WorldCanvas, type WorldControlsApi } from './components/WorldCanvas';
-import type { DriveInput } from './world/carPhysics';
-import type { CameraMode, TelemetrySnapshot } from './world/WorldEngine';
+import { WorldCanvas } from './components/WorldCanvas';
+import type { CameraMode, DriveInput, TelemetrySnapshot, WorldControlsApi } from './types/world';
 
 export function App() {
   const controlsRef = useRef<WorldControlsApi | null>(null);
@@ -12,7 +11,7 @@ export function App() {
   });
   const [cameraMode, setCameraMode] = useState<CameraMode>('chase');
 
-  const handleReady = useCallback((api: WorldControlsApi) => {
+  const handleReady = useCallback((api: WorldControlsApi | null) => {
     controlsRef.current = api;
   }, []);
 
@@ -46,5 +45,3 @@ export function App() {
     </main>
   );
 }
-
-export default App;
