@@ -17,7 +17,7 @@ export interface AmbientLifeRig {
   update: (elapsed: number, carX: number, carZ: number, reducedMotion: boolean) => void;
 }
 
-/** Builds distance-culled instanced birds (gulls, songbirds, alpine hawks) and fluttering butterflies/dragonflies across regions. */
+/** Builds distance-culled instanced ambient birds (gulls, songbirds, alpine hawks) across regions. */
 export function createAmbientLife(scene: THREE.Scene): AmbientLifeRig {
   const group = new THREE.Group();
   group.name = 'AmbientLife';
@@ -136,61 +136,6 @@ export function createAmbientLife(scene: THREE.Scene): AmbientLifeRig {
     group.add(m);
   }
 
-  // Fluttering butterflies (Meadows & Lake shore) and aqua dragonflies (Lake)
-  const butterflies: OrbitCreature[] = [];
-  const butterflyColors: THREE.Color[] = [];
-  const butterflyPalette: readonly [THREE.Color, ...THREE.Color[]] = [
-    new THREE.Color('#facc15'),
-    new THREE.Color('#fb923c'),
-    new THREE.Color('#60a5fa'),
-    new THREE.Color('#f472b6'),
-  ];
-  const dragonflyColor = new THREE.Color('#38bdf8');
-
-  for (let i = 0; i < 28; i++) {
-    const inLake = i >= 18;
-    butterflies.push({
-      cx: inLake ? 175 + rand() * 24 : (rand() - 0.5) * 110,
-      cy: 1.4 + rand() * 1.4,
-      cz: inLake ? (rand() - 0.5) * 90 : (rand() - 0.5) * 90,
-      radiusX: 1.4 + rand() * 2.2,
-      radiusZ: 1.4 + rand() * 2.2,
-      speed: (0.9 + rand() * 0.9) * (rand() > 0.5 ? 1 : -1),
-      phase: rand() * Math.PI * 2,
-      scale: inLake ? 0.95 : 0.8 + rand() * 0.35,
-      flapSpeed: 15 + rand() * 6,
-    });
-    butterflyColors.push(
-      inLake && i >= 22
-        ? dragonflyColor
-        : (butterflyPalette[Math.floor(rand() * butterflyPalette.length)] ?? butterflyPalette[0]),
-    );
-  }
-
-  const bWingGeo = new THREE.BoxGeometry(0.18, 0.02, 0.22);
-  bWingGeo.translate(0.09, 0, 0);
-  const bWingMat = new THREE.MeshStandardMaterial({
-    roughness: 0.65,
-    metalness: 0.05,
-    flatShading: true,
-  });
-
-  const bCount = butterflies.length;
-  const bLeftWings = new THREE.InstancedMesh(bWingGeo, bWingMat, bCount);
-  const bRightWings = new THREE.InstancedMesh(bWingGeo, bWingMat, bCount);
-  for (let i = 0; i < bCount; i++) {
-    const col = butterflyColors[i] ?? dragonflyColor;
-    bLeftWings.setColorAt(i, col);
-    bRightWings.setColorAt(i, col);
-  }
-  for (const m of [bLeftWings, bRightWings]) {
-    m.castShadow = false;
-    m.receiveShadow = false;
-    m.frustumCulled = false;
-    if (m.instanceColor) m.instanceColor.needsUpdate = true;
-    group.add(m);
-  }
-
   scene.add(group);
 
   const dummy = new THREE.Object3D();
@@ -244,42 +189,6 @@ export function createAmbientLife(scene: THREE.Scene): AmbientLifeRig {
       birdBodies.instanceMatrix.needsUpdate = true;
       birdLeftWings.instanceMatrix.needsUpdate = true;
       birdRightWings.instanceMatrix.needsUpdate = true;
-
-      // Update butterflies/dragonflies within 95 units of car
-      for (let i = 0; i < bCount; i++) {
-        const b = butterflies[i];
-        if (!b) continue;
-        const dx = b.cx - carX;
-        const dz = b.cz - carZ;
-        if (dx * dx + dz * dz > 95 * 95) {
-          bLeftWings.setMatrixAt(i, zeroMatrix);
-          bRightWings.setMatrixAt(i, zeroMatrix);
-          continue;
-        }
-
-        const angle = b.phase + t * b.speed;
-        const x = b.cx + Math.cos(angle) * b.radiusX;
-        const z = b.cz + Math.sin(angle * 1.3) * b.radiusZ;
-        const y = b.cy + Math.sin(t * 3.2 + b.phase) * 0.35;
-
-        const vx = -Math.sin(angle) * b.radiusX * b.speed;
-        const vz = Math.cos(angle * 1.3) * b.radiusZ * 1.3 * b.speed;
-        const yaw = Math.atan2(vx, vz);
-        const flap = reducedMotion ? 0.35 : Math.sin(t * b.flapSpeed + b.phase) * 0.82;
-
-        wingDummy.position.set(x, y, z);
-        wingDummy.rotation.set(0, yaw, flap, 'YXZ');
-        wingDummy.scale.setScalar(b.scale);
-        wingDummy.updateMatrix();
-        bRightWings.setMatrixAt(i, wingDummy.matrix);
-
-        wingDummy.rotation.set(0, yaw + Math.PI, -flap, 'YXZ');
-        wingDummy.updateMatrix();
-        bLeftWings.setMatrixAt(i, wingDummy.matrix);
-      }
-
-      bLeftWings.instanceMatrix.needsUpdate = true;
-      bRightWings.instanceMatrix.needsUpdate = true;
     },
   };
 }
