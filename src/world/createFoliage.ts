@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import {
+  type CircleCollider,
   CURB_WIDTH,
-  CircleCollider,
-  PLAYABLE_RADIUS,
-  ROAD_HALF_WIDTH,
-  WATER_LEVEL,
   createSeededRandom,
   getRoadProximity,
   getTerrainHeight,
+  PLAYABLE_RADIUS,
+  ROAD_HALF_WIDTH,
+  WATER_LEVEL,
 } from './terrainMath';
 
 export interface FoliageResult {
@@ -74,8 +74,16 @@ export function createFoliage(scene: THREE.Scene): FoliageResult {
   const oakCrownColors: THREE.Color[] = [];
 
   const trunkBaseColor = new THREE.Color('#7a5236');
-  const pineGreens = [new THREE.Color('#2f7d44'), new THREE.Color('#398f4d'), new THREE.Color('#266b3a')];
-  const oakGreens = [new THREE.Color('#4aa848'), new THREE.Color('#5dbd52'), new THREE.Color('#3f9642')];
+  const pineGreens = [
+    new THREE.Color('#2f7d44'),
+    new THREE.Color('#398f4d'),
+    new THREE.Color('#266b3a'),
+  ];
+  const oakGreens = [
+    new THREE.Color('#4aa848'),
+    new THREE.Color('#5dbd52'),
+    new THREE.Color('#3f9642'),
+  ];
 
   const placedTrees: { x: number; z: number }[] = [];
   let attempts = 0;
@@ -192,7 +200,11 @@ export function createFoliage(scene: THREE.Scene): FoliageResult {
   // Low-poly rocks near shores & hill bases
   const rockMatrices: THREE.Matrix4[] = [];
   const rockColors: THREE.Color[] = [];
-  const rockPalette = [new THREE.Color('#8c9298'), new THREE.Color('#777d84'), new THREE.Color('#9ca1a6')];
+  const rockPalette = [
+    new THREE.Color('#8c9298'),
+    new THREE.Color('#777d84'),
+    new THREE.Color('#9ca1a6'),
+  ];
 
   for (let i = 0; i < 65; i++) {
     const x = (rand() - 0.5) * 195;
@@ -231,7 +243,11 @@ export function createFoliage(scene: THREE.Scene): FoliageResult {
   // Low-poly grass tufts scattered across green meadows
   const grassMatrices: THREE.Matrix4[] = [];
   const grassColors: THREE.Color[] = [];
-  const grassPalette = [new THREE.Color('#6ee062'), new THREE.Color('#58c452'), new THREE.Color('#7ee870')];
+  const grassPalette = [
+    new THREE.Color('#6ee062'),
+    new THREE.Color('#58c452'),
+    new THREE.Color('#7ee870'),
+  ];
 
   for (let i = 0; i < 720; i++) {
     const x = (rand() - 0.5) * 190;
@@ -261,9 +277,21 @@ export function createFoliage(scene: THREE.Scene): FoliageResult {
     );
   }
 
-  const barkMat = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0, flatShading: true });
-  const leafMat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, flatShading: true });
-  const rockMat = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0.05, flatShading: true });
+  const barkMat = new THREE.MeshStandardMaterial({
+    roughness: 0.95,
+    metalness: 0,
+    flatShading: true,
+  });
+  const leafMat = new THREE.MeshStandardMaterial({
+    roughness: 0.85,
+    metalness: 0,
+    flatShading: true,
+  });
+  const rockMat = new THREE.MeshStandardMaterial({
+    roughness: 0.9,
+    metalness: 0.05,
+    flatShading: true,
+  });
 
   const trunkGeo = new THREE.CylinderGeometry(0.75, 1.0, 1, 6);
   const pineGeo = new THREE.ConeGeometry(1, 1, 6);

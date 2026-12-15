@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WATER_LEVEL, WORLD_SIZE, createSeededRandom, getTerrainHeight } from './terrainMath';
+import { createSeededRandom, getTerrainHeight, WATER_LEVEL, WORLD_SIZE } from './terrainMath';
 
 export interface TerrainWaterRig {
   group: THREE.Group;
@@ -108,7 +108,8 @@ export function createTerrainAndWater(scene: THREE.Scene): TerrainWaterRig {
       for (let i = 0; i < arr.length; i += 3) {
         const rx = waterRestPositions[i];
         const rz = waterRestPositions[i + 2];
-        arr[i + 1] = Math.sin(rx * 0.45 + elapsed * 1.9) * 0.07 + Math.cos(rz * 0.35 + elapsed * 1.4) * 0.06;
+        arr[i + 1] =
+          Math.sin(rx * 0.45 + elapsed * 1.9) * 0.07 + Math.cos(rz * 0.35 + elapsed * 1.4) * 0.06;
       }
       waterGeo.attributes.position.needsUpdate = true;
       waterGeo.computeVertexNormals();

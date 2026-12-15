@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import { HudOverlay } from './components/HudOverlay';
-import { WorldCanvas, WorldControlsApi } from './components/WorldCanvas';
+import { WorldCanvas, type WorldControlsApi } from './components/WorldCanvas';
 import type { DriveInput } from './world/carPhysics';
 import type { CameraMode, TelemetrySnapshot } from './world/WorldEngine';
 

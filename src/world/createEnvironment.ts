@@ -69,7 +69,11 @@ export function createEnvironment(scene: THREE.Scene): EnvironmentRig {
       const puff = new THREE.Mesh(puffGeo, cloudMat);
       const scale = 2.4 + rand() * 2.2;
       puff.scale.set(scale * 1.35, scale * 0.72, scale);
-      puff.position.set((p - (puffCount - 1) * 0.5) * 3.1, (rand() - 0.5) * 0.8, (rand() - 0.5) * 1.8);
+      puff.position.set(
+        (p - (puffCount - 1) * 0.5) * 3.1,
+        (rand() - 0.5) * 0.8,
+        (rand() - 0.5) * 1.8,
+      );
       cluster.add(puff);
     }
     const baseX = (rand() - 0.5) * 240;

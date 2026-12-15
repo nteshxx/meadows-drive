@@ -64,8 +64,8 @@ export function HudOverlay({
       <section className="hud-card hud-controls" aria-label="Keyboard controls">
         <ul className="key-list">
           <li>
-            <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or <kbd>↑</kbd> <kbd>←</kbd> <kbd>↓</kbd>{' '}
-            <kbd>→</kbd> <span>Drive &amp; Steer</span>
+            <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or <kbd>↑</kbd> <kbd>←</kbd>{' '}
+            <kbd>↓</kbd> <kbd>→</kbd> <span>Drive &amp; Steer</span>
           </li>
           <li>
             <kbd>Space</kbd> <span>Handbrake</span>
@@ -73,24 +73,39 @@ export function HudOverlay({
         </ul>
       </section>
 
-      <div className="hud-touch-pad" aria-label="Touch driving controls">
+      <section className="hud-touch-pad" aria-label="Touch driving controls">
         <div className="touch-cluster">
           <button type="button" className="touch-btn" aria-label="Steer left" {...bindHold('left')}>
             ←
           </button>
-          <button type="button" className="touch-btn" aria-label="Steer right" {...bindHold('right')}>
+          <button
+            type="button"
+            className="touch-btn"
+            aria-label="Steer right"
+            {...bindHold('right')}
+          >
             →
           </button>
         </div>
         <div className="touch-cluster">
-          <button type="button" className="touch-btn" aria-label="Brake or reverse" {...bindHold('backward')}>
+          <button
+            type="button"
+            className="touch-btn"
+            aria-label="Brake or reverse"
+            {...bindHold('backward')}
+          >
             ↓
           </button>
-          <button type="button" className="touch-btn" aria-label="Accelerate" {...bindHold('forward')}>
+          <button
+            type="button"
+            className="touch-btn"
+            aria-label="Accelerate"
+            {...bindHold('forward')}
+          >
             ↑
           </button>
         </div>
-      </div>
+      </section>
 
       <section className="hud-card hud-speedometer" aria-label="Speedometer" style={meterStyle}>
         <div className="speed-value">

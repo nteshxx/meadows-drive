@@ -1,12 +1,12 @@
 import {
   BRIDGE_END_X,
   BRIDGE_START_X,
-  CircleCollider,
+  type CircleCollider,
+  getDriveableSurfaceHeight,
+  getTerrainHeight,
   PLAYABLE_RADIUS,
   ROAD_HALF_WIDTH,
   WATER_LEVEL,
-  getDriveableSurfaceHeight,
-  getTerrainHeight,
 } from './terrainMath';
 
 export interface DriveInput {
@@ -192,7 +192,8 @@ export function stepCarPhysics(
   state.roll += (targetRoll - state.roll) * Math.min(1, clampedDt * 12);
 
   // Subtle suspension squat/dive & cornering body roll
-  const targetBodyPitch = (braking ? -0.045 : throttle * 0.025) * (Math.abs(state.speed) > 0.5 ? 1 : 0);
+  const targetBodyPitch =
+    (braking ? -0.045 : throttle * 0.025) * (Math.abs(state.speed) > 0.5 ? 1 : 0);
   const targetBodyRoll = -state.steerAngle * speedNorm * 0.095;
   state.bodyPitch += (targetBodyPitch - state.bodyPitch) * Math.min(1, clampedDt * 9);
   state.bodyRoll += (targetBodyRoll - state.bodyRoll) * Math.min(1, clampedDt * 9);

@@ -1,5 +1,11 @@
 import * as THREE from 'three';
-import { CarState, DriveInput, SurfaceType, createInitialCarState, stepCarPhysics } from './carPhysics';
+import {
+  type CarState,
+  createInitialCarState,
+  type DriveInput,
+  type SurfaceType,
+  stepCarPhysics,
+} from './carPhysics';
 import { createCar } from './createCar';
 import { createEnvironment } from './createEnvironment';
 import { createFoliage } from './createFoliage';
@@ -86,7 +92,10 @@ export class WorldEngine {
     const width = Math.max(1, this.container.clientWidth);
     const height = Math.max(1, this.container.clientHeight);
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(width, height);
     this.renderer.shadowMap.enabled = true;
@@ -240,11 +249,7 @@ export class WorldEngine {
         this.carState.z + fz * 3.8,
       );
     } else {
-      this.desiredCamPos.set(
-        this.carState.x - fx * 7,
-        this.carState.y + 27,
-        this.carState.z + 18,
-      );
+      this.desiredCamPos.set(this.carState.x - fx * 7, this.carState.y + 27, this.carState.z + 18);
       this.desiredLookAt.set(this.carState.x, this.carState.y + 0.5, this.carState.z);
     }
   }
@@ -284,7 +289,10 @@ export class WorldEngine {
     // Throttle HUD telemetry updates to keep React re-renders minimal
     if (now - this.lastHudUpdate >= 80) {
       const speedKmh = Math.round(Math.abs(this.carState.speed) * 3.6);
-      if (speedKmh !== this.lastReportedSpeed || this.carState.surface !== this.lastReportedSurface) {
+      if (
+        speedKmh !== this.lastReportedSpeed ||
+        this.carState.surface !== this.lastReportedSurface
+      ) {
         this.lastReportedSpeed = speedKmh;
         this.lastReportedSurface = this.carState.surface;
         this.onTelemetry({ speedKmh, surface: this.carState.surface });

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DriveInput } from '../world/carPhysics';
-import { CameraMode, TelemetrySnapshot, WorldEngine } from '../world/WorldEngine';
+import { type CameraMode, type TelemetrySnapshot, WorldEngine } from '../world/WorldEngine';
 
 export interface WorldControlsApi {
   resetCar: () => void;
@@ -16,7 +16,7 @@ interface WorldCanvasProps {
 
 /** Mounts and disposes the Three.js open-world engine cleanly inside React StrictMode. */
 export function WorldCanvas({ onTelemetry, onCameraModeChange, onReady }: WorldCanvasProps) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
+  const containerRef = useRef<HTMLElement | null>(null);
   const callbacksRef = useRef({ onTelemetry, onCameraModeChange, onReady });
   callbacksRef.current = { onTelemetry, onCameraModeChange, onReady };
 
@@ -59,7 +59,7 @@ export function WorldCanvas({ onTelemetry, onCameraModeChange, onReady }: WorldC
   }
 
   return (
-    <div
+    <section
       ref={containerRef}
       className="world-viewport"
       aria-label="Interactive 3D low-poly open world"

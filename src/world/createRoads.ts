@@ -5,10 +5,10 @@ import {
   BRIDGE_START_X,
   CURB_WIDTH,
   EAST_LOOP_SAMPLES,
-  ROAD_HALF_WIDTH,
-  RoadSample,
-  WEST_LOOP_SAMPLES,
   getBridgeDeckY,
+  ROAD_HALF_WIDTH,
+  type RoadSample,
+  WEST_LOOP_SAMPLES,
 } from './terrainMath';
 
 function createRibbonGeometry(
@@ -90,7 +90,11 @@ function addDashedCenterLine(
   parent.add(instancedDashes);
 }
 
-function addBridgeStructure(parent: THREE.Group, concreteMat: THREE.Material, railMat: THREE.Material): void {
+function addBridgeStructure(
+  parent: THREE.Group,
+  concreteMat: THREE.Material,
+  railMat: THREE.Material,
+): void {
   const span = BRIDGE_END_X - BRIDGE_START_X;
   const railZ = ROAD_HALF_WIDTH + 0.25;
 
@@ -131,7 +135,10 @@ function addBridgeStructure(parent: THREE.Group, concreteMat: THREE.Material, ra
     const deckY = getBridgeDeckY(px);
     const pillarHeight = deckY + 2.8;
     for (const pz of [-2.8, 2.8]) {
-      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.62, pillarHeight, 6), concreteMat);
+      const pillar = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.48, 0.62, pillarHeight, 6),
+        concreteMat,
+      );
       pillar.position.set(px, deckY - pillarHeight * 0.5 - 0.2, pz);
       pillar.castShadow = true;
       pillar.receiveShadow = true;

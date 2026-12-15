@@ -59,7 +59,7 @@ export function getBridgeDeckY(x: number): number {
   if (x <= BRIDGE_START_X || x >= BRIDGE_END_X) return ROAD_BASE_Y;
   const u = (x - BRIDGE_START_X) / (BRIDGE_END_X - BRIDGE_START_X);
   const arch = Math.sin(u * Math.PI);
-  return ROAD_BASE_Y + (BRIDGE_PEAK_Y - ROAD_BASE_Y) * Math.pow(arch, 1.35);
+  return ROAD_BASE_Y + (BRIDGE_PEAK_Y - ROAD_BASE_Y) * arch ** 1.35;
 }
 
 function buildClosedLoopSamples(controlPoints: [number, number][], segments: number): RoadSample[] {
@@ -176,7 +176,8 @@ export function getRoadProximity(x: number, z: number): RoadProximity {
     const abx = s.bx - s.ax;
     const abz = s.bz - s.az;
     const lenSq = abx * abx + abz * abz;
-    const t = lenSq > 0 ? Math.max(0, Math.min(1, ((x - s.ax) * abx + (z - s.az) * abz) / lenSq)) : 0;
+    const t =
+      lenSq > 0 ? Math.max(0, Math.min(1, ((x - s.ax) * abx + (z - s.az) * abz) / lenSq)) : 0;
     const px = s.ax + abx * t;
     const pz = s.az + abz * t;
     const dx = x - px;
@@ -244,7 +245,10 @@ export function getTerrainHeight(x: number, z: number): number {
 }
 
 /** Driveable surface height (accounts for bridge deck over water). */
-export function getDriveableSurfaceHeight(x: number, z: number): {
+export function getDriveableSurfaceHeight(
+  x: number,
+  z: number,
+): {
   y: number;
   surface: 'road' | 'bridge' | 'meadow' | 'shore';
 } {

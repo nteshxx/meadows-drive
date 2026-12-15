@@ -102,8 +102,17 @@ export function createCar(scene: THREE.Scene): CarRig {
   }
 
   // Wheels (radius 0.38, resting cleanly at y = 0)
-  const tireMat = new THREE.MeshStandardMaterial({ color: '#1f2328', roughness: 0.9, flatShading: true });
-  const rimMat = new THREE.MeshStandardMaterial({ color: '#d5dbe0', roughness: 0.45, metalness: 0.35, flatShading: true });
+  const tireMat = new THREE.MeshStandardMaterial({
+    color: '#1f2328',
+    roughness: 0.9,
+    flatShading: true,
+  });
+  const rimMat = new THREE.MeshStandardMaterial({
+    color: '#d5dbe0',
+    roughness: 0.45,
+    metalness: 0.35,
+    flatShading: true,
+  });
 
   const tireGeo = new THREE.CylinderGeometry(0.38, 0.38, 0.28, 12);
   tireGeo.rotateZ(Math.PI / 2);
