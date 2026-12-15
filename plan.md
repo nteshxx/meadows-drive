@@ -201,7 +201,7 @@ Expanding from `WORLD_SIZE = 280` (`PLAYABLE_RADIUS = 92`) to **`WORLD_SIZE = 72
 
 ---
 
-### [ ] Milestone 7: Ambient Life & Surface Feedback Particles
+### [x] Milestone 7: Ambient Life & Surface Feedback Particles
 
 **Goal**: Make every region feel alive and give tactile visual feedback while driving.
 

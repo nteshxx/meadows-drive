@@ -13,6 +13,8 @@ import { createEnvironment, type EnvironmentRig } from './builders/createEnviron
 import { createTerrainAndWater, type TerrainWaterRig } from './builders/createTerrainAndWater';
 import { createInitialCarState, stepCarPhysics } from './carPhysics';
 import { buildWorldRegions, type WorldRegionsRig } from './regions';
+import { type AmbientLifeRig, createAmbientLife } from './shared/ambientLife';
+import { createSurfaceParticles, type SurfaceParticlesRig } from './shared/particles';
 import {
   getRegionAt,
   getTerrainHeight,
@@ -99,6 +101,8 @@ export class WorldEngine {
   private readonly environment: EnvironmentRig;
   private readonly terrainWater: TerrainWaterRig;
   private readonly regions: WorldRegionsRig;
+  private readonly surfaceParticles: SurfaceParticlesRig;
+  private readonly ambientLife: AmbientLifeRig;
   private readonly colliders: CircleCollider[];
   private readonly car: CarRig;
 
@@ -155,6 +159,8 @@ export class WorldEngine {
     this.environment = createEnvironment(this.scene);
     this.terrainWater = createTerrainAndWater(this.scene);
     this.regions = buildWorldRegions(this.scene);
+    this.surfaceParticles = createSurfaceParticles(this.scene);
+    this.ambientLife = createAmbientLife(this.scene);
     this.colliders = this.regions.colliders;
     this.car = createCar(this.scene);
 
@@ -439,6 +445,8 @@ export class WorldEngine {
     this.environment.update(this.elapsed, this.carState.x, this.carState.z, reducedMotion);
     this.terrainWater.update(this.elapsed, reducedMotion);
     this.regions.update(this.elapsed, this.carState.x, this.carState.z, reducedMotion);
+    this.surfaceParticles.update(this.carState, dt, reducedMotion);
+    this.ambientLife.update(this.elapsed, this.carState.x, this.carState.z, reducedMotion);
 
     // Gently recenter mouse-look behind the car after driving without dragging
     if (
