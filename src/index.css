@@ -206,6 +206,23 @@ body,
   background: var(--accent-water);
 }
 
+.surface-dot[data-surface='highway'],
+.surface-dot[data-surface='tunnel'] {
+  background: #64748b;
+}
+
+.surface-dot[data-surface='cobblestone'] {
+  background: #a8a29e;
+}
+
+.surface-dot[data-surface='sand'] {
+  background: #f5d076;
+}
+
+.surface-dot[data-surface='snow'] {
+  background: #e2f1ff;
+}
+
 .hud-actions {
   justify-self: end;
   display: flex;

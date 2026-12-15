@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import type { CircleCollider } from '../../types/world';
-import { getTerrainHeight } from '../terrainMath';
-import { mergeAndDisposeGeometries, pushTransformedGeometry } from './geometryMerge';
+import type { CircleCollider } from '../../../types/world';
+import { mergeAndDisposeGeometries, pushTransformedGeometry } from '../../shared/geometryMerge';
+import { getTerrainHeight } from '../../terrainMath';
 
 export interface HousesResult {
   colliders: CircleCollider[];

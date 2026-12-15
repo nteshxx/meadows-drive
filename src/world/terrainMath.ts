@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import type { RoadSample, SurfaceType } from '../types/world';
+import type { RegionId, RoadSample, SurfaceType } from '../types/world';
 
-export const WORLD_SIZE = 280;
-export const PLAYABLE_RADIUS = 92;
+export const WORLD_SIZE = 720;
+export const PLAYABLE_RADIUS = 310;
 export const WATER_LEVEL = -0.65;
 export const ROAD_HALF_WIDTH = 4.2;
 export const CURB_WIDTH = 0.45;
@@ -161,8 +161,8 @@ const ALL_ROAD_SEGMENTS: Segment2D[] = [
 ];
 
 const ROAD_GRID_CELL = 16;
-const ROAD_GRID_MIN = -144;
-const ROAD_GRID_DIM = 18;
+const ROAD_GRID_MIN = -360;
+const ROAD_GRID_DIM = 45;
 
 interface SegmentSpatialGrid {
   segments: Segment2D[];
@@ -287,11 +287,11 @@ export function getTerrainHeight(x: number, z: number): number {
     Math.sin((x + z) * 0.032) * 0.45 +
     Math.cos((x - z) * 0.085) * 0.18;
 
-  // Perimeter hills framing the playable meadow
+  // Perimeter hills framing the expanded playable world
   const radial = Math.hypot(x, z);
-  const hillFactor = smoothstep(74, 118, radial);
+  const hillFactor = smoothstep(PLAYABLE_RADIUS - 18, PLAYABLE_RADIUS + 40, radial);
   const hillNoise = 1 + 0.35 * Math.sin(x * 0.09) * Math.cos(z * 0.09);
-  const hills = hillFactor * hillFactor * 12.5 * hillNoise;
+  const hills = hillFactor * hillFactor * 16 * hillNoise;
 
   let height = Math.max(0.02, gentleRoll * 0.6 + 0.12) + hills;
 
@@ -316,6 +316,26 @@ export function getTerrainHeight(x: number, z: number): number {
   }
 
   return height;
+}
+
+/** Determines which named world region contains the given (x, z) coordinate. */
+export function getRegionAt(x: number, z: number): RegionId {
+  if (Math.hypot(x, z) < 105) {
+    return 'meadows';
+  }
+  if (z <= -105 && Math.abs(x) <= Math.abs(z)) {
+    return Math.abs(x) < 95 && z < -155 ? 'mountains' : 'pine-forest';
+  }
+  if (z >= 105 && Math.abs(x) <= Math.abs(z)) {
+    return 'coast';
+  }
+  if (x >= 105) {
+    return 'lake';
+  }
+  if (x <= -105) {
+    return 'snow';
+  }
+  return 'meadows';
 }
 
 /** Driveable surface height (accounts for bridge deck over water). */

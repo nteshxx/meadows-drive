@@ -1,14 +1,15 @@
 import * as THREE from 'three';
-import type { CircleCollider } from '../../types/world';
+import type { CircleCollider } from '../../../types/world';
 import {
   CURB_WIDTH,
   createSeededRandom,
   getRoadProximity,
   getTerrainHeight,
-  PLAYABLE_RADIUS,
   ROAD_HALF_WIDTH,
   WATER_LEVEL,
-} from '../terrainMath';
+} from '../../terrainMath';
+
+const MEADOWS_RADIUS = 92;
 
 export interface FoliageResult {
   colliders: CircleCollider[];
@@ -212,7 +213,7 @@ export function createFoliage(
       );
     }
 
-    if (Math.hypot(x, z) < PLAYABLE_RADIUS + 4) {
+    if (Math.hypot(x, z) < MEADOWS_RADIUS + 4) {
       colliders.push({ x, z, radius: 0.62 * scale });
     }
   }
@@ -256,7 +257,7 @@ export function createFoliage(
       color,
     );
 
-    if (Math.hypot(x, z) < PLAYABLE_RADIUS + 4) {
+    if (Math.hypot(x, z) < MEADOWS_RADIUS + 4) {
       colliders.push({ x, z, radius: Math.max(sx, sz) * 0.72 });
     }
   }

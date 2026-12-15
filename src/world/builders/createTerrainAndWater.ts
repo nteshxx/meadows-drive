@@ -10,7 +10,7 @@ export function createTerrainAndWater(scene: THREE.Scene): TerrainWaterRig {
   const group = new THREE.Group();
   group.name = 'TerrainAndWater';
 
-  const segments = 96;
+  const segments = 160;
   const baseGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, segments, segments);
   baseGeo.rotateX(-Math.PI / 2);
 

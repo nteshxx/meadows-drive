@@ -18,8 +18,8 @@ function approachZero(value: number, step: number): number {
 }
 
 const COLLIDER_CELL_SIZE = 12;
-const COLLIDER_GRID_MIN = -144;
-const COLLIDER_GRID_DIM = 24;
+const COLLIDER_GRID_MIN = -360;
+const COLLIDER_GRID_DIM = 60;
 
 type ColliderGrid = CircleCollider[][];
 

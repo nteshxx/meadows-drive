@@ -1,0 +1,44 @@
+import type * as THREE from 'three';
+import type { CircleCollider, RegionId } from '../../types/world';
+import { meadowsRegion } from './meadows-region';
+import type { RegionDefinition } from './types';
+
+export const REGION_LABELS: Record<RegionId, string> = {
+  meadows: 'Sunny Meadows',
+  highway: 'Grand Highway',
+  coast: 'Coastal Loop',
+  mountains: 'Alpine Switchbacks',
+  'pine-forest': 'Pine Forest',
+  lake: 'Lakeside Village',
+  snow: 'Frost Peak',
+};
+
+const REGION_DEFINITIONS: readonly RegionDefinition[] = [meadowsRegion];
+
+export interface WorldRegionsRig {
+  colliders: CircleCollider[];
+  update: (elapsed: number, carX: number, carZ: number, reducedMotion: boolean) => void;
+}
+
+/** Builds all registered world regions and aggregates colliders and per-frame update hooks. */
+export function buildWorldRegions(scene: THREE.Scene): WorldRegionsRig {
+  const colliders: CircleCollider[] = [];
+  const updaters: NonNullable<ReturnType<RegionDefinition['build']>['update']>[] = [];
+
+  for (const region of REGION_DEFINITIONS) {
+    const result = region.build(scene);
+    colliders.push(...result.colliders);
+    if (result.update) {
+      updaters.push(result.update);
+    }
+  }
+
+  return {
+    colliders,
+    update(elapsed, carX, carZ, reducedMotion) {
+      for (const fn of updaters) {
+        fn(elapsed, carX, carZ, reducedMotion);
+      }
+    },
+  };
+}

@@ -1,10 +1,12 @@
 import type { CSSProperties, MouseEvent } from 'react';
-import type { CameraMode, DriveInput, SurfaceType } from '../types/world';
+import type { CameraMode, DriveInput, RegionId, SurfaceType } from '../types/world';
 import { MAX_SPEED_KMH } from '../world/carPhysics';
+import { REGION_LABELS } from '../world/regions';
 
 interface HudOverlayProps {
   speedKmh: number;
   surface: SurfaceType;
+  region: RegionId;
   cameraMode: CameraMode;
   onToggleCamera: () => void;
   onResetCar: () => void;
@@ -17,9 +19,14 @@ type SpeedMeterStyle = CSSProperties & {
 
 const SURFACE_LABELS: Record<SurfaceType, string> = {
   road: 'Concrete Road',
+  highway: 'Main Highway',
   bridge: 'River Bridge',
+  cobblestone: 'Cobblestone',
   meadow: 'Green Meadow',
   shore: 'Lakeside Shore',
+  sand: 'Sandy Beach',
+  snow: 'Snowy Trail',
+  tunnel: 'Hill Tunnel',
 };
 
 const TOUCH_CLUSTERS: {
@@ -46,6 +53,7 @@ const TOUCH_CLUSTERS: {
 export function HudOverlay({
   speedKmh,
   surface,
+  region,
   cameraMode,
   onToggleCamera,
   onResetCar,
@@ -71,7 +79,9 @@ export function HudOverlay({
         <h1 className="hud-title">Meadows Drive</h1>
         <p className="hud-surface">
           <span className="surface-dot" data-surface={surface} aria-hidden="true" />
-          <span>{SURFACE_LABELS[surface]}</span>
+          <span>
+            {REGION_LABELS[region]} · {SURFACE_LABELS[surface]}
+          </span>
         </p>
       </header>
 

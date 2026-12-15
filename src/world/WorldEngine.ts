@@ -4,17 +4,16 @@ import type {
   CarState,
   CircleCollider,
   DriveInput,
+  RegionId,
   SurfaceType,
   WorldEngineOptions,
 } from '../types/world';
 import { type CarRig, createCar } from './builders/createCar';
 import { createEnvironment, type EnvironmentRig } from './builders/createEnvironment';
-import { createFoliage } from './builders/createFoliage';
-import { createHouses } from './builders/createHouses';
-import { createRoads } from './builders/createRoads';
 import { createTerrainAndWater, type TerrainWaterRig } from './builders/createTerrainAndWater';
 import { createInitialCarState, stepCarPhysics } from './carPhysics';
-import { getTerrainHeight, WATER_LEVEL } from './terrainMath';
+import { buildWorldRegions, type WorldRegionsRig } from './regions';
+import { getRegionAt, getTerrainHeight, WATER_LEVEL } from './terrainMath';
 
 function normalizeAngle(angle: number): number {
   let a = (angle + Math.PI) % (Math.PI * 2);
@@ -92,6 +91,7 @@ export class WorldEngine {
 
   private readonly environment: EnvironmentRig;
   private readonly terrainWater: TerrainWaterRig;
+  private readonly regions: WorldRegionsRig;
   private readonly colliders: CircleCollider[];
   private readonly car: CarRig;
 
@@ -116,6 +116,7 @@ export class WorldEngine {
   private lastHudUpdate = 0;
   private lastReportedSpeed = 0;
   private lastReportedSurface: SurfaceType = 'road';
+  private lastReportedRegion: RegionId = 'meadows';
   private resizeObserver: ResizeObserver;
   private disposed = false;
 
@@ -142,14 +143,12 @@ export class WorldEngine {
     this.container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(54, width / height, 0.25, 320);
+    this.camera = new THREE.PerspectiveCamera(54, width / height, 0.25, 480);
 
     this.environment = createEnvironment(this.scene);
     this.terrainWater = createTerrainAndWater(this.scene);
-    createRoads(this.scene);
-    const houses = createHouses(this.scene);
-    const foliage = createFoliage(this.scene, houses.exclusionZones);
-    this.colliders = [...houses.colliders, ...foliage.colliders];
+    this.regions = buildWorldRegions(this.scene);
+    this.colliders = this.regions.colliders;
     this.car = createCar(this.scene);
 
     this.carState = createInitialCarState();
@@ -158,7 +157,12 @@ export class WorldEngine {
 
     this.lastReportedSpeed = 0;
     this.lastReportedSurface = this.carState.surface;
-    this.onTelemetry({ speedKmh: 0, surface: this.carState.surface });
+    this.lastReportedRegion = getRegionAt(this.carState.x, this.carState.z);
+    this.onTelemetry({
+      speedKmh: 0,
+      surface: this.carState.surface,
+      region: this.lastReportedRegion,
+    });
 
     const canvas = this.renderer.domElement;
     canvas.addEventListener('pointerdown', this.handlePointerDown);
@@ -405,6 +409,7 @@ export class WorldEngine {
 
     this.environment.update(this.elapsed, this.carState.x, this.carState.z, reducedMotion);
     this.terrainWater.update(this.elapsed, reducedMotion);
+    this.regions.update(this.elapsed, this.carState.x, this.carState.z, reducedMotion);
 
     // Gently recenter mouse-look behind the car after driving without dragging
     if (
@@ -430,13 +435,16 @@ export class WorldEngine {
     // Throttle HUD telemetry updates to keep React re-renders minimal
     if (now - this.lastHudUpdate >= 80) {
       const speedKmh = Math.round(Math.abs(this.carState.speed) * 3.6);
+      const region = getRegionAt(this.carState.x, this.carState.z);
       if (
         speedKmh !== this.lastReportedSpeed ||
-        this.carState.surface !== this.lastReportedSurface
+        this.carState.surface !== this.lastReportedSurface ||
+        region !== this.lastReportedRegion
       ) {
         this.lastReportedSpeed = speedKmh;
         this.lastReportedSurface = this.carState.surface;
-        this.onTelemetry({ speedKmh, surface: this.carState.surface });
+        this.lastReportedRegion = region;
+        this.onTelemetry({ speedKmh, surface: this.carState.surface, region });
       }
       this.lastHudUpdate = now;
     }

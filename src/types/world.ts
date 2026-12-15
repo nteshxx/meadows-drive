@@ -1,10 +1,15 @@
-export type SurfaceType = 'road' | 'bridge' | 'meadow' | 'shore';
+export type RegionId =
+  'meadows' | 'highway' | 'coast' | 'mountains' | 'pine-forest' | 'lake' | 'snow';
+
+export type SurfaceType =
+  'road' | 'highway' | 'bridge' | 'cobblestone' | 'meadow' | 'shore' | 'sand' | 'snow' | 'tunnel';
 
 export type CameraMode = 'chase' | 'overhead';
 
 export interface TelemetrySnapshot {
   speedKmh: number;
   surface: SurfaceType;
+  region: RegionId;
 }
 
 export interface DriveInput {

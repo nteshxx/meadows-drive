@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import type { RoadSample } from '../../types/world';
+import type { RoadSample } from '../../../types/world';
+import { mergeAndDisposeGeometries } from '../../shared/geometryMerge';
 import {
   BRIDGE_ARCH_END_X,
   BRIDGE_ARCH_START_X,
@@ -10,8 +11,7 @@ import {
   getBridgeDeckY,
   ROAD_HALF_WIDTH,
   WEST_LOOP_SAMPLES,
-} from '../terrainMath';
-import { mergeAndDisposeGeometries } from './geometryMerge';
+} from '../../terrainMath';
 
 function createRibbonGeometry(
   samples: RoadSample[],

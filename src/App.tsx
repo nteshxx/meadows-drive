@@ -12,6 +12,7 @@ export function App() {
   const [telemetry, setTelemetry] = useState<TelemetrySnapshot>({
     speedKmh: 0,
     surface: 'road',
+    region: 'meadows',
   });
   const [cameraMode, setCameraMode] = useState<CameraMode>('chase');
   const [worldReady, setWorldReady] = useState(false);
@@ -55,6 +56,7 @@ export function App() {
         <HudOverlay
           speedKmh={telemetry.speedKmh}
           surface={telemetry.surface}
+          region={telemetry.region}
           cameraMode={cameraMode}
           onToggleCamera={handleToggleCamera}
           onResetCar={handleResetCar}
