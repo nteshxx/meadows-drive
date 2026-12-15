@@ -29,9 +29,9 @@ function createFogTexture(): THREE.CanvasTexture {
 
 /** Builds warm EEVEE-inspired daylight lighting, atmospheric fog, sky backdrop, and drifting fog clouds. */
 export function createEnvironment(scene: THREE.Scene): EnvironmentRig {
-  const skyColor = new THREE.Color('#9fd8f5');
+  const skyColor = new THREE.Color('#b6e0f5');
   scene.background = skyColor;
-  scene.fog = new THREE.FogExp2('#c6e6f7', 0.0052);
+  scene.fog = new THREE.FogExp2('#cfe7f5', 0.00684);
 
   const group = new THREE.Group();
   group.name = 'Environment';
@@ -79,7 +79,7 @@ export function createEnvironment(scene: THREE.Scene): EnvironmentRig {
     map: fogTexture,
     color: '#f2f8fc',
     transparent: true,
-    opacity: 0.28,
+    opacity: 0.2016,
     depthWrite: false,
     fog: true,
   });
@@ -107,6 +107,34 @@ export function createEnvironment(scene: THREE.Scene): EnvironmentRig {
     clouds.push({
       mesh: cluster,
       speed: 0.65 + rand() * 0.7,
+      baseX,
+    });
+  }
+
+  // Low-lying valley & meadow mist drifting near the ground
+  const groundFogMat = new THREE.SpriteMaterial({
+    map: fogTexture,
+    color: '#e3f1fa',
+    transparent: true,
+    opacity: 0.108,
+    depthWrite: false,
+    fog: true,
+  });
+  for (let i = 0; i < 18; i++) {
+    const cluster = new THREE.Group();
+    const wispCount = 2 + Math.floor(rand() * 2);
+    for (let p = 0; p < wispCount; p++) {
+      const wisp = new THREE.Sprite(groundFogMat);
+      wisp.scale.set(22 + rand() * 16, 6 + rand() * 4, 1);
+      wisp.position.set((rand() - 0.5) * 10, (rand() - 0.5) * 1.2, (rand() - 0.5) * 8);
+      cluster.add(wisp);
+    }
+    const baseX = (rand() - 0.5) * 210;
+    cluster.position.set(baseX, 2.2 + rand() * 3.5, (rand() - 0.5) * 200);
+    cloudGroup.add(cluster);
+    clouds.push({
+      mesh: cluster,
+      speed: 0.35 + rand() * 0.45,
       baseX,
     });
   }
