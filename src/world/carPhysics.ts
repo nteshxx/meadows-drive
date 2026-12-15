@@ -90,8 +90,9 @@ export function stepCarPhysics(
   input: DriveInput,
   colliders: CircleCollider[],
   dt: number,
-): void {
+): number {
   const clampedDt = Math.min(dt, 0.05);
+  let maxImpact = 0;
 
   const maxForwardSpeed = MAX_FORWARD_SPEED_MPS;
   const maxReverseSpeed = 14;
@@ -228,6 +229,8 @@ export function stepCarPhysics(
             const overlap = minDist - dist;
             nextX += (dx / dist) * overlap;
             nextZ += (dz / dist) * overlap;
+            const impact = Math.min(1, Math.abs(state.speed) / 22);
+            if (impact > maxImpact) maxImpact = impact;
             state.speed *= 0.55;
           }
         }
@@ -284,4 +287,5 @@ export function stepCarPhysics(
 
   // Rotate wheels based on distance traveled
   state.wheelSpin -= (state.speed * clampedDt) / 0.38;
+  return maxImpact;
 }

@@ -8,7 +8,9 @@ interface HudOverlayProps {
   surface: SurfaceType;
   region: RegionId;
   cameraMode: CameraMode;
+  audioMuted: boolean;
   onToggleCamera: () => void;
+  onToggleMute: () => void;
   onResetCar: () => void;
   onTouchControl: (control: keyof DriveInput, active: boolean) => void;
 }
@@ -55,7 +57,9 @@ export function HudOverlay({
   surface,
   region,
   cameraMode,
+  audioMuted,
   onToggleCamera,
+  onToggleMute,
   onResetCar,
   onTouchControl,
 }: HudOverlayProps) {
@@ -86,6 +90,14 @@ export function HudOverlay({
       </header>
 
       <div className="hud-actions">
+        <button
+          type="button"
+          className="hud-button"
+          aria-pressed={audioMuted}
+          onClick={onToggleMute}
+        >
+          Sound: {audioMuted ? 'Muted' : 'On'} (<kbd>M</kbd>)
+        </button>
         <button
           type="button"
           className="hud-button"

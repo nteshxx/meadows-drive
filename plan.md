@@ -221,7 +221,7 @@ Expanding from `WORLD_SIZE = 280` (`PLAYABLE_RADIUS = 92`) to **`WORLD_SIZE = 72
 
 ---
 
-### [ ] Milestone 8: Howler.js Audio Soundscape & Final Polish
+### [x] Milestone 8: Howler.js Audio Soundscape & Final Polish
 
 **Goal**: Add dynamic audio using `howler` and perform final performance and UX polish.
 

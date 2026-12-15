@@ -63,6 +63,7 @@ export interface CircleCollider {
 export interface WorldControlsApi {
   resetCar: () => void;
   toggleCamera: () => void;
+  toggleMute: () => void;
   setTouchControl: (control: keyof DriveInput, active: boolean) => void;
 }
 
@@ -70,4 +71,5 @@ export interface WorldEngineOptions {
   container: HTMLElement;
   onTelemetry: (telemetry: TelemetrySnapshot) => void;
   onCameraModeChange: (mode: CameraMode) => void;
+  onMuteChange: (muted: boolean) => void;
 }

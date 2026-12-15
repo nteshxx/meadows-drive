@@ -15,6 +15,7 @@ export function App() {
     region: 'meadows',
   });
   const [cameraMode, setCameraMode] = useState<CameraMode>('chase');
+  const [audioMuted, setAudioMuted] = useState(false);
   const [worldReady, setWorldReady] = useState(false);
   const [showLoader, setShowLoader] = useState(true);
 
@@ -34,6 +35,10 @@ export function App() {
     controlsRef.current?.toggleCamera();
   }, []);
 
+  const handleToggleMute = useCallback(() => {
+    controlsRef.current?.toggleMute();
+  }, []);
+
   const handleResetCar = useCallback(() => {
     controlsRef.current?.resetCar();
   }, []);
@@ -48,6 +53,7 @@ export function App() {
         <LazyWorldCanvas
           onTelemetry={setTelemetry}
           onCameraModeChange={setCameraMode}
+          onMuteChange={setAudioMuted}
           onReady={handleReady}
           onFirstFrame={handleFirstFrame}
         />
@@ -58,7 +64,9 @@ export function App() {
           surface={telemetry.surface}
           region={telemetry.region}
           cameraMode={cameraMode}
+          audioMuted={audioMuted}
           onToggleCamera={handleToggleCamera}
+          onToggleMute={handleToggleMute}
           onResetCar={handleResetCar}
           onTouchControl={handleTouchControl}
         />

@@ -5,6 +5,7 @@ import { WorldEngine } from '../world/WorldEngine';
 interface WorldCanvasProps {
   onTelemetry: (telemetry: TelemetrySnapshot) => void;
   onCameraModeChange: (mode: CameraMode) => void;
+  onMuteChange: (muted: boolean) => void;
   onReady: (api: WorldControlsApi | null) => void;
   onFirstFrame: () => void;
 }
@@ -13,16 +14,29 @@ interface WorldCanvasProps {
 export function WorldCanvas({
   onTelemetry,
   onCameraModeChange,
+  onMuteChange,
   onReady,
   onFirstFrame,
 }: WorldCanvasProps) {
   const containerRef = useRef<HTMLElement | null>(null);
-  const callbacksRef = useRef({ onTelemetry, onCameraModeChange, onReady, onFirstFrame });
+  const callbacksRef = useRef({
+    onTelemetry,
+    onCameraModeChange,
+    onMuteChange,
+    onReady,
+    onFirstFrame,
+  });
   const [webglError, setWebglError] = useState<string | null>(null);
 
   useEffect(() => {
-    callbacksRef.current = { onTelemetry, onCameraModeChange, onReady, onFirstFrame };
-  }, [onTelemetry, onCameraModeChange, onReady, onFirstFrame]);
+    callbacksRef.current = {
+      onTelemetry,
+      onCameraModeChange,
+      onMuteChange,
+      onReady,
+      onFirstFrame,
+    };
+  }, [onTelemetry, onCameraModeChange, onMuteChange, onReady, onFirstFrame]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -35,11 +49,13 @@ export function WorldCanvas({
         container,
         onTelemetry: (snapshot) => callbacksRef.current.onTelemetry(snapshot),
         onCameraModeChange: (mode) => callbacksRef.current.onCameraModeChange(mode),
+        onMuteChange: (muted) => callbacksRef.current.onMuteChange(muted),
       });
 
       callbacksRef.current.onReady({
         resetCar: () => engine?.resetCar(),
         toggleCamera: () => engine?.toggleCameraMode(),
+        toggleMute: () => engine?.toggleMute(),
         setTouchControl: (control, active) => engine?.setTouchControl(control, active),
       });
 

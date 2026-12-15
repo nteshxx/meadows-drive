@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SoundEngine } from '../audio/SoundEngine';
 import type {
   CameraMode,
   CarState,
@@ -88,6 +89,7 @@ export class WorldEngine {
   private readonly container: HTMLElement;
   private readonly onTelemetry: WorldEngineOptions['onTelemetry'];
   private readonly onCameraModeChange: WorldEngineOptions['onCameraModeChange'];
+  private readonly onMuteChange: WorldEngineOptions['onMuteChange'];
 
   private readonly carState: CarState;
   private readonly driveInput: DriveInput = {
@@ -103,6 +105,7 @@ export class WorldEngine {
   private readonly regions: WorldRegionsRig;
   private readonly surfaceParticles: SurfaceParticlesRig;
   private readonly ambientLife: AmbientLifeRig;
+  private readonly sound: SoundEngine;
   private readonly colliders: CircleCollider[];
   private readonly car: CarRig;
 
@@ -135,6 +138,7 @@ export class WorldEngine {
     this.container = options.container;
     this.onTelemetry = options.onTelemetry;
     this.onCameraModeChange = options.onCameraModeChange;
+    this.onMuteChange = options.onMuteChange;
     this.motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 
     const width = Math.max(1, this.container.clientWidth);
@@ -161,6 +165,7 @@ export class WorldEngine {
     this.regions = buildWorldRegions(this.scene);
     this.surfaceParticles = createSurfaceParticles(this.scene);
     this.ambientLife = createAmbientLife(this.scene);
+    this.sound = new SoundEngine();
     this.colliders = this.regions.colliders;
     this.car = createCar(this.scene);
 
@@ -210,6 +215,12 @@ export class WorldEngine {
     this.onCameraModeChange(this.cameraMode);
   }
 
+  public toggleMute(): void {
+    this.sound.unlock();
+    const muted = this.sound.toggleMute();
+    this.onMuteChange(muted);
+  }
+
   private resetCameraOrbit(): void {
     this.orbitYaw = 0;
     this.orbitPitch = 0;
@@ -217,6 +228,7 @@ export class WorldEngine {
   }
 
   public setTouchControl(control: keyof DriveInput, active: boolean): void {
+    if (active) this.sound.unlock();
     this.driveInput[control] = active;
   }
 
@@ -238,6 +250,7 @@ export class WorldEngine {
 
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
     if (isEditableElement(event.target)) return;
+    this.sound.unlock();
 
     if (event.code === 'KeyR' && !event.repeat) {
       this.resetCar();
@@ -245,6 +258,10 @@ export class WorldEngine {
     }
     if (event.code === 'KeyC' && !event.repeat) {
       this.toggleCameraMode();
+      return;
+    }
+    if (event.code === 'KeyM' && !event.repeat) {
+      this.toggleMute();
       return;
     }
 
@@ -262,6 +279,7 @@ export class WorldEngine {
   };
 
   private readonly handlePointerDown = (event: PointerEvent): void => {
+    this.sound.unlock();
     if (event.button !== 0 && event.button !== 2) return;
     this.isDraggingCamera = true;
     this.activePointerId = event.pointerId;
@@ -320,6 +338,7 @@ export class WorldEngine {
 
   private readonly handleVisibilityChange = (): void => {
     if (this.disposed) return;
+    this.sound.setHidden(document.hidden);
     if (document.hidden) {
       this.resetInputs();
       if (this.rafId !== 0) {
@@ -439,14 +458,26 @@ export class WorldEngine {
 
     const reducedMotion = this.motionQuery.matches;
 
-    stepCarPhysics(this.carState, this.driveInput, this.colliders, dt);
+    const impact = stepCarPhysics(this.carState, this.driveInput, this.colliders, dt);
+    if (impact > 0.12) {
+      this.sound.playImpact(this.elapsed, impact);
+    }
     this.syncCarTransform();
 
+    const region = getRegionAt(this.carState.x, this.carState.z);
     this.environment.update(this.elapsed, this.carState.x, this.carState.z, reducedMotion);
     this.terrainWater.update(this.elapsed, reducedMotion);
     this.regions.update(this.elapsed, this.carState.x, this.carState.z, reducedMotion);
     this.surfaceParticles.update(this.carState, dt, reducedMotion);
     this.ambientLife.update(this.elapsed, this.carState.x, this.carState.z, reducedMotion);
+    this.sound.update(
+      this.carState.speed,
+      this.driveInput.forward || this.driveInput.backward,
+      this.carState.isBraking,
+      this.carState.surface,
+      region,
+      dt,
+    );
 
     // Gently recenter mouse-look behind the car after driving without dragging
     if (
@@ -472,7 +503,6 @@ export class WorldEngine {
     // Throttle HUD telemetry updates to keep React re-renders minimal
     if (now - this.lastHudUpdate >= 80) {
       const speedKmh = Math.round(Math.abs(this.carState.speed) * 3.6);
-      const region = getRegionAt(this.carState.x, this.carState.z);
       if (
         speedKmh !== this.lastReportedSpeed ||
         this.carState.surface !== this.lastReportedSurface ||
@@ -494,6 +524,7 @@ export class WorldEngine {
     this.disposed = true;
 
     this.resetInputs();
+    this.sound.dispose();
     cancelAnimationFrame(this.rafId);
     this.resizeObserver.disconnect();
 
