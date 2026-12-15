@@ -1,7 +1,11 @@
-import { useCallback, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useRef, useState } from 'react';
 import { HudOverlay } from './components/HudOverlay';
-import { WorldCanvas } from './components/WorldCanvas';
+import { LoadingScreen } from './components/LoadingScreen';
 import type { CameraMode, DriveInput, TelemetrySnapshot, WorldControlsApi } from './types/world';
+
+const LazyWorldCanvas = lazy(() =>
+  import('./components/WorldCanvas').then((mod) => ({ default: mod.WorldCanvas })),
+);
 
 export function App() {
   const controlsRef = useRef<WorldControlsApi | null>(null);
@@ -10,9 +14,19 @@ export function App() {
     surface: 'road',
   });
   const [cameraMode, setCameraMode] = useState<CameraMode>('chase');
+  const [worldReady, setWorldReady] = useState(false);
+  const [showLoader, setShowLoader] = useState(true);
 
   const handleReady = useCallback((api: WorldControlsApi | null) => {
     controlsRef.current = api;
+  }, []);
+
+  const handleFirstFrame = useCallback(() => {
+    setWorldReady(true);
+  }, []);
+
+  const handleLoaderExited = useCallback(() => {
+    setShowLoader(false);
   }, []);
 
   const handleToggleCamera = useCallback(() => {
@@ -29,19 +43,25 @@ export function App() {
 
   return (
     <main className="app-shell">
-      <WorldCanvas
-        onTelemetry={setTelemetry}
-        onCameraModeChange={setCameraMode}
-        onReady={handleReady}
-      />
-      <HudOverlay
-        speedKmh={telemetry.speedKmh}
-        surface={telemetry.surface}
-        cameraMode={cameraMode}
-        onToggleCamera={handleToggleCamera}
-        onResetCar={handleResetCar}
-        onTouchControl={handleTouchControl}
-      />
+      <Suspense fallback={null}>
+        <LazyWorldCanvas
+          onTelemetry={setTelemetry}
+          onCameraModeChange={setCameraMode}
+          onReady={handleReady}
+          onFirstFrame={handleFirstFrame}
+        />
+      </Suspense>
+      <div className="hud-wrapper" inert={!worldReady}>
+        <HudOverlay
+          speedKmh={telemetry.speedKmh}
+          surface={telemetry.surface}
+          cameraMode={cameraMode}
+          onToggleCamera={handleToggleCamera}
+          onResetCar={handleResetCar}
+          onTouchControl={handleTouchControl}
+        />
+      </div>
+      {showLoader && <LoadingScreen visible={!worldReady} onExited={handleLoaderExited} />}
     </main>
   );
 }

@@ -6,23 +6,30 @@ interface WorldCanvasProps {
   onTelemetry: (telemetry: TelemetrySnapshot) => void;
   onCameraModeChange: (mode: CameraMode) => void;
   onReady: (api: WorldControlsApi | null) => void;
+  onFirstFrame: () => void;
 }
 
 /** Mounts and disposes the Three.js open-world engine cleanly inside React StrictMode. */
-export function WorldCanvas({ onTelemetry, onCameraModeChange, onReady }: WorldCanvasProps) {
+export function WorldCanvas({
+  onTelemetry,
+  onCameraModeChange,
+  onReady,
+  onFirstFrame,
+}: WorldCanvasProps) {
   const containerRef = useRef<HTMLElement | null>(null);
-  const callbacksRef = useRef({ onTelemetry, onCameraModeChange, onReady });
+  const callbacksRef = useRef({ onTelemetry, onCameraModeChange, onReady, onFirstFrame });
   const [webglError, setWebglError] = useState<string | null>(null);
 
   useEffect(() => {
-    callbacksRef.current = { onTelemetry, onCameraModeChange, onReady };
-  }, [onTelemetry, onCameraModeChange, onReady]);
+    callbacksRef.current = { onTelemetry, onCameraModeChange, onReady, onFirstFrame };
+  }, [onTelemetry, onCameraModeChange, onReady, onFirstFrame]);
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
     let engine: WorldEngine | null = null;
+    let firstFrameRaf = 0;
     try {
       engine = new WorldEngine({
         container,
@@ -35,12 +42,18 @@ export function WorldCanvas({ onTelemetry, onCameraModeChange, onReady }: WorldC
         toggleCamera: () => engine?.toggleCameraMode(),
         setTouchControl: (control, active) => engine?.setTouchControl(control, active),
       });
+
+      firstFrameRaf = requestAnimationFrame(() => {
+        callbacksRef.current.onFirstFrame();
+      });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unable to initialize WebGL 3D world.';
       setWebglError(message);
+      callbacksRef.current.onFirstFrame();
     }
 
     return () => {
+      cancelAnimationFrame(firstFrameRaf);
       callbacksRef.current.onReady(null);
       engine?.dispose();
     };
