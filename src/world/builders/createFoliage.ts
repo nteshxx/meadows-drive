@@ -66,8 +66,20 @@ function buildInstancedMesh(
   return mesh;
 }
 
-/** Places instanced low-poly pines, round oaks, grass tufts, and rocks off-road and above water. */
-export function createFoliage(scene: THREE.Scene): FoliageResult {
+/** Places instanced low-poly pines, round oaks, grass tufts, and rocks off-road, above water, and clear of houses. */
+export function createFoliage(
+  scene: THREE.Scene,
+  exclusionZones: readonly CircleCollider[] = [],
+): FoliageResult {
+  const isInsideExclusion = (x: number, z: number, extraMargin: number): boolean => {
+    for (const zone of exclusionZones) {
+      const dx = x - zone.x;
+      const dz = z - zone.z;
+      const minR = zone.radius + extraMargin;
+      if (dx * dx + dz * dz < minR * minR) return true;
+    }
+    return false;
+  };
   const group = new THREE.Group();
   group.name = 'Foliage';
   const colliders: CircleCollider[] = [];
@@ -101,6 +113,7 @@ export function createFoliage(scene: THREE.Scene): FoliageResult {
     const z = (rand() - 0.5) * 208;
     const road = getRoadProximity(x, z);
     if (road.distance < ROAD_HALF_WIDTH + CURB_WIDTH + 3.2) continue;
+    if (isInsideExclusion(x, z, 1.5)) continue;
 
     const y = getTerrainHeight(x, z);
     if (y < WATER_LEVEL + 0.55) continue;
@@ -218,6 +231,7 @@ export function createFoliage(scene: THREE.Scene): FoliageResult {
     const z = (rand() - 0.5) * 195;
     const road = getRoadProximity(x, z);
     if (road.distance < ROAD_HALF_WIDTH + CURB_WIDTH + 2.5) continue;
+    if (isInsideExclusion(x, z, 0.5)) continue;
 
     const y = getTerrainHeight(x, z);
     if (y < WATER_LEVEL - 0.15) continue;
@@ -261,6 +275,7 @@ export function createFoliage(scene: THREE.Scene): FoliageResult {
     const z = (rand() - 0.5) * 190;
     const road = getRoadProximity(x, z);
     if (road.distance < ROAD_HALF_WIDTH + CURB_WIDTH + 1.1) continue;
+    if (isInsideExclusion(x, z, -0.5)) continue;
 
     const y = getTerrainHeight(x, z);
     if (y < WATER_LEVEL + 0.45 || y > 5.5) continue;

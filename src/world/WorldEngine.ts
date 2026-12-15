@@ -2,13 +2,15 @@ import * as THREE from 'three';
 import type {
   CameraMode,
   CarState,
+  CircleCollider,
   DriveInput,
   SurfaceType,
   WorldEngineOptions,
 } from '../types/world';
 import { type CarRig, createCar } from './builders/createCar';
 import { createEnvironment, type EnvironmentRig } from './builders/createEnvironment';
-import { createFoliage, type FoliageResult } from './builders/createFoliage';
+import { createFoliage } from './builders/createFoliage';
+import { createHouses } from './builders/createHouses';
 import { createRoads } from './builders/createRoads';
 import { createTerrainAndWater, type TerrainWaterRig } from './builders/createTerrainAndWater';
 import { createInitialCarState, stepCarPhysics } from './carPhysics';
@@ -74,7 +76,7 @@ export class WorldEngine {
 
   private readonly environment: EnvironmentRig;
   private readonly terrainWater: TerrainWaterRig;
-  private readonly foliage: FoliageResult;
+  private readonly colliders: CircleCollider[];
   private readonly car: CarRig;
 
   private readonly camPos = new THREE.Vector3();
@@ -121,7 +123,9 @@ export class WorldEngine {
     this.environment = createEnvironment(this.scene);
     this.terrainWater = createTerrainAndWater(this.scene);
     createRoads(this.scene);
-    this.foliage = createFoliage(this.scene);
+    const houses = createHouses(this.scene);
+    const foliage = createFoliage(this.scene, houses.exclusionZones);
+    this.colliders = [...houses.colliders, ...foliage.colliders];
     this.car = createCar(this.scene);
 
     this.carState = createInitialCarState();
@@ -232,7 +236,7 @@ export class WorldEngine {
     const fz = -Math.cos(this.carState.heading);
 
     if (this.cameraMode === 'chase') {
-      const speedPullback = Math.min(2.8, Math.abs(this.carState.speed) * 0.035);
+      const speedPullback = Math.min(2.8, Math.abs(this.carState.speed) * 0.041);
       const backDist = 10.2 + speedPullback;
       this.desiredCamPos.set(
         this.carState.x - fx * backDist,
@@ -267,7 +271,7 @@ export class WorldEngine {
 
     const reducedMotion = this.motionQuery.matches;
 
-    stepCarPhysics(this.carState, this.driveInput, this.foliage.colliders, dt);
+    stepCarPhysics(this.carState, this.driveInput, this.colliders, dt);
     this.syncCarTransform();
 
     this.environment.update(this.elapsed, this.carState.x, this.carState.z, reducedMotion);

@@ -10,7 +10,7 @@ import {
   WATER_LEVEL,
 } from './terrainMath';
 
-export const MAX_SPEED_KMH = 285;
+export const MAX_SPEED_KMH = 245;
 const MAX_FORWARD_SPEED_MPS = MAX_SPEED_KMH / 3.6;
 
 function approachZero(value: number, step: number): number {
