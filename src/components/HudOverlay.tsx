@@ -40,7 +40,7 @@ export function HudOverlay({
   return (
     <aside className="hud-layer" aria-label="Driving controls and telemetry">
       <header className="hud-card hud-brand">
-        <h1 className="hud-title">Meadow Drive</h1>
+        <h1 className="hud-title">Meadows Drive</h1>
         <p className="hud-surface">
           <span className="surface-dot" data-surface={surface} aria-hidden="true" />
           <span>{SURFACE_LABELS[surface]}</span>
