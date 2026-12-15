@@ -232,6 +232,21 @@ export const WEST_LOOP_SAMPLES: RoadSample[] = buildClosedLoopSamples(
 export const BRIDGE_SAMPLES: RoadSample[] = buildBridgeSamples(28);
 export const HIGHWAY_RING_SAMPLES: RoadSample[] = buildHighwayRingSamples();
 
+function getHighwayOuterLanePoint(targetX: number, targetZ: number): [number, number] {
+  const pt = findClosestSamplePoint(HIGHWAY_RING_SAMPLES, targetX, targetZ);
+  let best = HIGHWAY_RING_SAMPLES[0];
+  let bestD = Infinity;
+  for (const s of HIGHWAY_RING_SAMPLES) {
+    const d = (s.x - pt[0]) ** 2 + (s.z - pt[1]) ** 2;
+    if (d < bestD) {
+      bestD = d;
+      best = s;
+    }
+  }
+  if (!best) return pt;
+  return [best.x + -best.tz * -ROAD_HALF_WIDTH, best.z + best.tx * -ROAD_HALF_WIDTH];
+}
+
 export const EAST_CONNECTOR_SAMPLES: RoadSample[] = buildOpenRoadSamples(
   [
     [64, 0],
@@ -290,18 +305,20 @@ export const TUNNEL_PORTAL_HALF_X = 24;
 export const TUNNEL_FLOOR_Y = 1.65;
 export const TUNNEL_CEILING_CLEARANCE = 5.4;
 
-const northEastExitStart = findClosestSamplePoint(HIGHWAY_RING_SAMPLES, 54, -128);
-export const MOUNTAIN_JUNCTION_POINT: [number, number] = [northEastExitStart[0] + 6, -172];
+export const MOUNTAIN_JUNCTION_POINT: [number, number] = [60, -172];
+const neMerge1 = getHighwayOuterLanePoint(28.0, -137.8);
+const neMerge2 = getHighwayOuterLanePoint(38.0, -135.5);
 export const NORTH_EAST_CONNECTOR_SAMPLES: RoadSample[] = buildOpenRoadSamples(
-  [northEastExitStart, [northEastExitStart[0] + 4, -150], MOUNTAIN_JUNCTION_POINT],
-  18,
+  [neMerge1, neMerge2, [53, -151], MOUNTAIN_JUNCTION_POINT],
+  36,
 );
 
-const northWestExitStart = findClosestSamplePoint(HIGHWAY_RING_SAMPLES, -54, -128);
-export const PINE_JUNCTION_POINT: [number, number] = [northWestExitStart[0] - 6, -172];
+export const PINE_JUNCTION_POINT: [number, number] = [-60, -172];
+const nwMerge1 = getHighwayOuterLanePoint(-28.0, -137.8);
+const nwMerge2 = getHighwayOuterLanePoint(-38.0, -135.5);
 export const NORTH_WEST_CONNECTOR_SAMPLES: RoadSample[] = buildOpenRoadSamples(
-  [northWestExitStart, [northWestExitStart[0] - 4, -150], PINE_JUNCTION_POINT],
-  18,
+  [nwMerge1, nwMerge2, [-53, -151], PINE_JUNCTION_POINT],
+  36,
 );
 
 export const PINE_FOREST_LOOP_SAMPLES: RoadSample[] = buildClosedLoopSamples(
@@ -391,21 +408,6 @@ export const MOUNTAIN_SWITCHBACK_SAMPLES: RoadSample[] = buildOpen3DRoadSamples(
 const mountainBridgeH1 = findClosestSamplePoint(HIGHWAY_RING_SAMPLES, 122.7, -72.7);
 const mountainBridgeH2 = findClosestSamplePoint(HIGHWAY_RING_SAMPLES, 126.1, -66.0);
 
-function getHighwayOuterLanePoint(targetX: number, targetZ: number): [number, number] {
-  const pt = findClosestSamplePoint(HIGHWAY_RING_SAMPLES, targetX, targetZ);
-  let best = HIGHWAY_RING_SAMPLES[0];
-  let bestD = Infinity;
-  for (const s of HIGHWAY_RING_SAMPLES) {
-    const d = (s.x - pt[0]) ** 2 + (s.z - pt[1]) ** 2;
-    if (d < bestD) {
-      bestD = d;
-      best = s;
-    }
-  }
-  if (!best) return pt;
-  return [best.x + -best.tz * -ROAD_HALF_WIDTH, best.z + best.tx * -ROAD_HALF_WIDTH];
-}
-
 function buildMountainBridgeSamples(): RoadSample[] {
   const merge1 = getHighwayOuterLanePoint(mountainBridgeH1[0], mountainBridgeH1[1]);
   const merge2 = getHighwayOuterLanePoint(mountainBridgeH2[0], mountainBridgeH2[1]);
@@ -442,13 +444,14 @@ function getCoastalBridgeArchY(x: number, startX: number, endX: number): number 
   return ROAD_BASE_Y + (2.05 - ROAD_BASE_Y) * arch ** 1.35;
 }
 
-const southExitStart = findClosestSamplePoint(HIGHWAY_RING_SAMPLES, 54, 128);
+export const COASTAL_JUNCTION_POINT: [number, number] = [60, 174];
+const southMerge1 = getHighwayOuterLanePoint(30.0, 138.6);
+const southMerge2 = getHighwayOuterLanePoint(42.0, 135.8);
 export const SOUTH_CONNECTOR_SAMPLES: RoadSample[] = buildOpenRoadSamples(
-  [southExitStart, [southExitStart[0] + 4, 152], [southExitStart[0] + 6, 174]],
-  18,
+  [southMerge1, southMerge2, [56, 152], COASTAL_JUNCTION_POINT],
+  36,
 );
 
-export const COASTAL_JUNCTION_POINT: [number, number] = [southExitStart[0] + 6, 174];
 export const LIGHTHOUSE_HEADLAND = { x: 84, z: 258 } as const;
 
 function buildCoastalLoopSamples(): RoadSample[] {
@@ -483,23 +486,25 @@ function buildCoastalLoopSamples(): RoadSample[] {
 export const COASTAL_LOOP_SAMPLES: RoadSample[] = buildCoastalLoopSamples();
 
 export const COVERED_BRIDGE_Z = -64;
-export const COVERED_BRIDGE_MIN_X = -15;
-export const COVERED_BRIDGE_MAX_X = 13;
+export const COVERED_BRIDGE_MIN_X = -17;
+export const COVERED_BRIDGE_MAX_X = 15;
 
 function buildCoveredBridgeSamples(): RoadSample[] {
   const samples = buildOpenRoadSamples(
     [
       [34, -50],
-      [22, COVERED_BRIDGE_Z],
+      [24, -62],
+      [16, COVERED_BRIDGE_Z],
       [0, COVERED_BRIDGE_Z],
-      [-22, COVERED_BRIDGE_Z],
+      [-18, COVERED_BRIDGE_Z],
+      [-26, -61],
       [-36, -48],
     ],
-    44,
+    52,
   );
   for (const s of samples) {
-    if (s.z < -58 && s.x >= -19 && s.x <= 17) {
-      const u = (s.x - -19) / 36;
+    if (s.z < -58 && s.x >= -20 && s.x <= 18) {
+      const u = (s.x - -20) / 38;
       const arch = Math.sin(u * Math.PI);
       s.y = ROAD_BASE_Y + (1.75 - ROAD_BASE_Y) * arch ** 1.35;
       s.isBridge = s.x >= COVERED_BRIDGE_MIN_X && s.x <= COVERED_BRIDGE_MAX_X;
@@ -516,15 +521,18 @@ export const WOODEN_PIER_END_X = 226;
 export const LAKE_VILLAGE_LOOP_SAMPLES: RoadSample[] = buildClosedLoopSamples(
   [
     [168, 0],
-    [170, -36],
-    [186, -60],
-    [198, -32],
+    [169, -28],
+    [176, -48],
+    [190, -52],
+    [197, -34],
+    [195, -14],
     [194, 0],
-    [194, 34],
-    [176, 62],
-    [168, 32],
+    [194, 28],
+    [186, 52],
+    [172, 48],
+    [168, 28],
   ],
-  120,
+  136,
 );
 
 export const LAKE_PLAZA_SAMPLES: RoadSample[] = buildOpenRoadSamples(

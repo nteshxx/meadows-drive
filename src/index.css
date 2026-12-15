@@ -257,7 +257,8 @@ body,
 }
 
 .hud-button:focus-visible,
-.touch-btn:focus-visible {
+.steering-wheel-pad:focus-visible,
+.pedal-btn:focus-visible {
   outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
 }
@@ -350,43 +351,183 @@ kbd {
   transition: transform 75ms linear;
 }
 
+.hud-minimap {
+  grid-column: 1;
+  grid-row: 2;
+  justify-self: start;
+  align-self: start;
+  padding: 0.35rem;
+  pointer-events: none;
+}
+
+.minimap-canvas {
+  display: block;
+  width: 10.25rem;
+  height: 10.25rem;
+  border-radius: 0.45rem;
+}
+
 .hud-touch-pad {
   display: none;
 }
 
 @media (pointer: coarse), (max-width: 720px) {
+  .hud-layer {
+    grid-template-rows: auto auto 1fr;
+    gap: 0.55rem;
+  }
+
   .hud-controls {
     display: none;
   }
 
+  .hud-minimap {
+    padding: 0.25rem;
+  }
+
+  .minimap-canvas {
+    width: 6.75rem;
+    height: 6.75rem;
+  }
+
+  .hud-speedometer {
+    grid-column: 2;
+    grid-row: 2;
+    align-self: start;
+    justify-self: end;
+    min-width: 6.25rem;
+  }
+
   .hud-touch-pad {
     grid-column: 1 / -1;
-    grid-row: 2;
+    grid-row: 3;
     align-self: end;
     display: flex;
+    align-items: flex-end;
     justify-content: space-between;
+    gap: 0.75rem;
+    padding-bottom: max(0.25rem, env(safe-area-inset-bottom));
     pointer-events: none;
   }
 
-  .touch-cluster {
+  .steering-wheel-pad {
+    width: 7.25rem;
+    height: 7.25rem;
+    border-radius: 999px;
+    border: 1.5px solid var(--hud-border);
+    background: var(--hud-bg);
+    color: var(--hud-text);
+    display: grid;
+    place-items: center;
+    padding: 0.45rem;
+    backdrop-filter: blur(8px);
+    box-shadow: 0 8px 22px rgba(10, 18, 26, 0.32);
+    pointer-events: auto;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    cursor: grab;
+  }
+
+  .steering-wheel-pad.is-active {
+    border-color: rgba(245, 165, 36, 0.72);
+    cursor: grabbing;
+  }
+
+  .steering-wheel-svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+    transition: transform 45ms linear;
+  }
+
+  .pedal-cluster {
     display: flex;
+    align-items: flex-end;
     gap: 0.5rem;
     pointer-events: auto;
   }
 
-  .touch-btn {
-    min-width: 3rem;
-    min-height: 3rem;
-    border-radius: 0.75rem;
-    border: 1px solid var(--hud-border);
+  .pedal-btn {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: center;
+    padding: 0.45rem 0.4rem;
+    border-radius: 0.75rem 0.75rem 0.55rem 0.55rem;
+    border: 1.5px solid var(--hud-border);
     background: var(--hud-bg);
     color: var(--hud-text);
-    font-size: 1.25rem;
-    font-weight: 700;
     backdrop-filter: blur(8px);
+    box-shadow: 0 8px 20px rgba(10, 18, 26, 0.3);
     touch-action: none;
     -webkit-user-select: none;
     user-select: none;
+    cursor: pointer;
+    transition:
+      transform 90ms ease,
+      border-color 90ms ease,
+      background-color 90ms ease;
+  }
+
+  .pedal-brake {
+    width: 3.7rem;
+    height: 4.9rem;
+  }
+
+  .pedal-drift {
+    width: 3.2rem;
+    height: 3.6rem;
+    border-radius: 0.75rem;
+  }
+
+  .pedal-gas {
+    width: 4.1rem;
+    height: 6.2rem;
+  }
+
+  .pedal-treads {
+    position: absolute;
+    top: 0.55rem;
+    left: 0.55rem;
+    right: 0.55rem;
+    bottom: 1.65rem;
+    border-radius: 0.35rem;
+    background: repeating-linear-gradient(
+      to bottom,
+      rgba(255, 255, 255, 0.24) 0 4px,
+      transparent 4px 10px
+    );
+  }
+
+  .pedal-drift .pedal-treads {
+    display: none;
+  }
+
+  .pedal-label {
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+  }
+
+  .pedal-btn.is-active {
+    transform: translateY(2px) scale(0.97);
+  }
+
+  .pedal-brake.is-active {
+    border-color: rgba(235, 87, 87, 0.9);
+    background: rgba(120, 24, 24, 0.85);
+  }
+
+  .pedal-drift.is-active {
+    border-color: rgba(245, 165, 36, 0.9);
+    background: rgba(125, 78, 12, 0.85);
+  }
+
+  .pedal-gas.is-active {
+    border-color: rgba(82, 214, 129, 0.9);
+    background: rgba(20, 92, 52, 0.85);
   }
 }
 
@@ -401,7 +542,9 @@ kbd {
 
 @media (prefers-reduced-motion: reduce) {
   .hud-button,
-  .speed-bar-fill {
+  .speed-bar-fill,
+  .steering-wheel-svg,
+  .pedal-btn {
     transition: none;
   }
 }

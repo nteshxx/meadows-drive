@@ -18,6 +18,8 @@ export interface DriveInput {
   left: boolean;
   right: boolean;
   brake: boolean;
+  /** Optional continuous steering axis in [-1, 1] (+1 left, -1 right) for touch wheel control. */
+  steerAxis?: number;
 }
 
 export interface CarState {
@@ -69,12 +71,14 @@ export interface WorldControlsApi {
   resetCar: () => void;
   toggleCamera: () => void;
   toggleMute: () => void;
-  setTouchControl: (control: keyof DriveInput, active: boolean) => void;
+  setTouchControl: (control: keyof Omit<DriveInput, 'steerAxis'>, active: boolean) => void;
+  setTouchSteer: (axis: number) => void;
 }
 
 export interface WorldEngineOptions {
   container: HTMLElement;
   onTelemetry: (telemetry: TelemetrySnapshot) => void;
+  onPose?: (x: number, z: number, heading: number) => void;
   onCameraModeChange: (mode: CameraMode) => void;
   onMuteChange: (muted: boolean) => void;
 }

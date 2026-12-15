@@ -7,6 +7,7 @@ export interface CarRig {
   frontRightPivot: THREE.Group;
   wheels: THREE.Mesh[];
   brakeMaterial: THREE.MeshStandardMaterial;
+  reverseMaterial: THREE.MeshStandardMaterial;
 }
 
 /** Creates a stylized low-poly car facing -Z with steerable front wheels and reactive brake lights. */
@@ -52,6 +53,13 @@ export function createCar(scene: THREE.Scene): CarRig {
     roughness: 0.3,
   });
 
+  const reverseMaterial = new THREE.MeshStandardMaterial({
+    color: '#e2e8f0',
+    emissive: '#ffffff',
+    emissiveIntensity: 0.08,
+    roughness: 0.25,
+  });
+
   // Lower chassis & bumpers
   const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.56, 4.1), paintMat);
   chassis.position.set(0, 0.62, 0);
@@ -91,9 +99,10 @@ export function createCar(scene: THREE.Scene): CarRig {
   sideWindows.position.set(0, 1.2, 0.2);
   bodyGroup.add(sideWindows);
 
-  // Headlights & taillights
+  // Headlights, taillights & reverse lights
   const headlightGeo = new THREE.BoxGeometry(0.34, 0.18, 0.08);
   const taillightGeo = new THREE.BoxGeometry(0.36, 0.18, 0.08);
+  const reverseLightGeo = new THREE.BoxGeometry(0.18, 0.14, 0.08);
   for (const side of [-0.72, 0.72]) {
     const headlight = new THREE.Mesh(headlightGeo, headlightMat);
     headlight.position.set(side, 0.68, -2.06);
@@ -102,6 +111,10 @@ export function createCar(scene: THREE.Scene): CarRig {
     const taillight = new THREE.Mesh(taillightGeo, brakeMaterial);
     taillight.position.set(side, 0.7, 2.06);
     bodyGroup.add(taillight);
+
+    const reverseLight = new THREE.Mesh(reverseLightGeo, reverseMaterial);
+    reverseLight.position.set(side * 0.62, 0.7, 2.06);
+    bodyGroup.add(reverseLight);
   }
 
   // Wheels (radius 0.38, resting cleanly at y = 0)
@@ -159,5 +172,6 @@ export function createCar(scene: THREE.Scene): CarRig {
     frontRightPivot,
     wheels: [flWheel, frWheel, rlWheel, rrWheel],
     brakeMaterial,
+    reverseMaterial,
   };
 }

@@ -189,11 +189,11 @@ export function createMeadowsLandmarks(scene: THREE.Scene): CircleCollider[] {
     lantern.position.set(endX + dir * 0.22, 2.95, 0);
     bridgeBody.add(lantern);
 
-    // Portal corner colliders to keep cars cleanly aligned into the bridge mouth
+    // Portal corner colliders to keep cars cleanly aligned outside the bridge mouth
     for (const side of [-1, 1] as const) {
       colliders.push({
         x: centerX + endX,
-        z: COVERED_BRIDGE_Z + side * (ROAD_HALF_WIDTH + 0.15),
+        z: COVERED_BRIDGE_Z + side * (ROAD_HALF_WIDTH + 0.55),
         radius: 0.45,
       });
     }

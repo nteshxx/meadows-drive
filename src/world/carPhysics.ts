@@ -1,5 +1,6 @@
 import type { CarState, CircleCollider, DriveInput } from '../types/world';
 import {
+  ALL_ROAD_SPECS,
   BRIDGE_ARCH_END_X,
   BRIDGE_ARCH_START_X,
   BRIDGE_END_X,
@@ -9,6 +10,7 @@ import {
   getDriveableSurfaceHeight,
   getRoadProximity,
   getTerrainHeight,
+  MOUNTAIN_OVERLOOK,
   PLAYABLE_RADIUS,
   ROAD_HALF_WIDTH,
   TUNNEL_CEILING_CLEARANCE,
@@ -57,19 +59,58 @@ function getColliderGrid(colliders: readonly CircleCollider[]): ColliderGrid {
   return grid;
 }
 
+interface RoadSpawnPoint {
+  x: number;
+  z: number;
+  heading: number;
+}
+
+const SPAWN_ROAD_POOLS: RoadSpawnPoint[][] = ALL_ROAD_SPECS.filter(
+  (spec) =>
+    !spec.isTunnel &&
+    spec.id !== 'meadows-bridge' &&
+    spec.id !== 'lake-wooden-pier' &&
+    spec.id !== 'lake-plaza',
+)
+  .map((spec) => {
+    const pts: RoadSpawnPoint[] = [];
+    for (let i = 0; i < spec.samples.length; i++) {
+      const s = spec.samples[i];
+      if (!s || s.isBridge) continue;
+      if (!spec.closed && (i < 3 || i > spec.samples.length - 4)) continue;
+      if (Math.abs(s.z - TUNNEL_Z) < 7 && Math.abs(s.x) < TUNNEL_PORTAL_HALF_X + 6) continue;
+      if (Math.hypot(s.x - MOUNTAIN_OVERLOOK.x, s.z - MOUNTAIN_OVERLOOK.z) < 11) continue;
+      const laneOffset = spec.surface === 'highway' ? -3.8 : 0;
+      const px = s.x + -s.tz * laneOffset;
+      const pz = s.z + s.tx * laneOffset;
+      pts.push({
+        x: px,
+        z: pz,
+        heading: Math.atan2(-s.tx, -s.tz),
+      });
+    }
+    return pts;
+  })
+  .filter((pool) => pool.length > 0);
+
+function pickRandomRoadSpawn(): RoadSpawnPoint {
+  const pool = SPAWN_ROAD_POOLS[Math.floor(Math.random() * SPAWN_ROAD_POOLS.length)];
+  const pt = pool ? pool[Math.floor(Math.random() * pool.length)] : undefined;
+  return pt ?? { x: 18, z: 24, heading: 0 };
+}
+
 export function createInitialCarState(): CarState {
-  const startX = 18;
-  const startZ = 24;
-  const surfaceInfo = getDriveableSurfaceHeight(startX, startZ);
+  const spawn = pickRandomRoadSpawn();
+  const surfaceInfo = getDriveableSurfaceHeight(spawn.x, spawn.z);
   return {
-    x: startX,
+    x: spawn.x,
     y: surfaceInfo.y,
-    z: startZ,
+    z: spawn.z,
     vx: 0,
     vz: 0,
     vy: 0,
     grounded: true,
-    heading: 0,
+    heading: spawn.heading,
     speed: 0,
     driftIntensity: 0,
     steerAngle: 0,
@@ -114,7 +155,9 @@ export function stepCarPhysics(
   const coastDrag = 9.5;
 
   const throttle = (input.forward ? 1 : 0) - (input.backward ? 1 : 0);
-  const steerInput = (input.left ? 1 : 0) - (input.right ? 1 : 0);
+  const keyboardSteer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
+  const steerInput =
+    keyboardSteer !== 0 ? keyboardSteer : Math.max(-1, Math.min(1, input.steerAxis ?? 0));
 
   // Smooth front wheel steering angle (taper slightly above 115 km/h for high-speed stability)
   const highSpeedSteerScale = Math.max(0.68, 1 - Math.max(0, Math.abs(state.speed) - 32) * 0.0085);
@@ -295,6 +338,35 @@ export function stepCarPhysics(
             nextZ = nextRoad.closestZ + nz * railLimit;
             dampenWallVelocity(-nx, -nz, 0.15, 0.94);
           }
+        }
+      }
+    }
+
+    // Mountain Switchbacks cliffside guardrails (matches visual rail range: 2.9m < y < 15.9m)
+    if (
+      state.surface === 'road' &&
+      state.y > 2.9 &&
+      state.y < 15.9 &&
+      state.z < -200 &&
+      state.x > 0
+    ) {
+      const nextRoad = getRoadProximity(nextX, nextZ, state.y);
+      const railLimit = nextRoad.halfWidth - 0.85;
+      if (
+        !nextRoad.isBridge &&
+        nextRoad.y > 2.9 &&
+        nextRoad.y < 15.9 &&
+        nextRoad.distance > railLimit
+      ) {
+        const dx = nextX - nextRoad.closestX;
+        const dz = nextZ - nextRoad.closestZ;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 1e-4) {
+          const nx = dx / dist;
+          const nz = dz / dist;
+          nextX = nextRoad.closestX + nx * railLimit;
+          nextZ = nextRoad.closestZ + nz * railLimit;
+          dampenWallVelocity(-nx, -nz, 0.15, 0.94);
         }
       }
     }

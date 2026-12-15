@@ -12,7 +12,7 @@ import type {
 import { type CarRig, createCar } from './builders/createCar';
 import { createEnvironment, type EnvironmentRig } from './builders/createEnvironment';
 import { createTerrainAndWater, type TerrainWaterRig } from './builders/createTerrainAndWater';
-import { createInitialCarState, stepCarPhysics } from './carPhysics';
+import { createInitialCarState, MAX_SPEED_KMH, stepCarPhysics } from './carPhysics';
 import { buildWorldRegions, type WorldRegionsRig } from './regions';
 import { type AmbientLifeRig, createAmbientLife } from './shared/ambientLife';
 import { createDriftEffects, type DriftEffectsRig } from './shared/driftEffects';
@@ -59,7 +59,9 @@ function disposeObjectTree(root: THREE.Object3D): void {
   for (const geo of geometries) geo.dispose();
 }
 
-const KEY_BINDINGS: Record<string, keyof DriveInput> = {
+type BinaryDriveControl = keyof Omit<DriveInput, 'steerAxis'>;
+
+const KEY_BINDINGS: Record<string, BinaryDriveControl> = {
   KeyW: 'forward',
   ArrowUp: 'forward',
   KeyS: 'backward',
@@ -88,6 +90,7 @@ export class WorldEngine {
   private readonly camera: THREE.PerspectiveCamera;
   private readonly container: HTMLElement;
   private readonly onTelemetry: WorldEngineOptions['onTelemetry'];
+  private readonly onPose: WorldEngineOptions['onPose'];
   private readonly onCameraModeChange: WorldEngineOptions['onCameraModeChange'];
   private readonly onMuteChange: WorldEngineOptions['onMuteChange'];
 
@@ -98,6 +101,7 @@ export class WorldEngine {
     left: false,
     right: false,
     brake: false,
+    steerAxis: 0,
   };
 
   private readonly environment: EnvironmentRig;
@@ -137,6 +141,7 @@ export class WorldEngine {
   constructor(options: WorldEngineOptions) {
     this.container = options.container;
     this.onTelemetry = options.onTelemetry;
+    this.onPose = options.onPose;
     this.onCameraModeChange = options.onCameraModeChange;
     this.onMuteChange = options.onMuteChange;
     this.motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -181,6 +186,7 @@ export class WorldEngine {
       surface: this.carState.surface,
       region: this.lastReportedRegion,
     });
+    this.onPose?.(this.carState.x, this.carState.z, this.carState.heading);
 
     const canvas = this.renderer.domElement;
     canvas.addEventListener('pointerdown', this.handlePointerDown);
@@ -208,6 +214,12 @@ export class WorldEngine {
     this.resetCameraOrbit();
     this.syncCarTransform();
     this.snapCamera();
+    const region = getRegionAt(this.carState.x, this.carState.z);
+    this.lastReportedSpeed = 0;
+    this.lastReportedSurface = this.carState.surface;
+    this.lastReportedRegion = region;
+    this.onTelemetry({ speedKmh: 0, surface: this.carState.surface, region });
+    this.onPose?.(this.carState.x, this.carState.z, this.carState.heading);
   }
 
   public toggleCameraMode(): void {
@@ -228,9 +240,14 @@ export class WorldEngine {
     this.orbitDistanceOffset = 0;
   }
 
-  public setTouchControl(control: keyof DriveInput, active: boolean): void {
+  public setTouchControl(control: BinaryDriveControl, active: boolean): void {
     if (active) this.sound.unlock();
     this.driveInput[control] = active;
+  }
+
+  public setTouchSteer(axis: number): void {
+    if (Math.abs(axis) > 0.05) this.sound.unlock();
+    this.driveInput.steerAxis = Math.max(-1, Math.min(1, axis));
   }
 
   private readonly handleResize = (): void => {
@@ -333,6 +350,7 @@ export class WorldEngine {
     this.driveInput.left = false;
     this.driveInput.right = false;
     this.driveInput.brake = false;
+    this.driveInput.steerAxis = 0;
     this.isDraggingCamera = false;
     this.activePointerId = null;
   };
@@ -370,6 +388,8 @@ export class WorldEngine {
     }
 
     this.car.brakeMaterial.emissiveIntensity = this.carState.isBraking ? 1.85 : 0.3;
+    const isReversing = this.carState.speed < -0.5 && !this.carState.isBraking;
+    this.car.reverseMaterial.emissiveIntensity = isReversing ? 1.85 : 0.08;
   }
 
   private computeDesiredCamera(): void {
@@ -501,7 +521,16 @@ export class WorldEngine {
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camLookAt);
 
+    // Subtle dynamic FOV boost at high speed (chase mode only)
+    const speedRatio = Math.min(1, Math.abs(this.carState.speed) / (MAX_SPEED_KMH / 3.6));
+    const targetFov = !reducedMotion && this.cameraMode === 'chase' ? 54 + speedRatio * 9.5 : 54;
+    if (Math.abs(targetFov - this.camera.fov) > 0.02) {
+      this.camera.fov += (targetFov - this.camera.fov) * (1 - Math.exp(-6 * dt));
+      this.camera.updateProjectionMatrix();
+    }
+
     this.renderer.render(this.scene, this.camera);
+    this.onPose?.(this.carState.x, this.carState.z, this.carState.heading);
 
     // Throttle HUD telemetry updates to keep React re-renders minimal
     if (now - this.lastHudUpdate >= 80) {

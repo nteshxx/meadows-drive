@@ -4,6 +4,7 @@ import { WorldEngine } from '../world/WorldEngine';
 
 interface WorldCanvasProps {
   onTelemetry: (telemetry: TelemetrySnapshot) => void;
+  onPose?: (x: number, z: number, heading: number) => void;
   onCameraModeChange: (mode: CameraMode) => void;
   onMuteChange: (muted: boolean) => void;
   onReady: (api: WorldControlsApi | null) => void;
@@ -13,6 +14,7 @@ interface WorldCanvasProps {
 /** Mounts and disposes the Three.js open-world engine cleanly inside React StrictMode. */
 export function WorldCanvas({
   onTelemetry,
+  onPose,
   onCameraModeChange,
   onMuteChange,
   onReady,
@@ -21,6 +23,7 @@ export function WorldCanvas({
   const containerRef = useRef<HTMLElement | null>(null);
   const callbacksRef = useRef({
     onTelemetry,
+    onPose,
     onCameraModeChange,
     onMuteChange,
     onReady,
@@ -31,12 +34,13 @@ export function WorldCanvas({
   useEffect(() => {
     callbacksRef.current = {
       onTelemetry,
+      onPose,
       onCameraModeChange,
       onMuteChange,
       onReady,
       onFirstFrame,
     };
-  }, [onTelemetry, onCameraModeChange, onMuteChange, onReady, onFirstFrame]);
+  }, [onTelemetry, onPose, onCameraModeChange, onMuteChange, onReady, onFirstFrame]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -48,6 +52,7 @@ export function WorldCanvas({
       engine = new WorldEngine({
         container,
         onTelemetry: (snapshot) => callbacksRef.current.onTelemetry(snapshot),
+        onPose: (x, z, heading) => callbacksRef.current.onPose?.(x, z, heading),
         onCameraModeChange: (mode) => callbacksRef.current.onCameraModeChange(mode),
         onMuteChange: (muted) => callbacksRef.current.onMuteChange(muted),
       });
@@ -57,6 +62,7 @@ export function WorldCanvas({
         toggleCamera: () => engine?.toggleCameraMode(),
         toggleMute: () => engine?.toggleMute(),
         setTouchControl: (control, active) => engine?.setTouchControl(control, active),
+        setTouchSteer: (axis) => engine?.setTouchSteer(axis),
       });
 
       firstFrameRaf = requestAnimationFrame(() => {

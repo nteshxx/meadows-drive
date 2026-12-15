@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useRef, useState } from 'react';
 import { HudOverlay } from './components/HudOverlay';
 import { LoadingScreen } from './components/LoadingScreen';
+import type { MinimapHandle } from './components/Minimap';
 import type { CameraMode, DriveInput, TelemetrySnapshot, WorldControlsApi } from './types/world';
 
 const LazyWorldCanvas = lazy(() =>
@@ -9,6 +10,7 @@ const LazyWorldCanvas = lazy(() =>
 
 export function App() {
   const controlsRef = useRef<WorldControlsApi | null>(null);
+  const minimapRef = useRef<MinimapHandle | null>(null);
   const [telemetry, setTelemetry] = useState<TelemetrySnapshot>({
     speedKmh: 0,
     surface: 'road',
@@ -21,6 +23,10 @@ export function App() {
 
   const handleReady = useCallback((api: WorldControlsApi | null) => {
     controlsRef.current = api;
+  }, []);
+
+  const handlePose = useCallback((x: number, z: number, heading: number) => {
+    minimapRef.current?.drawPose(x, z, heading);
   }, []);
 
   const handleFirstFrame = useCallback(() => {
@@ -43,8 +49,15 @@ export function App() {
     controlsRef.current?.resetCar();
   }, []);
 
-  const handleTouchControl = useCallback((control: keyof DriveInput, active: boolean) => {
-    controlsRef.current?.setTouchControl(control, active);
+  const handleTouchControl = useCallback(
+    (control: keyof Omit<DriveInput, 'steerAxis'>, active: boolean) => {
+      controlsRef.current?.setTouchControl(control, active);
+    },
+    [],
+  );
+
+  const handleTouchSteer = useCallback((axis: number) => {
+    controlsRef.current?.setTouchSteer(axis);
   }, []);
 
   return (
@@ -52,6 +65,7 @@ export function App() {
       <Suspense fallback={null}>
         <LazyWorldCanvas
           onTelemetry={setTelemetry}
+          onPose={handlePose}
           onCameraModeChange={setCameraMode}
           onMuteChange={setAudioMuted}
           onReady={handleReady}
@@ -60,6 +74,7 @@ export function App() {
       </Suspense>
       <div className="hud-wrapper" inert={!worldReady}>
         <HudOverlay
+          minimapRef={minimapRef}
           speedKmh={telemetry.speedKmh}
           surface={telemetry.surface}
           region={telemetry.region}
@@ -69,6 +84,7 @@ export function App() {
           onToggleMute={handleToggleMute}
           onResetCar={handleResetCar}
           onTouchControl={handleTouchControl}
+          onTouchSteer={handleTouchSteer}
         />
       </div>
       {showLoader && <LoadingScreen visible={!worldReady} onExited={handleLoaderExited} />}

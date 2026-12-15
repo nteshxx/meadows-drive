@@ -100,7 +100,7 @@ export const snowRegion: RegionDefinition = {
       (b.x > -175 && Math.abs(b.z) < ROAD_HALF_WIDTH + 1.4);
 
     const curbGeo = mergeAndDisposeGeometries([
-      createCurbGeometry(SNOW_LOOP_SAMPLES, true, ROAD_HALF_WIDTH, -1, 0.01, skipConnectorCurb),
+      createCurbGeometry(SNOW_LOOP_SAMPLES, true, ROAD_HALF_WIDTH, -1, 0.01),
       createCurbGeometry(SNOW_LOOP_SAMPLES, true, ROAD_HALF_WIDTH, 1, 0.01, skipConnectorCurb),
     ]);
     if (curbGeo) {

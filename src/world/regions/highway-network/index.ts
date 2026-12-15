@@ -16,6 +16,7 @@ import {
   EAST_CONNECTOR_SAMPLES,
   HIGHWAY_HALF_WIDTH,
   HIGHWAY_RING_SAMPLES,
+  MOUNTAIN_BRIDGE_SAMPLES,
   NORTH_EAST_CONNECTOR_SAMPLES,
   NORTH_WEST_CONNECTOR_SAMPLES,
   ROAD_HALF_WIDTH,
@@ -29,6 +30,15 @@ function isNearPoint(s: RoadSample, px: number, pz: number, radius: number): boo
   const dx = s.x - px;
   const dz = s.z - pz;
   return dx * dx + dz * dz <= radius * radius;
+}
+
+function minDistSqToSamples(samples: readonly RoadSample[], x: number, z: number): number {
+  let best = Infinity;
+  for (const s of samples) {
+    const dSq = (s.x - x) ** 2 + (s.z - z) ** 2;
+    if (dSq < best) best = dSq;
+  }
+  return best;
 }
 
 function isNearAnyJunction(
@@ -148,25 +158,34 @@ export const highwayNetworkRegion: RegionDefinition = {
       yOffset: 0.052,
     });
 
-    const neStart = NORTH_EAST_CONNECTOR_SAMPLES[0];
-    const nwStart = NORTH_WEST_CONNECTOR_SAMPLES[0];
-    const sStart = SOUTH_CONNECTOR_SAMPLES[0];
-
     const innerJunctions: [number, number][] = [
       [142, 0],
       [-142, 0],
     ];
-    const outerJunctions: [number, number][] = [
-      [-142, 0],
-      ...(neStart ? [[neStart.x, neStart.z] as [number, number]] : []),
-      ...(nwStart ? [[nwStart.x, nwStart.z] as [number, number]] : []),
-      ...(sStart ? [[sStart.x, sStart.z] as [number, number]] : []),
+    const outerJunctions: [number, number][] = [[-142, 0]];
+    const mergeRamps: readonly (readonly RoadSample[])[] = [
+      NORTH_EAST_CONNECTOR_SAMPLES,
+      NORTH_WEST_CONNECTOR_SAMPLES,
+      SOUTH_CONNECTOR_SAMPLES,
+      MOUNTAIN_BRIDGE_SAMPLES,
     ];
 
     const junctionOpenRadius = ROAD_HALF_WIDTH + 1.1;
     const lakeConnectorFlareZ = ROAD_HALF_WIDTH + 3.2;
-    const isMountainMergeCurb = (a: RoadSample, b: RoadSample): boolean =>
-      a.x > 110 && b.x > 110 && ((a.z >= -88 && a.z <= -70) || (b.z >= -88 && b.z <= -70));
+    const isOuterHighwayMerge = (a: RoadSample, b: RoadSample): boolean => {
+      const mx = (a.x + b.x) * 0.5;
+      const mz = (a.z + b.z) * 0.5;
+      const tx = (a.tx + b.tx) * 0.5;
+      const tz = (a.tz + b.tz) * 0.5;
+      const len = Math.hypot(tx, tz) || 1;
+      const cx = mx + (-tz / len) * -HIGHWAY_HALF_WIDTH;
+      const cz = mz + (tx / len) * -HIGHWAY_HALF_WIDTH;
+      const openDistSq = (ROAD_HALF_WIDTH + 0.35) ** 2;
+      for (const ramp of mergeRamps) {
+        if (minDistSqToSamples(ramp, cx, cz) < openDistSq) return true;
+      }
+      return false;
+    };
 
     // Inner (+1) and Outer (-1) highway curbs clipped at connector junctions
     curbGeos.push(
@@ -180,7 +199,7 @@ export const highwayNetworkRegion: RegionDefinition = {
         -1,
         0.012,
         (a, b) =>
-          isNearAnyJunction(a, b, outerJunctions, junctionOpenRadius) || isMountainMergeCurb(a, b),
+          isNearAnyJunction(a, b, outerJunctions, junctionOpenRadius) || isOuterHighwayMerge(a, b),
         undefined,
         (a, b) => (a.x > 130 && b.x > 130 ? clipRoadSegmentAtZ(a, b, lakeConnectorFlareZ) : [a, b]),
       ),
@@ -207,9 +226,20 @@ export const highwayNetworkRegion: RegionDefinition = {
     );
 
     // 2-Lane Connector Roads (asphalt tucked cleanly beneath highway/loop; curbs & dashes clipped at junctions)
+    const hwyEdgeDistSq = (HIGHWAY_HALF_WIDTH + 0.15) ** 2;
+    const isCurbInsideHighway = (a: RoadSample, b: RoadSample, side: -1 | 1): boolean => {
+      const check = (s: RoadSample): boolean => {
+        const cx = s.x + -s.tz * side * ROAD_HALF_WIDTH;
+        const cz = s.z + s.tx * side * ROAD_HALF_WIDTH;
+        return minDistSqToSamples(HIGHWAY_RING_SAMPLES, cx, cz) < hwyEdgeDistSq;
+      };
+      return check(a) || check(b);
+    };
+
     const connectorGroups: {
       samples: readonly RoadSample[];
       insideJunction: (x: number, z: number) => boolean;
+      clipCurbByHighway?: boolean;
     }[] = [
       {
         samples: EAST_CONNECTOR_SAMPLES,
@@ -221,24 +251,18 @@ export const highwayNetworkRegion: RegionDefinition = {
       },
       {
         samples: NORTH_EAST_CONNECTOR_SAMPLES,
-        insideJunction: (x, z) =>
-          neStart
-            ? (x - neStart.x) ** 2 + (z - neStart.z) ** 2 < (HIGHWAY_HALF_WIDTH + 0.4) ** 2
-            : false,
+        insideJunction: (x, z) => minDistSqToSamples(HIGHWAY_RING_SAMPLES, x, z) < hwyEdgeDistSq,
+        clipCurbByHighway: true,
       },
       {
         samples: NORTH_WEST_CONNECTOR_SAMPLES,
-        insideJunction: (x, z) =>
-          nwStart
-            ? (x - nwStart.x) ** 2 + (z - nwStart.z) ** 2 < (HIGHWAY_HALF_WIDTH + 0.4) ** 2
-            : false,
+        insideJunction: (x, z) => minDistSqToSamples(HIGHWAY_RING_SAMPLES, x, z) < hwyEdgeDistSq,
+        clipCurbByHighway: true,
       },
       {
         samples: SOUTH_CONNECTOR_SAMPLES,
-        insideJunction: (x, z) =>
-          sStart
-            ? (x - sStart.x) ** 2 + (z - sStart.z) ** 2 < (HIGHWAY_HALF_WIDTH + 0.4) ** 2
-            : false,
+        insideJunction: (x, z) => minDistSqToSamples(HIGHWAY_RING_SAMPLES, x, z) < hwyEdgeDistSq,
+        clipCurbByHighway: true,
       },
     ];
 
@@ -246,11 +270,13 @@ export const highwayNetworkRegion: RegionDefinition = {
       roadGeos.push(
         createRibbonGeometry(cfg.samples, false, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, 0.026),
       );
-      const skipCurb = (a: RoadSample, b: RoadSample) =>
-        cfg.insideJunction(a.x, a.z) || cfg.insideJunction(b.x, b.z);
+      const makeSkipCurb = (side: -1 | 1) => (a: RoadSample, b: RoadSample) =>
+        cfg.clipCurbByHighway
+          ? isCurbInsideHighway(a, b, side)
+          : cfg.insideJunction(a.x, a.z) || cfg.insideJunction(b.x, b.z);
       curbGeos.push(
-        createCurbGeometry(cfg.samples, false, ROAD_HALF_WIDTH, -1, 0.01, skipCurb),
-        createCurbGeometry(cfg.samples, false, ROAD_HALF_WIDTH, 1, 0.01, skipCurb),
+        createCurbGeometry(cfg.samples, false, ROAD_HALF_WIDTH, -1, 0.01, makeSkipCurb(-1)),
+        createCurbGeometry(cfg.samples, false, ROAD_HALF_WIDTH, 1, 0.01, makeSkipCurb(1)),
       );
       collectDashedLineMatrices(yellowDashMatrices, cfg.samples, false, {
         lateralOffset: 0,
