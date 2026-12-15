@@ -6,6 +6,7 @@ import { lakeRegion } from './lake-region';
 import { meadowsRegion } from './meadows-region';
 import { mountainRegion } from './mountain-region';
 import { pineForestRegion } from './pine-forest-region';
+import { snowRegion } from './snow-region';
 import type { RegionDefinition } from './types';
 
 export const REGION_LABELS: Record<RegionId, string> = {
@@ -25,6 +26,7 @@ const REGION_DEFINITIONS: readonly RegionDefinition[] = [
   pineForestRegion,
   mountainRegion,
   lakeRegion,
+  snowRegion,
 ];
 
 export interface WorldRegionsRig {

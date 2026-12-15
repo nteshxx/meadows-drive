@@ -186,7 +186,7 @@ Expanding from `WORLD_SIZE = 280` (`PLAYABLE_RADIUS = 92`) to **`WORLD_SIZE = 72
 
 ---
 
-### [ ] Milestone 6: Snow Region & Snowmen
+### [x] Milestone 6: Snow Region & Snowmen
 
 **Goal**: Build the Western snow region.
 

@@ -34,7 +34,7 @@ function disposeObjectTree(root: THREE.Object3D): void {
   const textures = new Set<THREE.Texture>();
 
   root.traverse((obj) => {
-    if (obj instanceof THREE.Mesh) {
+    if (obj instanceof THREE.Mesh || obj instanceof THREE.Points) {
       geometries.add(obj.geometry);
       if (Array.isArray(obj.material)) {
         for (const mat of obj.material) materials.add(mat);

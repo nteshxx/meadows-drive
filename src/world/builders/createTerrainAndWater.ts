@@ -4,6 +4,7 @@ import {
   getCoastalSandBlend,
   getMountainBlend,
   getPineForestBlend,
+  getSnowBlend,
   getTerrainHeight,
   WATER_LEVEL,
   WORLD_SIZE,
@@ -51,6 +52,8 @@ export function createTerrainAndWater(scene: THREE.Scene): TerrainWaterRig {
     const pineFloorA = new THREE.Color('#3b7b44');
     const pineFloorB = new THREE.Color('#336c3b');
     const mountainRock = new THREE.Color('#7f858b');
+    const snowA = new THREE.Color('#edf5fc');
+    const snowB = new THREE.Color('#dfeaf5');
     const triColor = new THREE.Color();
 
     for (let i = 0; i < tPos.count; i += 3) {
@@ -61,9 +64,14 @@ export function createTerrainAndWater(scene: THREE.Scene): TerrainWaterRig {
       const sandBlend = getCoastalSandBlend(avgX, avgZ);
       const pineBlend = getPineForestBlend(avgX, avgZ);
       const mountainBlend = getMountainBlend(avgX, avgZ);
+      const snowBlend = getSnowBlend(avgX, avgZ);
 
       if (avgY < WATER_LEVEL + 0.48) {
         triColor.copy(sandColor);
+      } else if (snowBlend > 0.15) {
+        const baseGreen = rand() > 0.5 ? lushGreenA : lushGreenB;
+        const snowTone = rand() > 0.5 ? snowA : snowB;
+        triColor.copy(baseGreen).lerp(snowTone, snowBlend);
       } else if (sandBlend > 0.2) {
         if (avgY > 2.35) {
           triColor.copy(headlandRock);

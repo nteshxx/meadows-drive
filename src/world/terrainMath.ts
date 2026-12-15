@@ -487,6 +487,47 @@ function buildWoodenPierSamples(): RoadSample[] {
 
 export const WOODEN_PIER_SAMPLES: RoadSample[] = buildWoodenPierSamples();
 
+function buildClosed3DRoadSamples(
+  controlPoints: [number, number, number][],
+  segments: number,
+): RoadSample[] {
+  const vectors = controlPoints.map(([x, y, z]) => new THREE.Vector3(x, y, z));
+  const curve = new THREE.CatmullRomCurve3(vectors, true, 'centripetal', 0.5);
+  const samples: RoadSample[] = [];
+
+  for (let i = 0; i < segments; i++) {
+    const t = i / segments;
+    const pt = curve.getPointAt(t);
+    const tan = curve.getTangentAt(t);
+    const len2D = Math.hypot(tan.x, tan.z) || 1;
+    samples.push({
+      x: pt.x,
+      z: pt.z,
+      y: pt.y,
+      tx: tan.x / len2D,
+      tz: tan.z / len2D,
+      isBridge: false,
+    });
+  }
+  return samples;
+}
+
+export const SNOWMAN_PLAZA = { x: -232, z: 16 } as const;
+export const SNOW_CABIN_POS = { x: -206, z: -22 } as const;
+
+export const SNOW_LOOP_SAMPLES: RoadSample[] = buildClosed3DRoadSamples(
+  [
+    [-168, ROAD_BASE_Y, 0],
+    [-186, 1.8, -38],
+    [-228, 4.8, -68],
+    [-268, 6.2, -30],
+    [-262, 5.4, 24],
+    [-226, 3.6, 62],
+    [-184, 1.5, 42],
+  ],
+  140,
+);
+
 export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
   {
     id: 'meadows-east-loop',
@@ -621,6 +662,13 @@ export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
     closed: false,
     halfWidth: 4.2,
     surface: 'bridge',
+  },
+  {
+    id: 'snow-loop',
+    samples: SNOW_LOOP_SAMPLES,
+    closed: true,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'snow',
   },
 ];
 
@@ -831,7 +879,14 @@ export function getMountainBlend(x: number, z: number): number {
   return xMask * zMask;
 }
 
-/** Underlying natural terrain height (riverbed, lake basin, southern sea, northern mountains, meadows). */
+/** Returns 0..1 blend weight for the western Frost Peak snow biome. */
+export function getSnowBlend(x: number, z: number): number {
+  const xFade = 1 - smoothstep(-188, -148, x);
+  const zFade = 1 - smoothstep(105, 148, Math.abs(z));
+  return xFade * zFade;
+}
+
+/** Underlying natural terrain height (riverbed, lake basin, southern sea, northern mountains, snow plateau). */
 export function getTerrainHeight(x: number, z: number): number {
   const gentleRoll =
     Math.sin(x * 0.055) * Math.cos(z * 0.05) * 0.65 +
@@ -867,13 +922,18 @@ export function getTerrainHeight(x: number, z: number): number {
   const windmillDist = Math.hypot(x - WINDMILL_POS.x, z - WINDMILL_POS.z);
   const windmillKnoll = (1 - smoothstep(6, 20, windmillDist)) * 2.8;
 
+  // Western snowy highland plateau
+  const snowBlend = getSnowBlend(x, z);
+  const snowPlateau = snowBlend * (4.8 + 1.35 * Math.sin(x * 0.038) * Math.cos(z * 0.042));
+
   let height =
     Math.max(0.02, gentleRoll * 0.6 + 0.12) +
     hills +
     headlandBoost +
     tunnelHill +
     mountainSlope +
-    windmillKnoll;
+    windmillKnoll +
+    snowPlateau;
 
   // Keep tunnel bore floor level at TUNNEL_FLOOR_Y - 0.1 so terrain triangles never block tunnel interior
   if (boreSlotMask > 0) {
@@ -945,7 +1005,7 @@ export function getRegionAt(x: number, z: number): RegionId {
   return 'meadows';
 }
 
-/** Driveable surface height (accounts for bridge decks, highway ramps, roads, and coastal sand). */
+/** Driveable surface height (accounts for bridge decks, highway ramps, roads, sand, and snow). */
 export function getDriveableSurfaceHeight(
   x: number,
   z: number,
@@ -968,6 +1028,9 @@ export function getDriveableSurfaceHeight(
   const terrainY = getTerrainHeight(x, z);
   if (terrainY < WATER_LEVEL + 0.25) {
     return { y: Math.max(terrainY, WATER_LEVEL - 0.15), surface: 'shore' };
+  }
+  if (getSnowBlend(x, z) > 0.42) {
+    return { y: terrainY, surface: 'snow' };
   }
   if (getCoastalSandBlend(x, z) > 0.45 && terrainY < 2.35) {
     return { y: terrainY, surface: 'sand' };

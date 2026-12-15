@@ -303,3 +303,34 @@ export function buildPineTrees(
   if (coneMesh) parent.add(coneMesh);
   return colliders;
 }
+
+/** Builds low-poly instanced snowdrift mounds along snowy hills and roadsides. */
+export function buildSnowMounds(parent: THREE.Group, placements: readonly RockPlacement[]): void {
+  if (placements.length === 0) return;
+  const dummy = new THREE.Object3D();
+  const matrices: THREE.Matrix4[] = [];
+
+  for (const m of placements) {
+    dummy.position.set(m.x, m.y + m.sy * 0.18, m.z);
+    dummy.rotation.set(m.rx, m.yaw, m.rz, 'YXZ');
+    dummy.scale.set(m.sx, m.sy, m.sz);
+    dummy.updateMatrix();
+    matrices.push(dummy.matrix.clone());
+  }
+
+  const snowMat = new THREE.MeshStandardMaterial({
+    color: '#edf5fc',
+    roughness: 0.9,
+    metalness: 0.02,
+    flatShading: true,
+  });
+  const moundMesh = buildInstancedMesh(
+    new THREE.IcosahedronGeometry(1, 0),
+    snowMat,
+    matrices,
+    undefined,
+    false,
+    true,
+  );
+  if (moundMesh) parent.add(moundMesh);
+}
