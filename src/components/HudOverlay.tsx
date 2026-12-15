@@ -98,6 +98,9 @@ export function HudOverlay({
           <li>
             <kbd>Space</kbd> <span>Handbrake</span>
           </li>
+          <li>
+            <kbd>Drag</kbd> / <kbd>Scroll</kbd> <span>Look &amp; Zoom</span>
+          </li>
         </ul>
       </section>
 

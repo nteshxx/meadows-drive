@@ -14,10 +14,18 @@ import { createHouses } from './builders/createHouses';
 import { createRoads } from './builders/createRoads';
 import { createTerrainAndWater, type TerrainWaterRig } from './builders/createTerrainAndWater';
 import { createInitialCarState, stepCarPhysics } from './carPhysics';
+import { getTerrainHeight, WATER_LEVEL } from './terrainMath';
+
+function normalizeAngle(angle: number): number {
+  let a = (angle + Math.PI) % (Math.PI * 2);
+  if (a < 0) a += Math.PI * 2;
+  return a - Math.PI;
+}
 
 function disposeObjectTree(root: THREE.Object3D): void {
   const geometries = new Set<THREE.BufferGeometry>();
   const materials = new Set<THREE.Material>();
+  const textures = new Set<THREE.Texture>();
 
   root.traverse((obj) => {
     if (obj instanceof THREE.Mesh) {
@@ -27,11 +35,19 @@ function disposeObjectTree(root: THREE.Object3D): void {
       } else {
         materials.add(obj.material);
       }
+    } else if (obj instanceof THREE.Sprite) {
+      materials.add(obj.material);
     }
   });
 
+  for (const mat of materials) {
+    if ('map' in mat && mat.map instanceof THREE.Texture) {
+      textures.add(mat.map);
+    }
+    mat.dispose();
+  }
+  for (const tex of textures) tex.dispose();
   for (const geo of geometries) geo.dispose();
-  for (const mat of materials) mat.dispose();
 }
 
 const KEY_BINDINGS: Record<string, keyof DriveInput> = {
@@ -86,6 +102,14 @@ export class WorldEngine {
   private readonly motionQuery: MediaQueryList;
 
   private cameraMode: CameraMode = 'chase';
+  private orbitYaw = 0;
+  private orbitPitch = 0;
+  private orbitDistanceOffset = 0;
+  private isDraggingCamera = false;
+  private activePointerId: number | null = null;
+  private lastPointerX = 0;
+  private lastPointerY = 0;
+  private lastOrbitInputTime = -10;
   private rafId = 0;
   private lastTime = 0;
   private elapsed = 0;
@@ -136,6 +160,14 @@ export class WorldEngine {
     this.lastReportedSurface = this.carState.surface;
     this.onTelemetry({ speedKmh: 0, surface: this.carState.surface });
 
+    const canvas = this.renderer.domElement;
+    canvas.addEventListener('pointerdown', this.handlePointerDown);
+    canvas.addEventListener('pointermove', this.handlePointerMove);
+    canvas.addEventListener('pointerup', this.handlePointerUp);
+    canvas.addEventListener('pointercancel', this.handlePointerUp);
+    canvas.addEventListener('wheel', this.handleWheel, { passive: false });
+    canvas.addEventListener('dblclick', this.handleDoubleClick);
+
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
     window.addEventListener('blur', this.resetInputs);
@@ -150,13 +182,21 @@ export class WorldEngine {
 
   public resetCar(): void {
     Object.assign(this.carState, createInitialCarState());
+    this.resetCameraOrbit();
     this.syncCarTransform();
     this.snapCamera();
   }
 
   public toggleCameraMode(): void {
     this.cameraMode = this.cameraMode === 'chase' ? 'overhead' : 'chase';
+    this.resetCameraOrbit();
     this.onCameraModeChange(this.cameraMode);
+  }
+
+  private resetCameraOrbit(): void {
+    this.orbitYaw = 0;
+    this.orbitPitch = 0;
+    this.orbitDistanceOffset = 0;
   }
 
   public setTouchControl(control: keyof DriveInput, active: boolean): void {
@@ -204,12 +244,61 @@ export class WorldEngine {
     this.updateKey(event.code, false);
   };
 
+  private readonly handlePointerDown = (event: PointerEvent): void => {
+    if (event.button !== 0 && event.button !== 2) return;
+    this.isDraggingCamera = true;
+    this.activePointerId = event.pointerId;
+    this.lastPointerX = event.clientX;
+    this.lastPointerY = event.clientY;
+    this.lastOrbitInputTime = this.elapsed;
+    this.renderer.domElement.setPointerCapture(event.pointerId);
+  };
+
+  private readonly handlePointerMove = (event: PointerEvent): void => {
+    if (!this.isDraggingCamera || event.pointerId !== this.activePointerId) return;
+
+    const dx = event.clientX - this.lastPointerX;
+    const dy = event.clientY - this.lastPointerY;
+    this.lastPointerX = event.clientX;
+    this.lastPointerY = event.clientY;
+    this.lastOrbitInputTime = this.elapsed;
+
+    const sensitivity = 0.0065;
+    this.orbitYaw = normalizeAngle(this.orbitYaw - dx * sensitivity);
+    this.orbitPitch = Math.max(-0.35, Math.min(0.85, this.orbitPitch + dy * sensitivity));
+  };
+
+  private readonly handlePointerUp = (event: PointerEvent): void => {
+    if (event.pointerId !== this.activePointerId) return;
+    this.isDraggingCamera = false;
+    this.activePointerId = null;
+    this.lastOrbitInputTime = this.elapsed;
+    if (this.renderer.domElement.hasPointerCapture(event.pointerId)) {
+      this.renderer.domElement.releasePointerCapture(event.pointerId);
+    }
+  };
+
+  private readonly handleWheel = (event: WheelEvent): void => {
+    event.preventDefault();
+    this.orbitDistanceOffset = Math.max(
+      -4,
+      Math.min(14, this.orbitDistanceOffset + event.deltaY * 0.01),
+    );
+    this.lastOrbitInputTime = this.elapsed;
+  };
+
+  private readonly handleDoubleClick = (): void => {
+    this.resetCameraOrbit();
+  };
+
   private readonly resetInputs = (): void => {
     this.driveInput.forward = false;
     this.driveInput.backward = false;
     this.driveInput.left = false;
     this.driveInput.right = false;
     this.driveInput.brake = false;
+    this.isDraggingCamera = false;
+    this.activePointerId = null;
   };
 
   private readonly handleVisibilityChange = (): void => {
@@ -247,24 +336,49 @@ export class WorldEngine {
   }
 
   private computeDesiredCamera(): void {
-    const fx = -Math.sin(this.carState.heading);
-    const fz = -Math.cos(this.carState.heading);
+    const carFx = -Math.sin(this.carState.heading);
+    const carFz = -Math.cos(this.carState.heading);
 
     if (this.cameraMode === 'chase') {
       const speedPullback = Math.min(2.8, Math.abs(this.carState.speed) * 0.041);
       const backDist = 10.2 + speedPullback;
-      this.desiredCamPos.set(
-        this.carState.x - fx * backDist,
-        this.carState.y + 5.1 + speedPullback * 0.3,
-        this.carState.z - fz * backDist,
-      );
+      const baseHeight = 5.1 + speedPullback * 0.3;
+      const baseRadius = Math.hypot(backDist, baseHeight);
+      const radius = Math.max(5.5, baseRadius + this.orbitDistanceOffset);
+      const basePitch = Math.atan2(baseHeight, backDist);
+      const pitch = Math.max(0.08, Math.min(1.25, basePitch + this.orbitPitch));
+
+      const yaw = this.carState.heading + this.orbitYaw;
+      const horizDist = radius * Math.cos(pitch);
+      const vertOffset = radius * Math.sin(pitch);
+
+      const camX = this.carState.x + Math.sin(yaw) * horizDist;
+      const camZ = this.carState.z + Math.cos(yaw) * horizDist;
+      const floorY = Math.max(getTerrainHeight(camX, camZ), WATER_LEVEL) + 1.2;
+      const camY = Math.max(floorY, this.carState.y + vertOffset);
+
+      this.desiredCamPos.set(camX, camY, camZ);
+
+      const aheadWeight = Math.max(0, Math.cos(this.orbitYaw));
       this.desiredLookAt.set(
-        this.carState.x + fx * 3.8,
+        this.carState.x + carFx * 3.8 * aheadWeight,
         this.carState.y + 1.3,
-        this.carState.z + fz * 3.8,
+        this.carState.z + carFz * 3.8 * aheadWeight,
       );
     } else {
-      this.desiredCamPos.set(this.carState.x - fx * 7, this.carState.y + 27, this.carState.z + 18);
+      const zoomScale = Math.max(0.55, 1 + this.orbitDistanceOffset * 0.05);
+      const baseX = -carFx * 7 * zoomScale;
+      const baseZ = 18 * zoomScale;
+      const cosYaw = Math.cos(this.orbitYaw);
+      const sinYaw = Math.sin(this.orbitYaw);
+      const rotX = baseX * cosYaw + baseZ * sinYaw;
+      const rotZ = -baseX * sinYaw + baseZ * cosYaw;
+
+      this.desiredCamPos.set(
+        this.carState.x + rotX,
+        this.carState.y + 27 * zoomScale,
+        this.carState.z + rotZ,
+      );
       this.desiredLookAt.set(this.carState.x, this.carState.y + 0.5, this.carState.z);
     }
   }
@@ -292,8 +406,20 @@ export class WorldEngine {
     this.environment.update(this.elapsed, this.carState.x, this.carState.z, reducedMotion);
     this.terrainWater.update(this.elapsed, reducedMotion);
 
+    // Gently recenter mouse-look behind the car after driving without dragging
+    if (
+      !this.isDraggingCamera &&
+      Math.abs(this.carState.speed) > 1.5 &&
+      this.elapsed - this.lastOrbitInputTime > 2.0
+    ) {
+      const recenter = 1 - Math.exp(-2.2 * dt);
+      this.orbitYaw += (0 - this.orbitYaw) * recenter;
+      this.orbitPitch += (0 - this.orbitPitch) * recenter;
+    }
+
     this.computeDesiredCamera();
-    const camFollow = reducedMotion ? 1 : 1 - Math.exp(-7.5 * dt);
+    const followRate = this.isDraggingCamera ? 24 : 7.5;
+    const camFollow = reducedMotion ? 1 : 1 - Math.exp(-followRate * dt);
     this.camPos.lerp(this.desiredCamPos, camFollow);
     this.camLookAt.lerp(this.desiredLookAt, camFollow);
     this.camera.position.copy(this.camPos);
@@ -325,6 +451,15 @@ export class WorldEngine {
     this.resetInputs();
     cancelAnimationFrame(this.rafId);
     this.resizeObserver.disconnect();
+
+    const canvas = this.renderer.domElement;
+    canvas.removeEventListener('pointerdown', this.handlePointerDown);
+    canvas.removeEventListener('pointermove', this.handlePointerMove);
+    canvas.removeEventListener('pointerup', this.handlePointerUp);
+    canvas.removeEventListener('pointercancel', this.handlePointerUp);
+    canvas.removeEventListener('wheel', this.handleWheel);
+    canvas.removeEventListener('dblclick', this.handleDoubleClick);
+
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('blur', this.resetInputs);

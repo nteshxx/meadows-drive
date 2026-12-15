@@ -137,6 +137,14 @@ body,
   touch-action: none;
 }
 
+.world-canvas {
+  cursor: grab;
+}
+
+.world-canvas:active {
+  cursor: grabbing;
+}
+
 .hud-layer {
   position: absolute;
   inset: 0;
