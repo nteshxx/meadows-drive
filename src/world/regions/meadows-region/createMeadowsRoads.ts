@@ -124,6 +124,16 @@ function createLoopCurbGeometry(
           b = lerpSample(a, b, (zBound - a.z) / (b.z - a.z));
         }
       }
+
+      // Open outer curb where the north covered bridge spur leaves the loop
+      const spurX = isEastLoop ? 34 : -36;
+      const spurZ = isEastLoop ? -50 : -48;
+      if (
+        (a.x - spurX) ** 2 + (a.z - spurZ) ** 2 < 24 ||
+        (b.x - spurX) ** 2 + (b.z - spurZ) ** 2 < 24
+      ) {
+        continue;
+      }
     }
 
     const base = positions.length / 3;

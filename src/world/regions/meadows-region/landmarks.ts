@@ -1,0 +1,221 @@
+import * as THREE from 'three';
+import type { CircleCollider } from '../../../types/world';
+import { mergeAndDisposeGeometries } from '../../shared/geometryMerge';
+import {
+  addSplineBridgeSupports,
+  buildInstancedDashes,
+  collectDashedLineMatrices,
+  createCurbGeometry,
+  createRibbonGeometry,
+} from '../../shared/roadBuilder';
+import {
+  COVERED_BRIDGE_MAX_X,
+  COVERED_BRIDGE_MIN_X,
+  COVERED_BRIDGE_SAMPLES,
+  COVERED_BRIDGE_Z,
+  ROAD_HALF_WIDTH,
+} from '../../terrainMath';
+
+/** Builds the northern Sunny Meadows spur road and wooden barn-style Covered Bridge over the river. */
+export function createMeadowsLandmarks(scene: THREE.Scene): CircleCollider[] {
+  const group = new THREE.Group();
+  group.name = 'MeadowsLandmarks';
+  const colliders: CircleCollider[] = [];
+
+  const roadMat = new THREE.MeshStandardMaterial({
+    color: '#7f868e',
+    roughness: 0.9,
+    metalness: 0.04,
+    flatShading: true,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+
+  const curbMat = new THREE.MeshStandardMaterial({
+    color: '#c2c7cc',
+    roughness: 0.88,
+    metalness: 0.02,
+    flatShading: true,
+    polygonOffset: true,
+    polygonOffsetFactor: -0.5,
+    polygonOffsetUnits: -0.5,
+  });
+
+  const dashMat = new THREE.MeshStandardMaterial({
+    color: '#f5e7b2',
+    roughness: 0.75,
+    metalness: 0,
+    flatShading: true,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+
+  const barnRedMat = new THREE.MeshStandardMaterial({
+    color: '#a93b32',
+    roughness: 0.86,
+    metalness: 0.03,
+    flatShading: true,
+  });
+
+  const timberMat = new THREE.MeshStandardMaterial({
+    color: '#6b4528',
+    roughness: 0.92,
+    metalness: 0.02,
+    flatShading: true,
+  });
+
+  const roofMat = new THREE.MeshStandardMaterial({
+    color: '#464d56',
+    roughness: 0.88,
+    metalness: 0.06,
+    flatShading: true,
+  });
+
+  const lanternMat = new THREE.MeshStandardMaterial({
+    color: '#fff1b5',
+    emissive: '#ffbe4f',
+    emissiveIntensity: 1.4,
+    roughness: 0.25,
+    flatShading: true,
+  });
+
+  // Approach road surface, curbs & dashes (clipped cleanly at loop ends & inside bridge deck)
+  const roadGeos = [
+    createRibbonGeometry(COVERED_BRIDGE_SAMPLES, false, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, 0.028),
+  ];
+  const curbGeos = [
+    createCurbGeometry(
+      COVERED_BRIDGE_SAMPLES,
+      false,
+      ROAD_HALF_WIDTH,
+      -1,
+      0.01,
+      (a, b) => a.isBridge || b.isBridge || a.z > -54 || b.z > -54,
+    ),
+    createCurbGeometry(
+      COVERED_BRIDGE_SAMPLES,
+      false,
+      ROAD_HALF_WIDTH,
+      1,
+      0.01,
+      (a, b) => a.isBridge || b.isBridge || a.z > -54 || b.z > -54,
+    ),
+  ];
+
+  const slabGeos: THREE.BufferGeometry[] = [];
+  addSplineBridgeSupports(COVERED_BRIDGE_SAMPLES, false, ROAD_HALF_WIDTH, slabGeos, slabGeos);
+
+  const dashMatrices: THREE.Matrix4[] = [];
+  collectDashedLineMatrices(dashMatrices, COVERED_BRIDGE_SAMPLES, false, {
+    skipSample: (mx, mz) => mz > -55 || (mx >= COVERED_BRIDGE_MIN_X && mx <= COVERED_BRIDGE_MAX_X),
+  });
+
+  const addMerged = (
+    geos: THREE.BufferGeometry[],
+    mat: THREE.Material,
+    castShadow: boolean,
+  ): void => {
+    const merged = mergeAndDisposeGeometries(geos);
+    if (!merged) return;
+    const mesh = new THREE.Mesh(merged, mat);
+    mesh.castShadow = castShadow;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  };
+
+  addMerged(roadGeos, roadMat, false);
+  addMerged(curbGeos, curbMat, false);
+  addMerged(slabGeos, timberMat, true);
+
+  const dashes = buildInstancedDashes(dashMatrices, dashMat);
+  if (dashes) group.add(dashes);
+
+  // Wooden barn-style Covered Bridge housing over COVERED_BRIDGE_MIN_X .. COVERED_BRIDGE_MAX_X
+  const spanLen = COVERED_BRIDGE_MAX_X - COVERED_BRIDGE_MIN_X + 2.0;
+  const centerX = (COVERED_BRIDGE_MIN_X + COVERED_BRIDGE_MAX_X) * 0.5;
+  const deckPeakY = 1.75;
+
+  const bridgeBody = new THREE.Group();
+  bridgeBody.position.set(centerX, deckPeakY, COVERED_BRIDGE_Z);
+
+  // Timber plank deck overlay across the covered span
+  const plankDeck = new THREE.Mesh(
+    new THREE.BoxGeometry(spanLen, 0.14, ROAD_HALF_WIDTH * 2 - 0.1),
+    timberMat,
+  );
+  plankDeck.position.set(0, -0.04, 0);
+  plankDeck.receiveShadow = true;
+  bridgeBody.add(plankDeck);
+
+  // Red barn side walls (with open window cutouts formed by lower wainscoting + upper eaves + timber posts)
+  for (const side of [-1, 1] as const) {
+    const wallZ = side * (ROAD_HALF_WIDTH - 0.15);
+
+    const lowerWall = new THREE.Mesh(new THREE.BoxGeometry(spanLen, 1.35, 0.24), barnRedMat);
+    lowerWall.position.set(0, 0.68, wallZ);
+    lowerWall.castShadow = true;
+    lowerWall.receiveShadow = true;
+    bridgeBody.add(lowerWall);
+
+    const upperWall = new THREE.Mesh(new THREE.BoxGeometry(spanLen, 0.85, 0.24), barnRedMat);
+    upperWall.position.set(0, 3.0, wallZ);
+    upperWall.castShadow = true;
+    upperWall.receiveShadow = true;
+    bridgeBody.add(upperWall);
+
+    const postGeo = new THREE.BoxGeometry(0.32, 3.45, 0.3);
+    for (let px = -spanLen * 0.45; px <= spanLen * 0.45 + 0.1; px += spanLen / 6) {
+      const post = new THREE.Mesh(postGeo, timberMat);
+      post.position.set(px, 1.72, wallZ);
+      post.castShadow = true;
+      bridgeBody.add(post);
+    }
+  }
+
+  // Portal header beams at West & East ends + pitched shingle roof
+  for (const dir of [-1, 1] as const) {
+    const endX = dir * (spanLen * 0.5 - 0.15);
+    const header = new THREE.Mesh(
+      new THREE.BoxGeometry(0.36, 1.2, ROAD_HALF_WIDTH * 2 + 0.4),
+      barnRedMat,
+    );
+    header.position.set(endX, 3.3, 0);
+    header.castShadow = true;
+    bridgeBody.add(header);
+
+    const lantern = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.36, 0.28), lanternMat);
+    lantern.position.set(endX + dir * 0.22, 2.95, 0);
+    bridgeBody.add(lantern);
+
+    // Portal corner colliders to keep cars cleanly aligned into the bridge mouth
+    for (const side of [-1, 1] as const) {
+      colliders.push({
+        x: centerX + endX,
+        z: COVERED_BRIDGE_Z + side * (ROAD_HALF_WIDTH + 0.15),
+        radius: 0.45,
+      });
+    }
+  }
+
+  // Pitched barn roof (two sloped roof planes)
+  const roofSlopeW = ROAD_HALF_WIDTH + 1.1;
+  const roofAngle = 0.55;
+  for (const side of [-1, 1] as const) {
+    const slope = new THREE.Mesh(new THREE.BoxGeometry(spanLen + 1.4, 0.22, roofSlopeW), roofMat);
+    slope.position.set(
+      0,
+      3.42 + Math.sin(roofAngle) * roofSlopeW * 0.45,
+      side * Math.cos(roofAngle) * roofSlopeW * 0.48,
+    );
+    slope.rotation.x = side * roofAngle;
+    slope.castShadow = true;
+    slope.receiveShadow = true;
+    bridgeBody.add(slope);
+  }
+
+  group.add(bridgeBody);
+  scene.add(group);
+  return colliders;
+}

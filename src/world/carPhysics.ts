@@ -11,6 +11,7 @@ import {
   TUNNEL_PORTAL_HALF_X,
   TUNNEL_Z,
   WATER_LEVEL,
+  WOODEN_PIER_END_X,
 } from './terrainMath';
 
 export const MAX_SPEED_KMH = 115;
@@ -172,7 +173,11 @@ export function stepCarPhysics(
           nextZ = Math.sign(nextZ) * railLimit;
           state.speed *= 0.85;
         }
-      } else if (Math.abs(nextZ) >= 12) {
+      } else {
+        if (nextX > WOODEN_PIER_END_X - 1.2 && Math.abs(nextZ) < 6) {
+          nextX = WOODEN_PIER_END_X - 1.2;
+          state.speed *= 0.6;
+        }
         const nextRoad = getRoadProximity(nextX, nextZ);
         if (nextRoad.isBridge && nextRoad.distance > nextRoad.halfWidth - 0.85) {
           const slideX = getRoadProximity(nextX, state.z);

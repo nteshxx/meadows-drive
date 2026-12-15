@@ -12,15 +12,25 @@ export function createRibbonGeometry(
 ): THREE.BufferGeometry {
   const count = samples.length;
   const positions: number[] = [];
+  const uvs: number[] = [];
   const indices: number[] = [];
 
-  for (const s of samples) {
+  let dist = 0;
+  for (let i = 0; i < count; i++) {
+    const s = samples[i];
+    if (!s) continue;
+    if (i > 0) {
+      const prev = samples[i - 1];
+      if (prev) dist += Math.hypot(s.x - prev.x, s.z - prev.z);
+    }
     const nx = -s.tz;
     const nz = s.tx;
     const y = s.y + yOffset;
 
     positions.push(s.x + nx * leftOffset, y, s.z + nz * leftOffset);
     positions.push(s.x + nx * rightOffset, y, s.z + nz * rightOffset);
+    uvs.push(leftOffset * 0.25, dist * 0.25);
+    uvs.push(rightOffset * 0.25, dist * 0.25);
   }
 
   const segCount = closed ? count : count - 1;
@@ -33,6 +43,7 @@ export function createRibbonGeometry(
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;

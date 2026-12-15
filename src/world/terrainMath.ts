@@ -414,6 +414,79 @@ function buildCoastalLoopSamples(): RoadSample[] {
 
 export const COASTAL_LOOP_SAMPLES: RoadSample[] = buildCoastalLoopSamples();
 
+export const COVERED_BRIDGE_Z = -64;
+export const COVERED_BRIDGE_MIN_X = -15;
+export const COVERED_BRIDGE_MAX_X = 13;
+
+function buildCoveredBridgeSamples(): RoadSample[] {
+  const samples = buildOpenRoadSamples(
+    [
+      [34, -50],
+      [22, COVERED_BRIDGE_Z],
+      [0, COVERED_BRIDGE_Z],
+      [-22, COVERED_BRIDGE_Z],
+      [-36, -48],
+    ],
+    44,
+  );
+  for (const s of samples) {
+    if (s.z < -58 && s.x >= -19 && s.x <= 17) {
+      const u = (s.x - -19) / 36;
+      const arch = Math.sin(u * Math.PI);
+      s.y = ROAD_BASE_Y + (1.75 - ROAD_BASE_Y) * arch ** 1.35;
+      s.isBridge = s.x >= COVERED_BRIDGE_MIN_X && s.x <= COVERED_BRIDGE_MAX_X;
+    }
+  }
+  return samples;
+}
+
+export const COVERED_BRIDGE_SAMPLES: RoadSample[] = buildCoveredBridgeSamples();
+
+export const WINDMILL_POS = { x: 186, z: -82 } as const;
+export const WOODEN_PIER_END_X = 226;
+
+export const LAKE_VILLAGE_LOOP_SAMPLES: RoadSample[] = buildClosedLoopSamples(
+  [
+    [168, 0],
+    [170, -36],
+    [186, -60],
+    [198, -32],
+    [194, 0],
+    [194, 34],
+    [176, 62],
+    [168, 32],
+  ],
+  120,
+);
+
+export const LAKE_PLAZA_SAMPLES: RoadSample[] = buildOpenRoadSamples(
+  [
+    [168, 0],
+    [194, 0],
+  ],
+  12,
+);
+
+function buildWoodenPierSamples(): RoadSample[] {
+  const samples = buildOpenRoadSamples(
+    [
+      [193, 0],
+      [202, 0],
+      [WOODEN_PIER_END_X, 0],
+    ],
+    22,
+  );
+  for (const s of samples) {
+    const u = Math.max(0, Math.min(1, (s.x - 193) / 9));
+    const smoothU = u * u * (3 - 2 * u);
+    s.y = ROAD_BASE_Y + (0.72 - ROAD_BASE_Y) * smoothU;
+    s.isBridge = s.x >= 198;
+  }
+  return samples;
+}
+
+export const WOODEN_PIER_SAMPLES: RoadSample[] = buildWoodenPierSamples();
+
 export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
   {
     id: 'meadows-east-loop',
@@ -520,6 +593,34 @@ export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
     closed: false,
     halfWidth: ROAD_HALF_WIDTH,
     surface: 'road',
+  },
+  {
+    id: 'meadows-covered-bridge',
+    samples: COVERED_BRIDGE_SAMPLES,
+    closed: false,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'lake-village-loop',
+    samples: LAKE_VILLAGE_LOOP_SAMPLES,
+    closed: true,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'cobblestone',
+  },
+  {
+    id: 'lake-plaza',
+    samples: LAKE_PLAZA_SAMPLES,
+    closed: false,
+    halfWidth: 11.5,
+    surface: 'cobblestone',
+  },
+  {
+    id: 'lake-wooden-pier',
+    samples: WOODEN_PIER_SAMPLES,
+    closed: false,
+    halfWidth: 4.2,
+    surface: 'bridge',
   },
 ];
 
@@ -762,8 +863,17 @@ export function getTerrainHeight(x: number, z: number): number {
   const mtnZMask = (1 - smoothstep(-292, -186, z)) * smoothstep(-338, -292, z);
   const mountainSlope = mtnXMask * mtnZMask * 17.5 * (1 - boreSlotMask);
 
+  // Windmill knoll overlooking Lakeside Village & Lake
+  const windmillDist = Math.hypot(x - WINDMILL_POS.x, z - WINDMILL_POS.z);
+  const windmillKnoll = (1 - smoothstep(6, 20, windmillDist)) * 2.8;
+
   let height =
-    Math.max(0.02, gentleRoll * 0.6 + 0.12) + hills + headlandBoost + tunnelHill + mountainSlope;
+    Math.max(0.02, gentleRoll * 0.6 + 0.12) +
+    hills +
+    headlandBoost +
+    tunnelHill +
+    mountainSlope +
+    windmillKnoll;
 
   // Keep tunnel bore floor level at TUNNEL_FLOOR_Y - 0.1 so terrain triangles never block tunnel interior
   if (boreSlotMask > 0) {
@@ -789,15 +899,19 @@ export function getTerrainHeight(x: number, z: number): number {
   const lakeDist = Math.hypot((x + 1.5) * 0.9, z - 40);
   const lakeCarve = 1 - smoothstep(11, 21, lakeDist);
 
+  // Carve wide Eastern Lake basin east of Lakeside Village (shoreline around x ≈ 198)
+  const easternLakeEllip = Math.hypot((x - 242) / 48, z / 66);
+  const easternLakeCarve = 1 - smoothstep(0.68, 1.0, easternLakeEllip);
+
   // Carve Southern Sea south of the sandy beach (preserving the rocky lighthouse headland)
   const coastZ = getCoastlineZ(x);
   const seaLatMask = 1 - smoothstep(160, 212, Math.abs(x));
   const headlandProtect = 1 - Math.min(1, headlandBoost / 2.2);
   const seaCarve = smoothstep(coastZ - 12, coastZ + 14, z) * seaLatMask * headlandProtect;
 
-  const waterCarve = Math.max(riverCarve, lakeCarve, seaCarve);
+  const waterCarve = Math.max(riverCarve, lakeCarve, easternLakeCarve, seaCarve);
   if (waterCarve > 0) {
-    const bedHeight = seaCarve > 0.5 ? -2.4 : -2.25;
+    const bedHeight = seaCarve > 0.5 ? -2.4 : easternLakeCarve > 0.4 ? -2.35 : -2.25;
     height = height * (1 - waterCarve) + bedHeight * waterCarve;
   }
 
@@ -807,7 +921,10 @@ export function getTerrainHeight(x: number, z: number): number {
 /** Determines which named world region contains the given (x, z) coordinate. */
 export function getRegionAt(x: number, z: number): RegionId {
   const road = getRoadProximity(x, z);
-  if (road.onRoad && (road.surface === 'highway' || road.halfWidth > ROAD_HALF_WIDTH + 1)) {
+  if (
+    (road.onRoad && road.surface === 'highway') ||
+    (road.onBridge && road.halfWidth > ROAD_HALF_WIDTH + 1)
+  ) {
     return 'highway';
   }
   if (Math.hypot(x, z) < 105) {

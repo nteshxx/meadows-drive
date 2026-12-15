@@ -2,6 +2,7 @@ import type * as THREE from 'three';
 import type { CircleCollider, RegionId } from '../../types/world';
 import { coastRegion } from './coast-region';
 import { highwayNetworkRegion } from './highway-network';
+import { lakeRegion } from './lake-region';
 import { meadowsRegion } from './meadows-region';
 import { mountainRegion } from './mountain-region';
 import { pineForestRegion } from './pine-forest-region';
@@ -23,6 +24,7 @@ const REGION_DEFINITIONS: readonly RegionDefinition[] = [
   coastRegion,
   pineForestRegion,
   mountainRegion,
+  lakeRegion,
 ];
 
 export interface WorldRegionsRig {

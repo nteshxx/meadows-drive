@@ -171,7 +171,7 @@ Expanding from `WORLD_SIZE = 280` (`PLAYABLE_RADIUS = 92`) to **`WORLD_SIZE = 72
 
 ---
 
-### [ ] Milestone 5: Lakeside Village, Cobblestone Plaza, Wooden Pier, Windmill & Covered Bridge
+### [x] Milestone 5: Lakeside Village, Cobblestone Plaza, Wooden Pier, Windmill & Covered Bridge
 
 **Goal**: Build the Eastern lake region and architectural landmarks.
 

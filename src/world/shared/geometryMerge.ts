@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 /** Normalizes indexed/UV attributes, merges geometries into a single draw call, and disposes sources. */
 export function mergeAndDisposeGeometries(
   geometries: THREE.BufferGeometry[],
+  keepUvs = false,
 ): THREE.BufferGeometry | null {
   if (geometries.length === 0) return null;
 
@@ -11,7 +12,9 @@ export function mergeAndDisposeGeometries(
   for (const geo of geometries) {
     const out = geo.index ? geo.toNonIndexed() : geo;
     if (out !== geo) geo.dispose();
-    out.deleteAttribute('uv');
+    if (!keepUvs) {
+      out.deleteAttribute('uv');
+    }
     if (!out.attributes.normal) {
       out.computeVertexNormals();
     }
