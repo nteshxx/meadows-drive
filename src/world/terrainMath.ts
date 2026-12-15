@@ -575,8 +575,7 @@ export function getTerrainHeight(x: number, z: number): number {
 
   // Perimeter hills framing the expanded playable world (suppressed over open Southern Sea)
   const radial = Math.hypot(x, z);
-  const seaHorizonSuppress =
-    smoothstep(225, 258, z) * (1 - smoothstep(165, 215, Math.abs(x)));
+  const seaHorizonSuppress = smoothstep(225, 258, z) * (1 - smoothstep(165, 215, Math.abs(x)));
   const hillFactor = smoothstep(PLAYABLE_RADIUS - 18, PLAYABLE_RADIUS + 40, radial);
   const hillNoise = 1 + 0.35 * Math.sin(x * 0.09) * Math.cos(z * 0.09);
   const hills = hillFactor * hillFactor * 16 * hillNoise * (1 - seaHorizonSuppress);

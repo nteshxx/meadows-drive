@@ -139,7 +139,7 @@ Expanding from `WORLD_SIZE = 280` (`PLAYABLE_RADIUS = 92`) to **`WORLD_SIZE = 72
 
 ---
 
-### [ ] Milestone 3: Coastal Loop, Sandy Beach & Lighthouse Landmark
+### [x] Milestone 3: Coastal Loop, Sandy Beach & Lighthouse Landmark
 
 **Goal**: Build the Southern coastal region.
 

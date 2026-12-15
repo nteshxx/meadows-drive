@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
 import type { CircleCollider, RegionId } from '../../types/world';
+import { coastRegion } from './coast-region';
 import { highwayNetworkRegion } from './highway-network';
 import { meadowsRegion } from './meadows-region';
 import type { RegionDefinition } from './types';
@@ -14,7 +15,11 @@ export const REGION_LABELS: Record<RegionId, string> = {
   snow: 'Frost Peak',
 };
 
-const REGION_DEFINITIONS: readonly RegionDefinition[] = [meadowsRegion, highwayNetworkRegion];
+const REGION_DEFINITIONS: readonly RegionDefinition[] = [
+  meadowsRegion,
+  highwayNetworkRegion,
+  coastRegion,
+];
 
 export interface WorldRegionsRig {
   colliders: CircleCollider[];

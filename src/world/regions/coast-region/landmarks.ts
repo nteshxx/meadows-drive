@@ -105,10 +105,7 @@ export function createCoastLandmarks(scene: THREE.Scene): CoastLandmarksRig {
 
   // Lantern room & roof cap
   const lanternY = yCursor + 1.35;
-  const lantern = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.22, 1.22, 1.8, 8),
-    lanternGlassMat,
-  );
+  const lantern = new THREE.Mesh(new THREE.CylinderGeometry(1.22, 1.22, 1.8, 8), lanternGlassMat);
   lantern.position.y = lanternY;
   lighthouse.add(lantern);
 
