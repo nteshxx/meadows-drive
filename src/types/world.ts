@@ -45,6 +45,15 @@ export interface RoadSample {
   isBridge: boolean;
 }
 
+export interface RoadSplineSpec {
+  id: string;
+  samples: RoadSample[];
+  closed: boolean;
+  halfWidth: number;
+  surface: SurfaceType;
+  isTunnel?: boolean;
+}
+
 export interface CircleCollider {
   x: number;
   z: number;

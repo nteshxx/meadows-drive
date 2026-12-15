@@ -1,11 +1,17 @@
 import * as THREE from 'three';
-import { createSeededRandom, getTerrainHeight, WATER_LEVEL, WORLD_SIZE } from '../terrainMath';
+import {
+  createSeededRandom,
+  getCoastalSandBlend,
+  getTerrainHeight,
+  WATER_LEVEL,
+  WORLD_SIZE,
+} from '../terrainMath';
 
 export interface TerrainWaterRig {
   update: (elapsed: number, reducedMotion: boolean) => void;
 }
 
-/** Builds faceted low-poly vertex-colored grass/shore terrain and GPU-animated low-poly water. */
+/** Builds faceted low-poly vertex-colored grass/shore/sand terrain and GPU-animated low-poly water. */
 export function createTerrainAndWater(scene: THREE.Scene): TerrainWaterRig {
   const group = new THREE.Group();
   group.name = 'TerrainAndWater';
@@ -34,17 +40,31 @@ export function createTerrainAndWater(scene: THREE.Scene): TerrainWaterRig {
     const rand = createSeededRandom(1337);
 
     const sandColor = new THREE.Color('#dfc98a');
+    const beachSandA = new THREE.Color('#edd492');
+    const beachSandB = new THREE.Color('#e2c379');
+    const headlandRock = new THREE.Color('#8e8980');
     const lushGreenA = new THREE.Color('#5dbd56');
     const lushGreenB = new THREE.Color('#6ccf62');
     const hillGreen = new THREE.Color('#4aa248');
     const triColor = new THREE.Color();
 
     for (let i = 0; i < tPos.count; i += 3) {
+      const avgX = (tPos.getX(i) + tPos.getX(i + 1) + tPos.getX(i + 2)) / 3;
       const avgY = (tPos.getY(i) + tPos.getY(i + 1) + tPos.getY(i + 2)) / 3;
+      const avgZ = (tPos.getZ(i) + tPos.getZ(i + 1) + tPos.getZ(i + 2)) / 3;
       const jitter = (rand() - 0.5) * 0.05;
+      const sandBlend = getCoastalSandBlend(avgX, avgZ);
 
       if (avgY < WATER_LEVEL + 0.48) {
         triColor.copy(sandColor);
+      } else if (sandBlend > 0.2) {
+        if (avgY > 2.35) {
+          triColor.copy(headlandRock);
+        } else {
+          const baseGreen = rand() > 0.5 ? lushGreenA : lushGreenB;
+          const beachColor = rand() > 0.5 ? beachSandA : beachSandB;
+          triColor.copy(baseGreen).lerp(beachColor, sandBlend);
+        }
       } else if (avgY > 2.2) {
         triColor.copy(hillGreen);
       } else {
@@ -75,7 +95,7 @@ export function createTerrainAndWater(scene: THREE.Scene): TerrainWaterRig {
   group.add(terrainMesh);
 
   // Faceted low-poly water plane animated on GPU via vertex displacement + flatShading screen derivatives
-  const waterBase = new THREE.PlaneGeometry(70, WORLD_SIZE, 28, 76);
+  const waterBase = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, 120, 120);
   waterBase.rotateX(-Math.PI / 2);
   const waterGeo = waterBase.toNonIndexed();
   waterBase.dispose();
@@ -105,7 +125,7 @@ export function createTerrainAndWater(scene: THREE.Scene): TerrainWaterRig {
   waterMat.customProgramCacheKey = () => 'low-poly-water-v1';
 
   const waterMesh = new THREE.Mesh(waterGeo, waterMat);
-  waterMesh.position.set(-1.5, WATER_LEVEL, 0);
+  waterMesh.position.set(0, WATER_LEVEL, 0);
   waterMesh.receiveShadow = true;
   group.add(waterMesh);
 

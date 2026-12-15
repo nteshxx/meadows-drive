@@ -5,11 +5,10 @@ import {
   createSeededRandom,
   getRoadProximity,
   getTerrainHeight,
-  ROAD_HALF_WIDTH,
   WATER_LEVEL,
 } from '../../terrainMath';
 
-const MEADOWS_RADIUS = 92;
+const MEADOWS_RADIUS = 100;
 
 export interface FoliageResult {
   colliders: CircleCollider[];
@@ -110,10 +109,11 @@ export function createFoliage(
   let attempts = 0;
   while (placedTrees.length < 155 && attempts < 2200) {
     attempts++;
-    const x = (rand() - 0.5) * 208;
-    const z = (rand() - 0.5) * 208;
+    const x = (rand() - 0.5) * 200;
+    const z = (rand() - 0.5) * 200;
+    if (Math.hypot(x, z) > MEADOWS_RADIUS) continue;
     const road = getRoadProximity(x, z);
-    if (road.distance < ROAD_HALF_WIDTH + CURB_WIDTH + 3.2) continue;
+    if (road.distance < road.halfWidth + CURB_WIDTH + 3.2) continue;
     if (isInsideExclusion(x, z, 1.5)) continue;
 
     const y = getTerrainHeight(x, z);
@@ -213,9 +213,7 @@ export function createFoliage(
       );
     }
 
-    if (Math.hypot(x, z) < MEADOWS_RADIUS + 4) {
-      colliders.push({ x, z, radius: 0.62 * scale });
-    }
+    colliders.push({ x, z, radius: 0.62 * scale });
   }
 
   // Low-poly rocks near shores & hill bases
@@ -230,8 +228,9 @@ export function createFoliage(
   for (let i = 0; i < 65; i++) {
     const x = (rand() - 0.5) * 195;
     const z = (rand() - 0.5) * 195;
+    if (Math.hypot(x, z) > MEADOWS_RADIUS) continue;
     const road = getRoadProximity(x, z);
-    if (road.distance < ROAD_HALF_WIDTH + CURB_WIDTH + 2.5) continue;
+    if (road.distance < road.halfWidth + CURB_WIDTH + 2.5) continue;
     if (isInsideExclusion(x, z, 0.5)) continue;
 
     const y = getTerrainHeight(x, z);
@@ -257,9 +256,7 @@ export function createFoliage(
       color,
     );
 
-    if (Math.hypot(x, z) < MEADOWS_RADIUS + 4) {
-      colliders.push({ x, z, radius: Math.max(sx, sz) * 0.72 });
-    }
+    colliders.push({ x, z, radius: Math.max(sx, sz) * 0.72 });
   }
 
   // Low-poly grass tufts scattered across green meadows
@@ -274,8 +271,9 @@ export function createFoliage(
   for (let i = 0; i < 720; i++) {
     const x = (rand() - 0.5) * 190;
     const z = (rand() - 0.5) * 190;
+    if (Math.hypot(x, z) > MEADOWS_RADIUS) continue;
     const road = getRoadProximity(x, z);
-    if (road.distance < ROAD_HALF_WIDTH + CURB_WIDTH + 1.1) continue;
+    if (road.distance < road.halfWidth + CURB_WIDTH + 1.1) continue;
     if (isInsideExclusion(x, z, -0.5)) continue;
 
     const y = getTerrainHeight(x, z);

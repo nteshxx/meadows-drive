@@ -120,7 +120,7 @@ Expanding from `WORLD_SIZE = 280` (`PLAYABLE_RADIUS = 92`) to **`WORLD_SIZE = 72
 
 ---
 
-### [ ] Milestone 2: Road Registry, 4-Lane Highway Network, 2-Lane Connectors & Signboards
+### [x] Milestone 2: Road Registry, 4-Lane Highway Network, 2-Lane Connectors & Signboards
 
 **Goal**: Build the multi-width road system, inter-region 4-lane highway ring, 2-lane connectors, and readable directional signboards.
 

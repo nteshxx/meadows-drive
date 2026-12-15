@@ -2,6 +2,11 @@ import * as THREE from 'three';
 import type { RoadSample } from '../../../types/world';
 import { mergeAndDisposeGeometries } from '../../shared/geometryMerge';
 import {
+  buildInstancedDashes,
+  collectDashedLineMatrices,
+  createRibbonGeometry,
+} from '../../shared/roadBuilder';
+import {
   BRIDGE_ARCH_END_X,
   BRIDGE_ARCH_START_X,
   BRIDGE_FLARE_LEN,
@@ -12,43 +17,6 @@ import {
   ROAD_HALF_WIDTH,
   WEST_LOOP_SAMPLES,
 } from '../../terrainMath';
-
-function createRibbonGeometry(
-  samples: RoadSample[],
-  closed: boolean,
-  leftOffset: number,
-  rightOffset: number,
-  yOffset: number,
-): THREE.BufferGeometry {
-  const count = samples.length;
-  const positions: number[] = [];
-  const indices: number[] = [];
-
-  for (const s of samples) {
-    // Perpendicular vector in XZ plane (+N points outward from loop / +Z on bridge)
-    const nx = -s.tz;
-    const nz = s.tx;
-    const y = s.y + yOffset;
-
-    positions.push(s.x + nx * leftOffset, y, s.z + nz * leftOffset);
-    positions.push(s.x + nx * rightOffset, y, s.z + nz * rightOffset);
-  }
-
-  const segCount = closed ? count : count - 1;
-  for (let i = 0; i < segCount; i++) {
-    const i0 = i * 2;
-    const i1 = ((i + 1) % count) * 2;
-    // Counter-clockwise upward-facing triangles (+Y normal when leftOffset < rightOffset)
-    indices.push(i0, i0 + 1, i1);
-    indices.push(i0 + 1, i1 + 1, i1);
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-  return geo;
-}
 
 function lerpSample(a: RoadSample, b: RoadSample, t: number): RoadSample {
   const tx = a.tx + (b.tx - a.tx) * t;
@@ -106,6 +74,7 @@ function createLoopCurbGeometry(
   const outerOffset = side * (ROAD_HALF_WIDTH + CURB_WIDTH);
   const leftOffset = Math.min(innerOffset, outerOffset);
   const rightOffset = Math.max(innerOffset, outerOffset);
+  const connectorOpeningZ = ROAD_HALF_WIDTH + 0.35;
 
   const pushPair = (s: RoadSample): void => {
     const nx = -s.tz;
@@ -123,7 +92,7 @@ function createLoopCurbGeometry(
     let a = rawA;
     let b = rawB;
 
-    // On the river-facing side (+1), clip/omit curb segments inside the T-junction opening
+    // On the river-facing side (+1), clip/omit curb segments inside the bridge T-junction opening
     if (side === 1) {
       const onRiverHalf = isEastLoop ? a.x < 30 && b.x < 30 : a.x > -30 && b.x > -30;
       if (onRiverHalf) {
@@ -136,6 +105,22 @@ function createLoopCurbGeometry(
           a = lerpSample(a, b, (zBound - a.z) / (b.z - a.z));
         } else if (!aIn && bIn && b.z !== a.z) {
           const zBound = Math.sign(a.z) * flareZLimit;
+          b = lerpSample(a, b, (zBound - a.z) / (b.z - a.z));
+        }
+      }
+    } else {
+      // On the outer side (-1), clip curb opening where East/West highway connectors branch off
+      const onOuterHalf = isEastLoop ? a.x > 52 && b.x > 52 : a.x < -52 && b.x < -52;
+      if (onOuterHalf) {
+        const aIn = Math.abs(a.z) < connectorOpeningZ;
+        const bIn = Math.abs(b.z) < connectorOpeningZ;
+        if (aIn && bIn) continue;
+
+        if (aIn && !bIn && b.z !== a.z) {
+          const zBound = Math.sign(b.z) * connectorOpeningZ;
+          a = lerpSample(a, b, (zBound - a.z) / (b.z - a.z));
+        } else if (!aIn && bIn && b.z !== a.z) {
+          const zBound = Math.sign(a.z) * connectorOpeningZ;
           b = lerpSample(a, b, (zBound - a.z) / (b.z - a.z));
         }
       }
@@ -153,43 +138,6 @@ function createLoopCurbGeometry(
   geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
-}
-
-function collectDashedCenterLineMatrices(
-  dashMatrices: THREE.Matrix4[],
-  samples: RoadSample[],
-  closed: boolean,
-  skipBridgeJunctions = false,
-): void {
-  const segCount = closed ? samples.length : samples.length - 1;
-  const dummy = new THREE.Object3D();
-
-  let distAccum = 0;
-  for (let i = 0; i < segCount; i++) {
-    const a = samples[i];
-    const b = samples[(i + 1) % samples.length];
-    if (!a || !b) continue;
-    const segLen = Math.hypot(b.x - a.x, b.z - a.z);
-    distAccum += segLen;
-
-    if (distAccum >= 4.2) {
-      distAccum = 0;
-      const mx = (a.x + b.x) * 0.5;
-      if (skipBridgeJunctions && (mx < BRIDGE_ARCH_START_X || mx > BRIDGE_ARCH_END_X)) {
-        continue;
-      }
-      const mz = (a.z + b.z) * 0.5;
-      const my = (a.y + b.y) * 0.5 + 0.048;
-      const yaw = Math.atan2(b.x - a.x, b.z - a.z);
-      const dy = b.y - a.y;
-      const pitch = -Math.atan2(dy, segLen);
-
-      dummy.position.set(mx, my, mz);
-      dummy.rotation.set(pitch, yaw, 0, 'YXZ');
-      dummy.updateMatrix();
-      dashMatrices.push(dummy.matrix.clone());
-    }
-  }
 }
 
 interface CurveSample {
@@ -661,7 +609,9 @@ export function createRoads(scene: THREE.Scene): void {
       createRibbonGeometry(cfg.samples, true, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, 0.03),
     );
 
-    collectDashedCenterLineMatrices(dashMatrices, cfg.samples, true);
+    collectDashedLineMatrices(dashMatrices, cfg.samples, true, {
+      skipSample: (mx, mz) => Math.abs(mx) > 56 && Math.abs(mz) < ROAD_HALF_WIDTH + 1.2,
+    });
   }
 
   // Bridge road surface across full span + bridge curb along straight span
@@ -694,7 +644,9 @@ export function createRoads(scene: THREE.Scene): void {
     ),
   );
 
-  collectDashedCenterLineMatrices(dashMatrices, BRIDGE_SAMPLES, false, true);
+  collectDashedLineMatrices(dashMatrices, BRIDGE_SAMPLES, false, {
+    skipSample: (mx) => mx < BRIDGE_ARCH_START_X || mx > BRIDGE_ARCH_END_X,
+  });
   addBridgeStructure(roadReceiverGeos, curbReceiverGeos, curbCasterGeos, railCasterGeos);
 
   const addMergedMesh = (
@@ -715,17 +667,8 @@ export function createRoads(scene: THREE.Scene): void {
   addMergedMesh(curbCasterGeos, curbMat, true);
   addMergedMesh(railCasterGeos, roadMat, true);
 
-  if (dashMatrices.length > 0) {
-    const dashGeo = new THREE.BoxGeometry(0.24, 0.035, 1.9);
-    const instancedDashes = new THREE.InstancedMesh(dashGeo, dashMat, dashMatrices.length);
-    for (let i = 0; i < dashMatrices.length; i++) {
-      const m = dashMatrices[i];
-      if (m) instancedDashes.setMatrixAt(i, m);
-    }
-    instancedDashes.receiveShadow = true;
-    instancedDashes.instanceMatrix.needsUpdate = true;
-    instancedDashes.computeBoundingSphere();
-    instancedDashes.frustumCulled = false;
+  const instancedDashes = buildInstancedDashes(dashMatrices, dashMat);
+  if (instancedDashes) {
     group.add(instancedDashes);
   }
 

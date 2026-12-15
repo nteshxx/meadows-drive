@@ -4,6 +4,7 @@ import {
   BRIDGE_ARCH_START_X,
   BRIDGE_FLARE_LEN,
   getDriveableSurfaceHeight,
+  getRoadProximity,
   getTerrainHeight,
   PLAYABLE_RADIUS,
   ROAD_HALF_WIDTH,
@@ -67,6 +68,19 @@ export function createInitialCarState(): CarState {
   };
 }
 
+const SURFACE_DRAG: Partial<Record<CarState['surface'], number>> = {
+  meadow: 0.65,
+  sand: 1.35,
+  snow: 0.95,
+  shore: 2.6,
+};
+
+const SURFACE_GRIP: Partial<Record<CarState['surface'], number>> = {
+  sand: 0.86,
+  snow: 0.78,
+  shore: 0.72,
+};
+
 /** Advances arcade car driving physics, surface alignment, water drag, and obstacle collisions. */
 export function stepCarPhysics(
   state: CarState,
@@ -113,18 +127,18 @@ export function stepCarPhysics(
   }
 
   // Off-road surface drag
-  if (state.surface === 'meadow') {
-    state.speed *= Math.max(0, 1 - 0.65 * clampedDt);
-  } else if (state.surface === 'shore') {
-    state.speed *= Math.max(0, 1 - 2.6 * clampedDt);
+  const surfaceDrag = SURFACE_DRAG[state.surface];
+  if (surfaceDrag !== undefined) {
+    state.speed *= Math.max(0, 1 - surfaceDrag * clampedDt);
   }
 
   state.isBraking = braking;
 
-  // Steering turn rate scales with speed and reverses direction when backing up
+  // Steering turn rate scales with speed, surface grip, and reverses when backing up
   const speedNorm = Math.min(1, Math.abs(state.speed) / 7.5);
   const steerDir = state.speed >= 0 ? 1 : -1;
-  const turnRate = 2.35;
+  const grip = SURFACE_GRIP[state.surface] ?? 1;
+  const turnRate = 2.35 * grip;
   state.heading += state.steerAngle * turnRate * speedNorm * steerDir * clampedDt;
 
   // Move along car heading (heading=0 points toward -Z) with sub-stepping to prevent high-speed tunneling
@@ -140,20 +154,34 @@ export function stepCarPhysics(
     let nextX = state.x + fx * state.speed * subDt;
     let nextZ = state.z + fz * state.speed * subDt;
 
-    // Bridge side parapet guardrails (flaring out smoothly at T-junctions)
-    if (state.surface === 'bridge' && nextX > BRIDGE_ARCH_START_X && nextX < BRIDGE_ARCH_END_X) {
-      const distFromWest = nextX - BRIDGE_ARCH_START_X;
-      const distFromEast = BRIDGE_ARCH_END_X - nextX;
-      const flareDist = Math.min(distFromWest, distFromEast);
-      let flareExtra = 0;
-      if (flareDist < BRIDGE_FLARE_LEN) {
-        const u = 1 - flareDist / BRIDGE_FLARE_LEN;
-        flareExtra = BRIDGE_FLARE_LEN * (1 - Math.sqrt(Math.max(0, 1 - u * u)));
-      }
-      const railLimit = ROAD_HALF_WIDTH - 0.9 + flareExtra;
-      if (Math.abs(nextZ) > railLimit) {
-        nextZ = Math.sign(nextZ) * railLimit;
-        state.speed *= 0.85;
+    // Bridge side parapet guardrails (flaring out smoothly at central T-junctions)
+    if (state.surface === 'bridge') {
+      if (Math.abs(nextZ) < 12 && nextX > BRIDGE_ARCH_START_X && nextX < BRIDGE_ARCH_END_X) {
+        const distFromWest = nextX - BRIDGE_ARCH_START_X;
+        const distFromEast = BRIDGE_ARCH_END_X - nextX;
+        const flareDist = Math.min(distFromWest, distFromEast);
+        let flareExtra = 0;
+        if (flareDist < BRIDGE_FLARE_LEN) {
+          const u = 1 - flareDist / BRIDGE_FLARE_LEN;
+          flareExtra = BRIDGE_FLARE_LEN * (1 - Math.sqrt(Math.max(0, 1 - u * u)));
+        }
+        const railLimit = ROAD_HALF_WIDTH - 0.9 + flareExtra;
+        if (Math.abs(nextZ) > railLimit) {
+          nextZ = Math.sign(nextZ) * railLimit;
+          state.speed *= 0.85;
+        }
+      } else if (Math.abs(nextZ) >= 12) {
+        const nextRoad = getRoadProximity(nextX, nextZ);
+        if (nextRoad.isBridge && nextRoad.distance > nextRoad.halfWidth - 0.85) {
+          const slideX = getRoadProximity(nextX, state.z);
+          if (slideX.distance <= slideX.halfWidth - 0.85) {
+            nextZ = state.z;
+          } else {
+            nextX = state.x;
+            nextZ = state.z;
+          }
+          state.speed *= 0.85;
+        }
       }
     }
 

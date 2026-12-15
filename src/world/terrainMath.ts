@@ -1,24 +1,30 @@
 import * as THREE from 'three';
-import type { RegionId, RoadSample, SurfaceType } from '../types/world';
+import type { RegionId, RoadSample, RoadSplineSpec, SurfaceType } from '../types/world';
 
 export const WORLD_SIZE = 720;
 export const PLAYABLE_RADIUS = 310;
 export const WATER_LEVEL = -0.65;
 export const ROAD_HALF_WIDTH = 4.2;
+export const HIGHWAY_HALF_WIDTH = 8.4;
 export const CURB_WIDTH = 0.45;
+export const ROAD_BASE_Y = 0.08;
+
 export const BRIDGE_START_X = -20;
 export const BRIDGE_END_X = 18;
 export const BRIDGE_ARCH_START_X = BRIDGE_START_X + ROAD_HALF_WIDTH + CURB_WIDTH;
 export const BRIDGE_ARCH_END_X = BRIDGE_END_X - ROAD_HALF_WIDTH - CURB_WIDTH;
 export const BRIDGE_FLARE_LEN = 3.0;
 
-const ROAD_BASE_Y = 0.08;
 const BRIDGE_PEAK_Y = 2.15;
+const HIGHWAY_BRIDGE_PEAK_Y = 2.65;
 
-interface RoadProximity {
+export interface RoadProximity {
   distance: number;
   y: number;
+  halfWidth: number;
+  surface: SurfaceType;
   isBridge: boolean;
+  isTunnel: boolean;
   onRoad: boolean;
   onBridge: boolean;
 }
@@ -52,12 +58,46 @@ export function getBridgeDeckY(x: number): number {
   return ROAD_BASE_Y + (BRIDGE_PEAK_Y - ROAD_BASE_Y) * arch ** 1.35;
 }
 
-function buildClosedLoopSamples(controlPoints: [number, number][], segments: number): RoadSample[] {
+function getHighwayBridgeArchY(x: number, startX: number, endX: number): number {
+  if (x <= startX || x >= endX) return ROAD_BASE_Y;
+  const u = (x - startX) / (endX - startX);
+  const arch = Math.sin(u * Math.PI);
+  return ROAD_BASE_Y + (HIGHWAY_BRIDGE_PEAK_Y - ROAD_BASE_Y) * arch ** 1.35;
+}
+
+export function buildClosedLoopSamples(
+  controlPoints: [number, number][],
+  segments: number,
+): RoadSample[] {
   const vectors = controlPoints.map(([x, z]) => new THREE.Vector3(x, 0, z));
   const curve = new THREE.CatmullRomCurve3(vectors, true, 'centripetal', 0.5);
   const samples: RoadSample[] = [];
 
   for (let i = 0; i < segments; i++) {
+    const t = i / segments;
+    const pt = curve.getPointAt(t);
+    const tan = curve.getTangentAt(t);
+    samples.push({
+      x: pt.x,
+      z: pt.z,
+      y: ROAD_BASE_Y,
+      tx: tan.x,
+      tz: tan.z,
+      isBridge: false,
+    });
+  }
+  return samples;
+}
+
+export function buildOpenRoadSamples(
+  controlPoints: [number, number][],
+  segments: number,
+): RoadSample[] {
+  const vectors = controlPoints.map(([x, z]) => new THREE.Vector3(x, 0, z));
+  const curve = new THREE.CatmullRomCurve3(vectors, false, 'centripetal', 0.5);
+  const samples: RoadSample[] = [];
+
+  for (let i = 0; i <= segments; i++) {
     const t = i / segments;
     const pt = curve.getPointAt(t);
     const tan = curve.getTangentAt(t);
@@ -90,6 +130,66 @@ function buildBridgeSamples(segments: number): RoadSample[] {
   return samples;
 }
 
+function buildHighwayRingSamples(): RoadSample[] {
+  const samples = buildClosedLoopSamples(
+    [
+      [-28, -138],
+      [0, -138],
+      [28, -138],
+      [98, -108],
+      [142, -24],
+      [142, 0],
+      [142, 24],
+      [98, 108],
+      [24, 140],
+      [-2, 140],
+      [-28, 140],
+      [-98, 108],
+      [-142, 24],
+      [-142, 0],
+      [-142, -24],
+      [-98, -108],
+    ],
+    240,
+  );
+
+  for (const s of samples) {
+    // North river highway bridge (z ≈ -138)
+    if (s.z < -120 && s.x >= -24 && s.x <= 26) {
+      s.y = getHighwayBridgeArchY(s.x, -24, 26);
+      s.isBridge = s.x >= -19 && s.x <= 21;
+    }
+    // South river highway bridge (z ≈ +140)
+    else if (s.z > 120 && s.x >= -28 && s.x <= 22) {
+      s.y = getHighwayBridgeArchY(s.x, -28, 22);
+      s.isBridge = s.x >= -23 && s.x <= 17;
+    }
+  }
+
+  return samples;
+}
+
+function findClosestSamplePoint(
+  samples: readonly RoadSample[],
+  targetX: number,
+  targetZ: number,
+): [number, number] {
+  let bestDistSq = Infinity;
+  let bestX = targetX;
+  let bestZ = targetZ;
+  for (const s of samples) {
+    const dx = s.x - targetX;
+    const dz = s.z - targetZ;
+    const dSq = dx * dx + dz * dz;
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      bestX = s.x;
+      bestZ = s.z;
+    }
+  }
+  return [bestX, bestZ];
+}
+
 export const EAST_LOOP_SAMPLES: RoadSample[] = buildClosedLoopSamples(
   [
     [18, -28],
@@ -119,6 +219,159 @@ export const WEST_LOOP_SAMPLES: RoadSample[] = buildClosedLoopSamples(
 );
 
 export const BRIDGE_SAMPLES: RoadSample[] = buildBridgeSamples(28);
+export const HIGHWAY_RING_SAMPLES: RoadSample[] = buildHighwayRingSamples();
+
+export const EAST_CONNECTOR_SAMPLES: RoadSample[] = buildOpenRoadSamples(
+  [
+    [64, 0],
+    [96, 0],
+    [142, 0],
+    [168, 0],
+  ],
+  36,
+);
+
+export const WEST_CONNECTOR_SAMPLES: RoadSample[] = buildOpenRoadSamples(
+  [
+    [-64, 0],
+    [-96, 0],
+    [-142, 0],
+    [-168, 0],
+  ],
+  36,
+);
+
+const northEastExitStart = findClosestSamplePoint(HIGHWAY_RING_SAMPLES, 54, -128);
+export const NORTH_EAST_CONNECTOR_SAMPLES: RoadSample[] = buildOpenRoadSamples(
+  [northEastExitStart, [northEastExitStart[0] + 4, -150], [northEastExitStart[0] + 6, -172]],
+  18,
+);
+
+const northWestExitStart = findClosestSamplePoint(HIGHWAY_RING_SAMPLES, -54, -128);
+export const NORTH_WEST_CONNECTOR_SAMPLES: RoadSample[] = buildOpenRoadSamples(
+  [northWestExitStart, [northWestExitStart[0] - 4, -150], [northWestExitStart[0] - 6, -172]],
+  18,
+);
+
+function getCoastalBridgeArchY(x: number, startX: number, endX: number): number {
+  if (x <= startX || x >= endX) return ROAD_BASE_Y;
+  const u = (x - startX) / (endX - startX);
+  const arch = Math.sin(u * Math.PI);
+  return ROAD_BASE_Y + (2.05 - ROAD_BASE_Y) * arch ** 1.35;
+}
+
+const southExitStart = findClosestSamplePoint(HIGHWAY_RING_SAMPLES, 54, 128);
+export const SOUTH_CONNECTOR_SAMPLES: RoadSample[] = buildOpenRoadSamples(
+  [southExitStart, [southExitStart[0] + 4, 152], [southExitStart[0] + 6, 174]],
+  18,
+);
+
+export const COASTAL_JUNCTION_POINT: [number, number] = [southExitStart[0] + 6, 174];
+export const LIGHTHOUSE_HEADLAND = { x: 84, z: 258 } as const;
+
+function buildCoastalLoopSamples(): RoadSample[] {
+  const samples = buildClosedLoopSamples(
+    [
+      [22, 174],
+      COASTAL_JUNCTION_POINT,
+      [98, 192],
+      [82, 222],
+      [24, 224],
+      [-22, 224],
+      [-78, 214],
+      [-74, 182],
+      [-22, 174],
+    ],
+    144,
+  );
+
+  for (const s of samples) {
+    if (s.z < 192 && s.x >= -20 && s.x <= 20) {
+      s.y = getCoastalBridgeArchY(s.x, -20, 20);
+      s.isBridge = s.x >= -15 && s.x <= 15;
+    } else if (s.z > 208 && s.x >= -20 && s.x <= 22) {
+      s.y = getCoastalBridgeArchY(s.x, -20, 22);
+      s.isBridge = s.x >= -15 && s.x <= 17;
+    }
+  }
+
+  return samples;
+}
+
+export const COASTAL_LOOP_SAMPLES: RoadSample[] = buildCoastalLoopSamples();
+
+export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
+  {
+    id: 'meadows-east-loop',
+    samples: EAST_LOOP_SAMPLES,
+    closed: true,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'meadows-west-loop',
+    samples: WEST_LOOP_SAMPLES,
+    closed: true,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'meadows-bridge',
+    samples: BRIDGE_SAMPLES,
+    closed: false,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'bridge',
+  },
+  {
+    id: 'grand-highway',
+    samples: HIGHWAY_RING_SAMPLES,
+    closed: true,
+    halfWidth: HIGHWAY_HALF_WIDTH,
+    surface: 'highway',
+  },
+  {
+    id: 'east-connector',
+    samples: EAST_CONNECTOR_SAMPLES,
+    closed: false,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'west-connector',
+    samples: WEST_CONNECTOR_SAMPLES,
+    closed: false,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'north-east-connector',
+    samples: NORTH_EAST_CONNECTOR_SAMPLES,
+    closed: false,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'north-west-connector',
+    samples: NORTH_WEST_CONNECTOR_SAMPLES,
+    closed: false,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'south-connector',
+    samples: SOUTH_CONNECTOR_SAMPLES,
+    closed: false,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'coastal-loop',
+    samples: COASTAL_LOOP_SAMPLES,
+    closed: true,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'road',
+  },
+];
 
 interface Segment2D {
   ax: number;
@@ -127,16 +380,22 @@ interface Segment2D {
   bx: number;
   bz: number;
   by: number;
+  halfWidth: number;
+  surface: SurfaceType;
   isBridge: boolean;
+  isTunnel: boolean;
 }
 
-function toSegments(samples: RoadSample[], closed: boolean): Segment2D[] {
+function specToSegments(spec: RoadSplineSpec): Segment2D[] {
   const segs: Segment2D[] = [];
+  const { samples, closed, halfWidth, surface, isTunnel = false } = spec;
   const count = closed ? samples.length : samples.length - 1;
+
   for (let i = 0; i < count; i++) {
     const a = samples[i];
     const b = samples[(i + 1) % samples.length];
     if (!a || !b) continue;
+    const isBridge = a.isBridge && b.isBridge;
     segs.push({
       ax: a.x,
       az: a.z,
@@ -144,25 +403,21 @@ function toSegments(samples: RoadSample[], closed: boolean): Segment2D[] {
       bx: b.x,
       bz: b.z,
       by: b.y,
-      isBridge: a.isBridge && b.isBridge,
+      halfWidth,
+      surface: isBridge ? 'bridge' : surface,
+      isBridge,
+      isTunnel,
     });
   }
   return segs;
 }
 
-const LAND_ROAD_SEGMENTS: Segment2D[] = [
-  ...toSegments(EAST_LOOP_SAMPLES, true),
-  ...toSegments(WEST_LOOP_SAMPLES, true),
-];
+const ALL_ROAD_SEGMENTS: Segment2D[] = ALL_ROAD_SPECS.flatMap(specToSegments);
+const LAND_ROAD_SEGMENTS: Segment2D[] = ALL_ROAD_SEGMENTS.filter((s) => !s.isBridge && !s.isTunnel);
 
-const ALL_ROAD_SEGMENTS: Segment2D[] = [
-  ...LAND_ROAD_SEGMENTS,
-  ...toSegments(BRIDGE_SAMPLES, false),
-];
-
-const ROAD_GRID_CELL = 16;
+const ROAD_GRID_CELL = 24;
 const ROAD_GRID_MIN = -360;
-const ROAD_GRID_DIM = 45;
+const ROAD_GRID_DIM = 30;
 
 interface SegmentSpatialGrid {
   segments: Segment2D[];
@@ -181,10 +436,10 @@ function buildSegmentGrid(segments: Segment2D[]): SegmentSpatialGrid {
   for (let i = 0; i < segments.length; i++) {
     const s = segments[i];
     if (!s) continue;
-    const minGx = clampGridCoord(Math.min(s.ax, s.bx));
-    const maxGx = clampGridCoord(Math.max(s.ax, s.bx));
-    const minGz = clampGridCoord(Math.min(s.az, s.bz));
-    const maxGz = clampGridCoord(Math.max(s.az, s.bz));
+    const minGx = clampGridCoord(Math.min(s.ax, s.bx) - s.halfWidth);
+    const maxGx = clampGridCoord(Math.max(s.ax, s.bx) + s.halfWidth);
+    const minGz = clampGridCoord(Math.min(s.az, s.bz) - s.halfWidth);
+    const maxGz = clampGridCoord(Math.max(s.az, s.bz) + s.halfWidth);
     for (let gz = minGz; gz <= maxGz; gz++) {
       const rowOffset = gz * ROAD_GRID_DIM;
       for (let gx = minGx; gx <= maxGx; gx++) {
@@ -203,18 +458,25 @@ function buildSegmentGrid(segments: Segment2D[]): SegmentSpatialGrid {
 const LAND_ROAD_GRID = buildSegmentGrid(LAND_ROAD_SEGMENTS);
 const ALL_ROAD_GRID = buildSegmentGrid(ALL_ROAD_SEGMENTS);
 
-function getMinDistanceToGrid(
+function queryRoadGrid(
   x: number,
   z: number,
   grid: SegmentSpatialGrid,
 ): {
   distance: number;
   y: number;
+  halfWidth: number;
+  surface: SurfaceType;
   isBridge: boolean;
+  isTunnel: boolean;
 } {
-  let minDistSq = Infinity;
+  let bestEdgeDist = Infinity;
+  let bestDist = Infinity;
   let bestY = ROAD_BASE_Y;
+  let bestHalfWidth = ROAD_HALF_WIDTH;
+  let bestSurface: SurfaceType = 'road';
   let bestIsBridge = false;
+  let bestIsTunnel = false;
 
   grid.queryId = (grid.queryId + 1) >>> 0 || 1;
   const qid = grid.queryId;
@@ -247,58 +509,93 @@ function getMinDistanceToGrid(
         const pz = s.az + abz * t;
         const dx = x - px;
         const dz = z - pz;
-        const distSq = dx * dx + dz * dz;
+        const dist = Math.sqrt(dx * dx + dz * dz);
+        const edgeDist = dist - s.halfWidth;
 
-        if (distSq < minDistSq) {
-          minDistSq = distSq;
+        // Prioritize bridges/tunnels when overlapping a flat junction at edge, otherwise smallest edge clearance
+        const score = edgeDist - (s.isBridge || s.isTunnel ? 0.05 : 0);
+        if (score < bestEdgeDist) {
+          bestEdgeDist = score;
+          bestDist = dist;
           bestY = s.ay + (s.by - s.ay) * t;
+          bestHalfWidth = s.halfWidth;
+          bestSurface = s.surface;
           bestIsBridge = s.isBridge;
+          bestIsTunnel = s.isTunnel;
         }
       }
     }
   }
 
   return {
-    distance: Math.sqrt(minDistSq),
+    distance: bestDist,
     y: bestY,
+    halfWidth: bestHalfWidth,
+    surface: bestSurface,
     isBridge: bestIsBridge,
+    isTunnel: bestIsTunnel,
   };
 }
 
-/** Computes closest distance to any road or bridge centerline. */
+/** Computes closest road/bridge proximity and surface metadata. */
 export function getRoadProximity(x: number, z: number): RoadProximity {
-  const { distance, y, isBridge } = getMinDistanceToGrid(x, z, ALL_ROAD_GRID);
-  const onRoad = distance <= ROAD_HALF_WIDTH + CURB_WIDTH;
-  const onBridge = isBridge && distance <= ROAD_HALF_WIDTH + 0.35;
+  const best = queryRoadGrid(x, z, ALL_ROAD_GRID);
+  const onRoad = best.distance <= best.halfWidth + CURB_WIDTH;
+  const onBridge = best.isBridge && best.distance <= best.halfWidth + 0.35;
 
   return {
-    distance,
-    y,
-    isBridge,
+    distance: best.distance,
+    y: best.y,
+    halfWidth: best.halfWidth,
+    surface: best.surface,
+    isBridge: best.isBridge,
+    isTunnel: best.isTunnel,
     onRoad,
     onBridge,
   };
 }
 
-/** Underlying natural terrain height (riverbed, lake basin, meadows, perimeter hills). */
+function getCoastlineZ(x: number): number {
+  return 244 + 10 * Math.sin(x * 0.025) + 5 * Math.cos(x * 0.048);
+}
+
+/** Returns 0..1 blend weight for sandy beach terrain in the Southern Coast region. */
+export function getCoastalSandBlend(x: number, z: number): number {
+  const latFade = 1 - smoothstep(155, 205, Math.abs(x));
+  const northFade = smoothstep(172, 204, z);
+  return latFade * northFade;
+}
+
+/** Underlying natural terrain height (riverbed, lake basin, southern sea, headland, meadows, perimeter hills). */
 export function getTerrainHeight(x: number, z: number): number {
   const gentleRoll =
     Math.sin(x * 0.055) * Math.cos(z * 0.05) * 0.65 +
     Math.sin((x + z) * 0.032) * 0.45 +
     Math.cos((x - z) * 0.085) * 0.18;
 
-  // Perimeter hills framing the expanded playable world
+  // Perimeter hills framing the expanded playable world (suppressed over open Southern Sea)
   const radial = Math.hypot(x, z);
+  const seaHorizonSuppress =
+    smoothstep(225, 258, z) * (1 - smoothstep(165, 215, Math.abs(x)));
   const hillFactor = smoothstep(PLAYABLE_RADIUS - 18, PLAYABLE_RADIUS + 40, radial);
   const hillNoise = 1 + 0.35 * Math.sin(x * 0.09) * Math.cos(z * 0.09);
-  const hills = hillFactor * hillFactor * 16 * hillNoise;
+  const hills = hillFactor * hillFactor * 16 * hillNoise * (1 - seaHorizonSuppress);
 
-  let height = Math.max(0.02, gentleRoll * 0.6 + 0.12) + hills;
+  // Rocky lighthouse headland on the southeast coast
+  const headlandDist = Math.hypot(
+    (x - LIGHTHOUSE_HEADLAND.x) * 0.92,
+    (z - LIGHTHOUSE_HEADLAND.z) * 0.85,
+  );
+  const headlandBoost = (1 - smoothstep(9, 27, headlandDist)) * 4.8;
 
-  // Always flatten terrain below land roads & T-junction aprons so concrete roads stay cleanly above ground
-  const landRoad = getMinDistanceToGrid(x, z, LAND_ROAD_GRID);
-  const flatten = 1 - smoothstep(ROAD_HALF_WIDTH + 3.2, ROAD_HALF_WIDTH + 8.5, landRoad.distance);
-  height = height * (1 - flatten) + 0.0 * flatten;
+  let height = Math.max(0.02, gentleRoll * 0.6 + 0.12) + hills + headlandBoost;
+
+  // Flatten/grade terrain below land roads so concrete/highway surfaces sit cleanly above ground
+  const landRoad = queryRoadGrid(x, z, LAND_ROAD_GRID);
+  const edgeDist = Math.max(0, landRoad.distance - landRoad.halfWidth);
+  const flatten = 1 - smoothstep(3.2, 8.5, edgeDist);
+  const roadGroundY = Math.max(0, landRoad.y - ROAD_BASE_Y);
+  height = height * (1 - flatten) + roadGroundY * flatten;
 
   // Carve North-South meandering river channel
   const riverDx = Math.abs(x - getRiverCenterX(z));
@@ -309,9 +606,15 @@ export function getTerrainHeight(x: number, z: number): number {
   const lakeDist = Math.hypot((x + 1.5) * 0.9, z - 40);
   const lakeCarve = 1 - smoothstep(11, 21, lakeDist);
 
-  const waterCarve = Math.max(riverCarve, lakeCarve);
+  // Carve Southern Sea south of the sandy beach (preserving the rocky lighthouse headland)
+  const coastZ = getCoastlineZ(x);
+  const seaLatMask = 1 - smoothstep(160, 212, Math.abs(x));
+  const headlandProtect = 1 - Math.min(1, headlandBoost / 2.2);
+  const seaCarve = smoothstep(coastZ - 12, coastZ + 14, z) * seaLatMask * headlandProtect;
+
+  const waterCarve = Math.max(riverCarve, lakeCarve, seaCarve);
   if (waterCarve > 0) {
-    const bedHeight = -2.25;
+    const bedHeight = seaCarve > 0.5 ? -2.4 : -2.25;
     height = height * (1 - waterCarve) + bedHeight * waterCarve;
   }
 
@@ -320,6 +623,10 @@ export function getTerrainHeight(x: number, z: number): number {
 
 /** Determines which named world region contains the given (x, z) coordinate. */
 export function getRegionAt(x: number, z: number): RegionId {
+  const road = getRoadProximity(x, z);
+  if (road.onRoad && (road.surface === 'highway' || road.halfWidth > ROAD_HALF_WIDTH + 1)) {
+    return 'highway';
+  }
   if (Math.hypot(x, z) < 105) {
     return 'meadows';
   }
@@ -338,7 +645,7 @@ export function getRegionAt(x: number, z: number): RegionId {
   return 'meadows';
 }
 
-/** Driveable surface height (accounts for bridge deck over water). */
+/** Driveable surface height (accounts for bridge decks, highway ramps, roads, and coastal sand). */
 export function getDriveableSurfaceHeight(
   x: number,
   z: number,
@@ -348,15 +655,22 @@ export function getDriveableSurfaceHeight(
 } {
   const road = getRoadProximity(x, z);
   if (road.onBridge) {
-    return { y: getBridgeDeckY(x), surface: 'bridge' };
+    // Keep exact analytical arch on central meadows bridge
+    if (Math.abs(z) < 6 && x >= BRIDGE_START_X && x <= BRIDGE_END_X) {
+      return { y: getBridgeDeckY(x), surface: 'bridge' };
+    }
+    return { y: road.y, surface: 'bridge' };
   }
   if (road.onRoad && !road.isBridge) {
-    return { y: ROAD_BASE_Y, surface: 'road' };
+    return { y: road.y, surface: road.surface };
   }
 
   const terrainY = getTerrainHeight(x, z);
-  if (terrainY < WATER_LEVEL + 0.35) {
+  if (terrainY < WATER_LEVEL + 0.25) {
     return { y: Math.max(terrainY, WATER_LEVEL - 0.15), surface: 'shore' };
+  }
+  if (getCoastalSandBlend(x, z) > 0.45 && terrainY < 2.35) {
+    return { y: terrainY, surface: 'sand' };
   }
   return { y: terrainY, surface: 'meadow' };
 }

@@ -1,0 +1,295 @@
+import * as THREE from 'three';
+import type { RoadSample } from '../../types/world';
+import { CURB_WIDTH } from '../terrainMath';
+
+/** Creates a flat upward-facing ribbon mesh along a 3D road spline at lateral offsets [leftOffset, rightOffset]. */
+export function createRibbonGeometry(
+  samples: readonly RoadSample[],
+  closed: boolean,
+  leftOffset: number,
+  rightOffset: number,
+  yOffset: number,
+): THREE.BufferGeometry {
+  const count = samples.length;
+  const positions: number[] = [];
+  const indices: number[] = [];
+
+  for (const s of samples) {
+    const nx = -s.tz;
+    const nz = s.tx;
+    const y = s.y + yOffset;
+
+    positions.push(s.x + nx * leftOffset, y, s.z + nz * leftOffset);
+    positions.push(s.x + nx * rightOffset, y, s.z + nz * rightOffset);
+  }
+
+  const segCount = closed ? count : count - 1;
+  for (let i = 0; i < segCount; i++) {
+    const i0 = i * 2;
+    const i1 = ((i + 1) % count) * 2;
+    indices.push(i0, i0 + 1, i1);
+    indices.push(i0 + 1, i1 + 1, i1);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Builds outer curb ribbons along one side of a road, optionally skipping segments inside junctions. */
+export function createCurbGeometry(
+  samples: readonly RoadSample[],
+  closed: boolean,
+  halfWidth: number,
+  side: -1 | 1,
+  yOffset: number,
+  skipSegment?: (a: RoadSample, b: RoadSample) => boolean,
+  curbWidth = CURB_WIDTH,
+): THREE.BufferGeometry {
+  const count = samples.length;
+  const segCount = closed ? count : count - 1;
+  const positions: number[] = [];
+  const indices: number[] = [];
+  const innerOffset = side * halfWidth;
+  const outerOffset = side * (halfWidth + curbWidth);
+  const leftOffset = Math.min(innerOffset, outerOffset);
+  const rightOffset = Math.max(innerOffset, outerOffset);
+
+  const pushPair = (s: RoadSample): void => {
+    const nx = -s.tz;
+    const nz = s.tx;
+    const y = s.y + yOffset;
+    positions.push(s.x + nx * leftOffset, y, s.z + nz * leftOffset);
+    positions.push(s.x + nx * rightOffset, y, s.z + nz * rightOffset);
+  };
+
+  for (let i = 0; i < segCount; i++) {
+    const a = samples[i];
+    const b = samples[(i + 1) % count];
+    if (!a || !b) continue;
+    if (skipSegment?.(a, b)) continue;
+
+    const base = positions.length / 3;
+    pushPair(a);
+    pushPair(b);
+    indices.push(base, base + 1, base + 2);
+    indices.push(base + 1, base + 3, base + 2);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+export interface DashOptions {
+  lateralOffset?: number;
+  spacing?: number;
+  yOffset?: number;
+  skipSample?: (mx: number, mz: number, a: RoadSample, b: RoadSample) => boolean;
+}
+
+/** Collects instanced transform matrices for dashed lane markings along a spline. */
+export function collectDashedLineMatrices(
+  dashMatrices: THREE.Matrix4[],
+  samples: readonly RoadSample[],
+  closed: boolean,
+  options: DashOptions = {},
+): void {
+  const { lateralOffset = 0, spacing = 4.2, yOffset = 0.048, skipSample } = options;
+  const segCount = closed ? samples.length : samples.length - 1;
+  const dummy = new THREE.Object3D();
+
+  let distAccum = 0;
+  for (let i = 0; i < segCount; i++) {
+    const a = samples[i];
+    const b = samples[(i + 1) % samples.length];
+    if (!a || !b) continue;
+    const segLen = Math.hypot(b.x - a.x, b.z - a.z);
+    distAccum += segLen;
+
+    if (distAccum >= spacing) {
+      distAccum = 0;
+      const mx = (a.x + b.x) * 0.5;
+      const mz = (a.z + b.z) * 0.5;
+      if (skipSample?.(mx, mz, a, b)) continue;
+
+      const tx = (a.tx + b.tx) * 0.5;
+      const tz = (a.tz + b.tz) * 0.5;
+      const tLen = Math.hypot(tx, tz) || 1;
+      const nx = -tz / tLen;
+      const nz = tx / tLen;
+
+      const my = (a.y + b.y) * 0.5 + yOffset;
+      const yaw = Math.atan2(b.x - a.x, b.z - a.z);
+      const pitch = -Math.atan2(b.y - a.y, segLen);
+
+      dummy.position.set(mx + nx * lateralOffset, my, mz + nz * lateralOffset);
+      dummy.rotation.set(pitch, yaw, 0, 'YXZ');
+      dummy.updateMatrix();
+      dashMatrices.push(dummy.matrix.clone());
+    }
+  }
+}
+
+/** Builds a solid continuous stripe ribbon (e.g., double-yellow center line or shoulder edge line). */
+export function createSolidStripeGeometry(
+  samples: readonly RoadSample[],
+  closed: boolean,
+  lateralOffset: number,
+  halfThickness: number,
+  yOffset = 0.046,
+): THREE.BufferGeometry {
+  return createRibbonGeometry(
+    samples,
+    closed,
+    lateralOffset - halfThickness,
+    lateralOffset + halfThickness,
+    yOffset,
+  );
+}
+
+/** Builds a continuous extruded guardrail rail and collects post matrices along a spline run. */
+export function addGuardrailAlongSamples(
+  railGeos: THREE.BufferGeometry[],
+  postMatrices: THREE.Matrix4[],
+  samples: readonly RoadSample[],
+  closed: boolean,
+  lateralOffset: number,
+  includeSegment: (a: RoadSample, b: RoadSample) => boolean,
+): void {
+  const segCount = closed ? samples.length : samples.length - 1;
+  const dummy = new THREE.Object3D();
+  const railHeight = 0.62;
+  const halfThick = 0.07;
+  const halfHeight = 0.12;
+  let postAccum = 0;
+
+  for (let i = 0; i < segCount; i++) {
+    const a = samples[i];
+    const b = samples[(i + 1) % samples.length];
+    if (!a || !b) continue;
+    if (!includeSegment(a, b)) {
+      postAccum = 0;
+      continue;
+    }
+
+    const ax = a.x + -a.tz * lateralOffset;
+    const az = a.z + a.tx * lateralOffset;
+    const bx = b.x + -b.tz * lateralOffset;
+    const bz = b.z + b.tx * lateralOffset;
+    const dx = bx - ax;
+    const dz = bz - az;
+    const dy = b.y - a.y;
+    const horizLen = Math.hypot(dx, dz);
+    if (horizLen < 0.05) continue;
+
+    const len3D = Math.hypot(horizLen, dy);
+    const yaw = Math.atan2(dx, dz);
+    const pitch = -Math.atan2(dy, horizLen);
+
+    const railGeo = new THREE.BoxGeometry(halfThick * 2, halfHeight * 2, len3D + 0.06);
+    dummy.position.set((ax + bx) * 0.5, (a.y + b.y) * 0.5 + railHeight, (az + bz) * 0.5);
+    dummy.rotation.set(pitch, yaw, 0, 'YXZ');
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    railGeo.applyMatrix4(dummy.matrix);
+    railGeos.push(railGeo);
+
+    postAccum += horizLen;
+    if (postAccum >= 3.8 || i === 0) {
+      postAccum = 0;
+      dummy.position.set(ax, a.y + 0.34, az);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      postMatrices.push(dummy.matrix.clone());
+    }
+  }
+}
+
+/** Adds concrete underside slabs and support piers for bridge spans inside a road spline. */
+export function addSplineBridgeSupports(
+  samples: readonly RoadSample[],
+  closed: boolean,
+  halfWidth: number,
+  slabGeos: THREE.BufferGeometry[],
+  pierGeos: THREE.BufferGeometry[],
+): void {
+  const segCount = closed ? samples.length : samples.length - 1;
+  const dummy = new THREE.Object3D();
+  let bridgeDistance = 0;
+
+  for (let i = 0; i < segCount; i++) {
+    const a = samples[i];
+    const b = samples[(i + 1) % samples.length];
+    if (!a || !b || !a.isBridge || !b.isBridge) {
+      bridgeDistance = 0;
+      continue;
+    }
+
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const dy = b.y - a.y;
+    const horizLen = Math.hypot(dx, dz);
+    if (horizLen < 0.05) continue;
+
+    const yaw = Math.atan2(dx, dz);
+    const pitch = -Math.atan2(dy, horizLen);
+    const len3D = Math.hypot(horizLen, dy);
+
+    const slabGeo = new THREE.BoxGeometry(halfWidth * 2 + 0.6, 0.55, len3D + 0.08);
+    dummy.position.set((a.x + b.x) * 0.5, (a.y + b.y) * 0.5 - 0.25, (a.z + b.z) * 0.5);
+    dummy.rotation.set(pitch, yaw, 0, 'YXZ');
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    slabGeo.applyMatrix4(dummy.matrix);
+    slabGeos.push(slabGeo);
+
+    bridgeDistance += horizLen;
+    if (bridgeDistance >= 10.5) {
+      bridgeDistance = 0;
+      const nx = -a.tz;
+      const nz = a.tx;
+      const pierOffset = halfWidth * 0.62;
+      const pierHeight = a.y + 3.0;
+      for (const side of [-1, 1] as const) {
+        const pierGeo = new THREE.CylinderGeometry(0.55, 0.72, pierHeight, 6);
+        dummy.position.set(
+          a.x + nx * pierOffset * side,
+          a.y - pierHeight * 0.5 - 0.2,
+          a.z + nz * pierOffset * side,
+        );
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        pierGeo.applyMatrix4(dummy.matrix);
+        pierGeos.push(pierGeo);
+      }
+    }
+  }
+}
+
+/** Creates an InstancedMesh of road dash boxes from transform matrices. */
+export function buildInstancedDashes(
+  matrices: readonly THREE.Matrix4[],
+  material: THREE.Material,
+  dashLength = 1.9,
+  dashWidth = 0.24,
+): THREE.InstancedMesh | null {
+  if (matrices.length === 0) return null;
+  const dashGeo = new THREE.BoxGeometry(dashWidth, 0.035, dashLength);
+  const mesh = new THREE.InstancedMesh(dashGeo, material, matrices.length);
+  for (let i = 0; i < matrices.length; i++) {
+    const m = matrices[i];
+    if (m) mesh.setMatrixAt(i, m);
+  }
+  mesh.receiveShadow = true;
+  mesh.instanceMatrix.needsUpdate = true;
+  mesh.computeBoundingSphere();
+  mesh.frustumCulled = false;
+  return mesh;
+}
