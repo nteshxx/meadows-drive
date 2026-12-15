@@ -118,7 +118,7 @@ export function HudOverlay({
             <kbd>↓</kbd> <kbd>→</kbd> <span>Drive &amp; Steer</span>
           </li>
           <li>
-            <kbd>Space</kbd> <span>Handbrake</span>
+            <kbd>Space</kbd> <span>Handbrake / Drift</span>
           </li>
           <li>
             <kbd>Drag</kbd> / <kbd>Scroll</kbd> <span>Look &amp; Zoom</span>

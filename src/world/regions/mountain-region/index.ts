@@ -10,6 +10,7 @@ import {
 import { mergeAndDisposeGeometries } from '../../shared/geometryMerge';
 import {
   addGuardrailAlongSamples,
+  addSplineBridgeSupports,
   buildInstancedDashes,
   collectDashedLineMatrices,
   createCurbGeometry,
@@ -20,6 +21,7 @@ import {
   getRoadProximity,
   getTerrainHeight,
   HILL_TUNNEL_SAMPLES,
+  MOUNTAIN_BRIDGE_SAMPLES,
   MOUNTAIN_OVERLOOK,
   MOUNTAIN_SWITCHBACK_SAMPLES,
   ROAD_HALF_WIDTH,
@@ -84,6 +86,7 @@ export const mountainRegion: RegionDefinition = {
 
     const roadGeos: THREE.BufferGeometry[] = [];
     const curbGeos: THREE.BufferGeometry[] = [];
+    const slabGeos: THREE.BufferGeometry[] = [];
     const railGeos: THREE.BufferGeometry[] = [];
     const dashMatrices: THREE.Matrix4[] = [];
     const postMatrices: THREE.Matrix4[] = [];
@@ -99,17 +102,17 @@ export const mountainRegion: RegionDefinition = {
       ),
     );
     curbGeos.push(
+      createCurbGeometry(MOUNTAIN_SWITCHBACK_SAMPLES, false, ROAD_HALF_WIDTH, 1, 0.01),
       createCurbGeometry(
         MOUNTAIN_SWITCHBACK_SAMPLES,
         false,
         ROAD_HALF_WIDTH,
-        1,
+        -1,
         0.01,
         (a, b) =>
           nearPoint(a.x, a.z, 44, TUNNEL_Z, ROAD_HALF_WIDTH + 1.2) ||
           nearPoint(b.x, b.z, 44, TUNNEL_Z, ROAD_HALF_WIDTH + 1.2),
       ),
-      createCurbGeometry(MOUNTAIN_SWITCHBACK_SAMPLES, false, ROAD_HALF_WIDTH, -1, 0.01),
     );
     collectDashedLineMatrices(dashMatrices, MOUNTAIN_SWITCHBACK_SAMPLES, false);
 
@@ -121,6 +124,74 @@ export const mountainRegion: RegionDefinition = {
         false,
         side * (ROAD_HALF_WIDTH + 0.25),
         (a, b) => a.y > 2.8 && b.y > 2.8 && a.y < 16.0,
+      );
+    }
+
+    // Elevated Mountain Overpass Bridge curving smoothly into the Grand Highway southbound outer lane
+    const skipBridgeLeftCurb = (
+      a: { x: number; z: number },
+      b: { x: number; z: number },
+    ): boolean =>
+      nearPoint(a.x, a.z, 6, -262, 2.5) ||
+      nearPoint(b.x, b.z, 6, -262, 2.5) ||
+      a.z > -75 ||
+      b.z > -75;
+    const skipBridgeRightCurb = (
+      a: { x: number; z: number },
+      b: { x: number; z: number },
+    ): boolean =>
+      nearPoint(a.x, a.z, 6, -262, 2.5) ||
+      nearPoint(b.x, b.z, 6, -262, 2.5) ||
+      a.z > -93 ||
+      b.z > -93;
+
+    roadGeos.push(
+      createRibbonGeometry(
+        MOUNTAIN_BRIDGE_SAMPLES,
+        false,
+        -ROAD_HALF_WIDTH,
+        ROAD_HALF_WIDTH,
+        0.026,
+      ),
+    );
+    curbGeos.push(
+      createCurbGeometry(
+        MOUNTAIN_BRIDGE_SAMPLES,
+        false,
+        ROAD_HALF_WIDTH,
+        -1,
+        0.01,
+        skipBridgeLeftCurb,
+      ),
+      createCurbGeometry(
+        MOUNTAIN_BRIDGE_SAMPLES,
+        false,
+        ROAD_HALF_WIDTH,
+        1,
+        0.01,
+        skipBridgeRightCurb,
+      ),
+    );
+    collectDashedLineMatrices(dashMatrices, MOUNTAIN_BRIDGE_SAMPLES, false, {
+      skipSample: (_mx, mz) => mz > -90,
+    });
+    addSplineBridgeSupports(
+      MOUNTAIN_BRIDGE_SAMPLES,
+      false,
+      ROAD_HALF_WIDTH,
+      slabGeos,
+      slabGeos,
+      (sample) =>
+        MOUNTAIN_SWITCHBACK_SAMPLES.some((sw) => nearPoint(sample.x, sample.z, sw.x, sw.z, 8.8)),
+    );
+    for (const side of [-1, 1] as const) {
+      addGuardrailAlongSamples(
+        railGeos,
+        postMatrices,
+        MOUNTAIN_BRIDGE_SAMPLES,
+        false,
+        side * (ROAD_HALF_WIDTH + 0.25),
+        (a, b) => a.isBridge && b.isBridge,
       );
     }
 
@@ -155,6 +226,7 @@ export const mountainRegion: RegionDefinition = {
 
     addMerged(roadGeos, roadMat, false);
     addMerged(curbGeos, curbMat, false);
+    addMerged(slabGeos, curbMat, true);
     addMerged(railGeos, railMat, true);
 
     const dashes = buildInstancedDashes(dashMatrices, dashMat);

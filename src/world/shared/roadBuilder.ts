@@ -295,6 +295,7 @@ export function addSplineBridgeSupports(
   halfWidth: number,
   slabGeos: THREE.BufferGeometry[],
   pierGeos: THREE.BufferGeometry[],
+  skipPier?: (a: RoadSample) => boolean,
 ): void {
   const segCount = closed ? samples.length : samples.length - 1;
   const dummy = new THREE.Object3D();
@@ -327,7 +328,7 @@ export function addSplineBridgeSupports(
     slabGeos.push(slabGeo);
 
     bridgeDistance += horizLen;
-    if (bridgeDistance >= 10.5) {
+    if (bridgeDistance >= 10.5 && !skipPier?.(a)) {
       bridgeDistance = 0;
       const nx = -a.tz;
       const nz = a.tx;

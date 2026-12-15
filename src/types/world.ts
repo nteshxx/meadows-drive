@@ -24,10 +24,13 @@ export interface CarState {
   x: number;
   y: number;
   z: number;
+  vx: number;
+  vz: number;
   vy: number;
   grounded: boolean;
   heading: number; // 0 = facing -Z
   speed: number; // m/s signed forward velocity
+  driftIntensity: number; // 0..1 lateral slip intensity
   steerAngle: number;
   wheelSpin: number;
   pitch: number;

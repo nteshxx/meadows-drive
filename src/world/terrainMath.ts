@@ -369,22 +369,71 @@ export const MOUNTAIN_OVERLOOK = { x: -16, y: 16.5, z: -272 } as const;
 export const MOUNTAIN_SWITCHBACK_SAMPLES: RoadSample[] = buildOpen3DRoadSamples(
   [
     [MOUNTAIN_JUNCTION_POINT[0], ROAD_BASE_Y, MOUNTAIN_JUNCTION_POINT[1]],
-    [58, 0.85, -194],
+    [46, 0.85, -190],
     [44, TUNNEL_FLOOR_Y, TUNNEL_Z],
-    [76, 3.0, -216],
-    [108, 4.9, -230],
-    [72, 7.0, -246],
-    [38, 9.0, -256],
-    [76, 11.4, -270],
-    [48, 13.8, -285],
-    [14, 15.6, -284],
-    [-8, 16.5, -282],
-    [-22, 16.5, -274],
-    [-14, 16.5, -264],
-    [4, 16.5, -267],
+    [52, 2.7, -230],
+    [74, 3.9, -238],
+    [98, 5.2, -232],
+    [112, 6.4, -242],
+    [108, 7.6, -260],
+    [84, 8.9, -266],
+    [56, 10.4, -268],
+    [32, 12.0, -280],
+    [10, 13.8, -292],
+    [-14, 15.4, -294],
+    [-30, 16.5, -276],
+    [-16, 16.5, -256],
+    [6, 16.5, -262],
   ],
-  180,
+  220,
 );
+
+const mountainBridgeH1 = findClosestSamplePoint(HIGHWAY_RING_SAMPLES, 122.7, -72.7);
+const mountainBridgeH2 = findClosestSamplePoint(HIGHWAY_RING_SAMPLES, 126.1, -66.0);
+
+function getHighwayOuterLanePoint(targetX: number, targetZ: number): [number, number] {
+  const pt = findClosestSamplePoint(HIGHWAY_RING_SAMPLES, targetX, targetZ);
+  let best = HIGHWAY_RING_SAMPLES[0];
+  let bestD = Infinity;
+  for (const s of HIGHWAY_RING_SAMPLES) {
+    const d = (s.x - pt[0]) ** 2 + (s.z - pt[1]) ** 2;
+    if (d < bestD) {
+      bestD = d;
+      best = s;
+    }
+  }
+  if (!best) return pt;
+  return [best.x + -best.tz * -ROAD_HALF_WIDTH, best.z + best.tx * -ROAD_HALF_WIDTH];
+}
+
+function buildMountainBridgeSamples(): RoadSample[] {
+  const merge1 = getHighwayOuterLanePoint(mountainBridgeH1[0], mountainBridgeH1[1]);
+  const merge2 = getHighwayOuterLanePoint(mountainBridgeH2[0], mountainBridgeH2[1]);
+  const samples = buildOpen3DRoadSamples(
+    [
+      [6, 16.5, -262],
+      [28, 16.5, -258],
+      [58, 15.4, -240],
+      [88, 13.2, -212],
+      [112, 9.8, -178],
+      [122, 5.8, -142],
+      [125, 2.5, -114],
+      [125.5, 0.65, -92],
+      [merge1[0], ROAD_BASE_Y, merge1[1]],
+      [merge2[0], ROAD_BASE_Y, merge2[1]],
+    ],
+    150,
+  );
+
+  for (let i = 0; i < samples.length; i++) {
+    const s = samples[i];
+    if (!s) continue;
+    s.isBridge = i >= 4 && i <= samples.length - 22;
+  }
+  return samples;
+}
+
+export const MOUNTAIN_BRIDGE_SAMPLES: RoadSample[] = buildMountainBridgeSamples();
 
 function getCoastalBridgeArchY(x: number, startX: number, endX: number): number {
   if (x <= startX || x >= endX) return ROAD_BASE_Y;
@@ -662,6 +711,13 @@ export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
     surface: 'road',
   },
   {
+    id: 'mountain-bridge',
+    samples: MOUNTAIN_BRIDGE_SAMPLES,
+    closed: false,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
     id: 'meadows-covered-bridge',
     samples: COVERED_BRIDGE_SAMPLES,
     closed: false,
@@ -787,6 +843,7 @@ function queryRoadGrid(
   x: number,
   z: number,
   grid: SegmentSpatialGrid,
+  referenceY?: number,
 ): {
   distance: number;
   closestX: number;
@@ -839,16 +896,29 @@ function queryRoadGrid(
         const dx = x - px;
         const dz = z - pz;
         const dist = Math.sqrt(dx * dx + dz * dz);
+        const segY = s.ay + (s.by - s.ay) * t;
+
+        // Ignore overhead bridge decks when the car is driving underneath on a lower road/terrain
+        if (
+          referenceY !== undefined &&
+          s.isBridge &&
+          segY > referenceY + 2.4 &&
+          dist <= s.halfWidth + 1.0
+        ) {
+          continue;
+        }
+
         const edgeDist = dist - s.halfWidth;
+        const vertPenalty = referenceY !== undefined && Math.abs(segY - referenceY) > 3.0 ? 2.5 : 0;
 
         // Prioritize bridges/tunnels when overlapping a flat junction at edge, otherwise smallest edge clearance
-        const score = edgeDist - (s.isBridge || s.isTunnel ? 0.05 : 0);
+        const score = edgeDist + vertPenalty - (s.isBridge || s.isTunnel ? 0.05 : 0);
         if (score < bestEdgeDist) {
           bestEdgeDist = score;
           bestDist = dist;
           bestClosestX = px;
           bestClosestZ = pz;
-          bestY = s.ay + (s.by - s.ay) * t;
+          bestY = segY;
           bestHalfWidth = s.halfWidth;
           bestSurface = s.surface;
           bestIsBridge = s.isBridge;
@@ -871,8 +941,8 @@ function queryRoadGrid(
 }
 
 /** Computes closest road/bridge proximity and surface metadata. */
-export function getRoadProximity(x: number, z: number): RoadProximity {
-  const best = queryRoadGrid(x, z, ALL_ROAD_GRID);
+export function getRoadProximity(x: number, z: number, referenceY?: number): RoadProximity {
+  const best = queryRoadGrid(x, z, ALL_ROAD_GRID, referenceY);
   const onRoad = best.distance <= best.halfWidth + CURB_WIDTH;
   const onBridge = best.isBridge && best.distance <= best.halfWidth + 0.35;
 
@@ -946,11 +1016,11 @@ export function getTerrainHeight(x: number, z: number): number {
   // Northern hill shoulders flanking the hill tunnel (with clean open bore slot along TUNNEL_Z)
   const tunnelHillDist = Math.hypot(x * 0.78, (z - TUNNEL_Z) * 0.85);
   const boreSlotMask =
-    (1 - smoothstep(4.4, 8.6, Math.abs(z - TUNNEL_Z))) * (1 - smoothstep(23, 33, Math.abs(x)));
+    (1 - smoothstep(5.3, 9.8, Math.abs(z - TUNNEL_Z))) * (1 - smoothstep(23.5, 33, Math.abs(x)));
   const tunnelHill = (1 - smoothstep(12, 36, tunnelHillDist)) * 16.5 * (1 - boreSlotMask);
 
   // Northern alpine mountain slope rising beneath the switchbacks and overlook
-  const mtnXMask = smoothstep(-34, 18, x) * (1 - smoothstep(108, 145, x));
+  const mtnXMask = smoothstep(-48, -12, x) * (1 - smoothstep(108, 145, x));
   const mtnZMask = (1 - smoothstep(-292, -186, z)) * smoothstep(-338, -292, z);
   const mountainSlope = mtnXMask * mtnZMask * 17.5 * (1 - boreSlotMask);
 
@@ -975,6 +1045,14 @@ export function getTerrainHeight(x: number, z: number): number {
   if (boreSlotMask > 0) {
     const boreFloor = TUNNEL_FLOOR_Y - 0.1;
     height = height * (1 - boreSlotMask) + boreFloor * boreSlotMask;
+  }
+
+  // Solid summit plateau supporting the Mountain Overlook monument inside the top switchback loop
+  const overlookDist = Math.hypot(x - MOUNTAIN_OVERLOOK.x, z - MOUNTAIN_OVERLOOK.z);
+  const overlookPlateau = 1 - smoothstep(15, 26, overlookDist);
+  if (overlookPlateau > 0) {
+    const plateauY = MOUNTAIN_OVERLOOK.y - ROAD_BASE_Y;
+    height = height * (1 - overlookPlateau) + Math.max(height, plateauY) * overlookPlateau;
   }
 
   // Flatten/grade terrain below land roads (skipping bridges and tunnels)
@@ -1045,11 +1123,12 @@ export function getRegionAt(x: number, z: number): RegionId {
 export function getDriveableSurfaceHeight(
   x: number,
   z: number,
+  referenceY?: number,
 ): {
   y: number;
   surface: SurfaceType;
 } {
-  const road = getRoadProximity(x, z);
+  const road = getRoadProximity(x, z, referenceY);
   if (road.onBridge) {
     // Keep exact analytical arch on central meadows bridge
     if (Math.abs(z) < 6 && x >= BRIDGE_START_X && x <= BRIDGE_END_X) {

@@ -307,6 +307,7 @@ export class SoundEngine {
     region: RegionId,
     dt: number,
     grounded = true,
+    driftIntensity = 0,
   ): void {
     if (this.disposed || !this.started) return;
 
@@ -314,7 +315,8 @@ export class SoundEngine {
     const speedNorm = Math.min(1, absSpeed / MAX_SPEED_MPS);
 
     // Engine hum pitch & volume
-    const targetEngineRate = 0.72 + speedNorm * 1.15 + (throttleActive ? 0.08 : 0);
+    const targetEngineRate =
+      0.72 + speedNorm * 1.15 + (throttleActive ? 0.08 : 0) + driftIntensity * 0.1;
     const targetEngineVol = 0.08 + speedNorm * 0.16 + (throttleActive ? 0.05 : 0);
     this.engineHowl.rate(targetEngineRate);
     this.engineHowl.volume(targetEngineVol);
@@ -335,9 +337,13 @@ export class SoundEngine {
       }
     }
 
-    // Brake skid sound
-    const targetSkid =
+    // Tire skid sound from braking and lateral drift slip
+    const brakeSkid =
       grounded && isBraking && absSpeed > 6 ? Math.min(0.2, (absSpeed - 6) * 0.012) : 0;
+    const surfaceSkidScale =
+      activeSurface === 'pavement' || activeSurface === 'cobblestone' ? 1 : 0.45;
+    const driftSkid = grounded ? driftIntensity * 0.24 * surfaceSkidScale : 0;
+    const targetSkid = Math.max(brakeSkid, driftSkid);
     this.skidVolume += (targetSkid - this.skidVolume) * (1 - Math.exp(-12 * dt));
     this.skidHowl.volume(this.skidVolume);
 

@@ -5,6 +5,7 @@ import {
   addGuardrailAlongSamples,
   addSplineBridgeSupports,
   buildInstancedDashes,
+  clipRoadSegmentAtZ,
   collectDashedLineMatrices,
   createCurbGeometry,
   createRibbonGeometry,
@@ -156,7 +157,6 @@ export const highwayNetworkRegion: RegionDefinition = {
       [-142, 0],
     ];
     const outerJunctions: [number, number][] = [
-      [142, 0],
       [-142, 0],
       ...(neStart ? [[neStart.x, neStart.z] as [number, number]] : []),
       ...(nwStart ? [[nwStart.x, nwStart.z] as [number, number]] : []),
@@ -164,14 +164,25 @@ export const highwayNetworkRegion: RegionDefinition = {
     ];
 
     const junctionOpenRadius = ROAD_HALF_WIDTH + 1.1;
+    const lakeConnectorFlareZ = ROAD_HALF_WIDTH + 3.2;
+    const isMountainMergeCurb = (a: RoadSample, b: RoadSample): boolean =>
+      a.x > 110 && b.x > 110 && ((a.z >= -88 && a.z <= -70) || (b.z >= -88 && b.z <= -70));
 
     // Inner (+1) and Outer (-1) highway curbs clipped at connector junctions
     curbGeos.push(
       createCurbGeometry(HIGHWAY_RING_SAMPLES, true, HIGHWAY_HALF_WIDTH, 1, 0.012, (a, b) =>
         isNearAnyJunction(a, b, innerJunctions, junctionOpenRadius),
       ),
-      createCurbGeometry(HIGHWAY_RING_SAMPLES, true, HIGHWAY_HALF_WIDTH, -1, 0.012, (a, b) =>
-        isNearAnyJunction(a, b, outerJunctions, junctionOpenRadius),
+      createCurbGeometry(
+        HIGHWAY_RING_SAMPLES,
+        true,
+        HIGHWAY_HALF_WIDTH,
+        -1,
+        0.012,
+        (a, b) =>
+          isNearAnyJunction(a, b, outerJunctions, junctionOpenRadius) || isMountainMergeCurb(a, b),
+        undefined,
+        (a, b) => (a.x > 130 && b.x > 130 ? clipRoadSegmentAtZ(a, b, lakeConnectorFlareZ) : [a, b]),
       ),
     );
 
@@ -202,7 +213,7 @@ export const highwayNetworkRegion: RegionDefinition = {
     }[] = [
       {
         samples: EAST_CONNECTOR_SAMPLES,
-        insideJunction: (x) => x < 68.5 || Math.abs(x - 142) < HIGHWAY_HALF_WIDTH + 0.4,
+        insideJunction: (x) => x < 68.5 || x > 142 - HIGHWAY_HALF_WIDTH - 0.4,
       },
       {
         samples: WEST_CONNECTOR_SAMPLES,
