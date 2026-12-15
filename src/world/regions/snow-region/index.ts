@@ -14,7 +14,6 @@ import {
   createCurbGeometry,
   createRibbonGeometry,
 } from '../../shared/roadBuilder';
-import { buildRoadSigns } from '../../shared/signageBuilder';
 import {
   createSeededRandom,
   getRoadProximity,
@@ -256,34 +255,6 @@ export const snowRegion: RegionDefinition = {
 
     // Landmarks: Snowman cluster & Alpine cabin
     colliders.push(...createSnowLandmarks(scene));
-
-    // Directional Frost Peak signboards
-    colliders.push(
-      ...buildRoadSigns(scene, [
-        {
-          x: -158,
-          z: -7.4,
-          yaw: Math.PI / 2,
-          style: 'regional',
-          header: 'Frost Peak',
-          lines: [
-            { text: 'Snowman Meadow', arrow: 'left' },
-            { text: 'Alpine Cabin & Ridge', arrow: 'right' },
-          ],
-        },
-        {
-          x: -248,
-          z: 24,
-          yaw: Math.PI * 0.35,
-          style: 'regional',
-          header: 'Snowman Plaza',
-          lines: [
-            { text: 'Snowman Family', arrow: 'right' },
-            { text: 'Grand Highway', arrow: 'up' },
-          ],
-        },
-      ]),
-    );
 
     let lastSnowUpdate = 0;
 

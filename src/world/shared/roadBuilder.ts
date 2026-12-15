@@ -49,7 +49,64 @@ export function createRibbonGeometry(
   return geo;
 }
 
-/** Builds outer curb ribbons along one side of a road, optionally skipping segments inside junctions. */
+/** Linearly interpolates between two road samples, normalizing tangent direction. */
+export function lerpRoadSample(a: RoadSample, b: RoadSample, t: number): RoadSample {
+  const tx = a.tx + (b.tx - a.tx) * t;
+  const tz = a.tz + (b.tz - a.tz) * t;
+  const len = Math.hypot(tx, tz) || 1;
+  return {
+    x: a.x + (b.x - a.x) * t,
+    z: a.z + (b.z - a.z) * t,
+    y: a.y + (b.y - a.y) * t,
+    tx: tx / len,
+    tz: tz / len,
+    isBridge: a.isBridge && b.isBridge,
+  };
+}
+
+/** Clips a road segment outside the opening [-zLimit, +zLimit], returning null if fully inside. */
+export function clipRoadSegmentAtZ(
+  a: RoadSample,
+  b: RoadSample,
+  zLimit: number,
+): [RoadSample, RoadSample] | null {
+  const aIn = Math.abs(a.z) < zLimit;
+  const bIn = Math.abs(b.z) < zLimit;
+  if (aIn && bIn) return null;
+  if (aIn && !bIn && b.z !== a.z) {
+    const zBound = Math.sign(b.z) * zLimit;
+    return [lerpRoadSample(a, b, (zBound - a.z) / (b.z - a.z)), b];
+  }
+  if (!aIn && bIn && b.z !== a.z) {
+    const zBound = Math.sign(a.z) * zLimit;
+    return [a, lerpRoadSample(a, b, (zBound - a.z) / (b.z - a.z))];
+  }
+  return [a, b];
+}
+
+/** Finds the interpolated road sample on a filtered half of a spline at a given Z coordinate. */
+export function getRoadPointAtZ(
+  samples: readonly RoadSample[],
+  closed: boolean,
+  zTarget: number,
+  filter: (a: RoadSample, b: RoadSample) => boolean,
+): RoadSample | undefined {
+  const count = samples.length;
+  const segCount = closed ? count : count - 1;
+  for (let i = 0; i < segCount; i++) {
+    const a = samples[i];
+    const b = samples[(i + 1) % count];
+    if (!a || !b || !filter(a, b)) continue;
+    if ((a.z <= zTarget && b.z >= zTarget) || (a.z >= zTarget && b.z <= zTarget)) {
+      const dz = b.z - a.z;
+      const t = dz !== 0 ? (zTarget - a.z) / dz : 0;
+      return lerpRoadSample(a, b, Math.max(0, Math.min(1, t)));
+    }
+  }
+  return undefined;
+}
+
+/** Builds outer curb ribbons along one side of a road, optionally skipping or clipping segments inside junctions. */
 export function createCurbGeometry(
   samples: readonly RoadSample[],
   closed: boolean,
@@ -58,6 +115,7 @@ export function createCurbGeometry(
   yOffset: number,
   skipSegment?: (a: RoadSample, b: RoadSample) => boolean,
   curbWidth = CURB_WIDTH,
+  clipSegment?: (a: RoadSample, b: RoadSample) => [RoadSample, RoadSample] | null,
 ): THREE.BufferGeometry {
   const count = samples.length;
   const segCount = closed ? count : count - 1;
@@ -77,10 +135,18 @@ export function createCurbGeometry(
   };
 
   for (let i = 0; i < segCount; i++) {
-    const a = samples[i];
-    const b = samples[(i + 1) % count];
-    if (!a || !b) continue;
-    if (skipSegment?.(a, b)) continue;
+    const rawA = samples[i];
+    const rawB = samples[(i + 1) % count];
+    if (!rawA || !rawB) continue;
+    if (skipSegment?.(rawA, rawB)) continue;
+
+    let a = rawA;
+    let b = rawB;
+    if (clipSegment) {
+      const clipped = clipSegment(rawA, rawB);
+      if (!clipped) continue;
+      [a, b] = clipped;
+    }
 
     const base = positions.length / 3;
     pushPair(a);

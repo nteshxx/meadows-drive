@@ -15,18 +15,15 @@ import {
   createCurbGeometry,
   createRibbonGeometry,
 } from '../../shared/roadBuilder';
-import { buildRoadSigns } from '../../shared/signageBuilder';
 import {
   createSeededRandom,
   getRoadProximity,
   getTerrainHeight,
   HILL_TUNNEL_SAMPLES,
-  MOUNTAIN_JUNCTION_POINT,
   MOUNTAIN_OVERLOOK,
   MOUNTAIN_SWITCHBACK_SAMPLES,
   ROAD_HALF_WIDTH,
   TUNNEL_EAST_APPROACH_SAMPLES,
-  TUNNEL_FLOOR_Y,
   TUNNEL_WEST_APPROACH_SAMPLES,
   TUNNEL_Z,
   WATER_LEVEL,
@@ -262,34 +259,6 @@ export const mountainRegion: RegionDefinition = {
 
     // Landmarks (Hill Tunnel + Mountain Overlook)
     colliders.push(...createMountainLandmarks(scene));
-
-    // Directional Mountain Signboards
-    colliders.push(
-      ...buildRoadSigns(scene, [
-        {
-          x: MOUNTAIN_JUNCTION_POINT[0] + 8,
-          z: -182,
-          yaw: 0,
-          style: 'regional',
-          header: 'Alpine Switchbacks',
-          lines: [
-            { text: 'Mountain Overlook', arrow: 'up' },
-            { text: 'Hill Tunnel (West)', arrow: 'left' },
-          ],
-        },
-        {
-          x: 34,
-          z: TUNNEL_Z - 8,
-          yaw: 0,
-          style: 'regional',
-          header: 'Hill Tunnel',
-          lines: [
-            { text: 'Pine Forest', arrow: 'left' },
-            { text: `Altitude ${TUNNEL_FLOOR_Y.toFixed(1)}m · Clear`, arrow: 'up' },
-          ],
-        },
-      ]),
-    );
 
     return { colliders };
   },

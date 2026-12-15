@@ -10,7 +10,7 @@ import {
   createRibbonGeometry,
   createSolidStripeGeometry,
 } from '../../shared/roadBuilder';
-import { buildRoadSigns } from '../../shared/signageBuilder';
+import { buildHighwayGantries } from '../../shared/signageBuilder';
 import {
   EAST_CONNECTOR_SAMPLES,
   HIGHWAY_HALF_WIDTH,
@@ -22,7 +22,7 @@ import {
   WEST_CONNECTOR_SAMPLES,
 } from '../../terrainMath';
 import type { RegionDefinition } from '../types';
-import { HIGHWAY_SIGN_SPECS } from './signs';
+import { HIGHWAY_GANTRY_SPECS } from './signs';
 
 function isNearPoint(s: RoadSample, px: number, pz: number, radius: number): boolean {
   const dx = s.x - px;
@@ -292,7 +292,7 @@ export const highwayNetworkRegion: RegionDefinition = {
 
     scene.add(group);
 
-    const signColliders = buildRoadSigns(scene, HIGHWAY_SIGN_SPECS);
+    const signColliders = buildHighwayGantries(scene, HIGHWAY_GANTRY_SPECS);
     return { colliders: signColliders };
   },
 };

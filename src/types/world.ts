@@ -24,6 +24,8 @@ export interface CarState {
   x: number;
   y: number;
   z: number;
+  vy: number;
+  grounded: boolean;
   heading: number; // 0 = facing -Z
   speed: number; // m/s signed forward velocity
   steerAngle: number;

@@ -17,7 +17,6 @@ import {
   createCurbGeometry,
   createRibbonGeometry,
 } from '../../shared/roadBuilder';
-import { buildRoadSigns } from '../../shared/signageBuilder';
 import {
   COASTAL_JUNCTION_POINT,
   COASTAL_LOOP_SAMPLES,
@@ -246,34 +245,6 @@ export const coastRegion: RegionDefinition = {
     colliders.push(...buildDriftwoodLogs(group, driftwoodPlacements));
 
     scene.add(group);
-
-    // Coastal region directional signs
-    colliders.push(
-      ...buildRoadSigns(scene, [
-        {
-          x: jx + 8.5,
-          z: jz - 7.5,
-          yaw: Math.PI,
-          style: 'regional',
-          header: 'Coastal Loop',
-          lines: [
-            { text: 'Lighthouse Headland', arrow: 'left' },
-            { text: 'Sandy Beach & Estuary', arrow: 'right' },
-          ],
-        },
-        {
-          x: 91,
-          z: 229,
-          yaw: -Math.PI * 0.25,
-          style: 'regional',
-          header: 'Lighthouse Point',
-          lines: [
-            { text: 'Rocky Headland', arrow: 'right' },
-            { text: 'West Beach Dunes', arrow: 'left' },
-          ],
-        },
-      ]),
-    );
 
     const landmarks = createCoastLandmarks(scene);
     colliders.push(...landmarks.colliders);

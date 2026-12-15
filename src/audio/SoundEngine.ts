@@ -1,7 +1,9 @@
 import { Howl, Howler } from 'howler';
 import type { RegionId, SurfaceType } from '../types/world';
+import { MAX_SPEED_KMH } from '../world/carPhysics';
 
 const SAMPLE_RATE = 22050;
+const MAX_SPEED_MPS = MAX_SPEED_KMH / 3.6;
 
 type SurfaceAudioGroup = 'pavement' | 'cobblestone' | 'meadow' | 'sand' | 'snow' | 'shore';
 type AmbientAudioGroup = 'meadows' | 'coast' | 'wind';
@@ -304,11 +306,12 @@ export class SoundEngine {
     surface: SurfaceType,
     region: RegionId,
     dt: number,
+    grounded = true,
   ): void {
     if (this.disposed || !this.started) return;
 
     const absSpeed = Math.abs(speedMps);
-    const speedNorm = Math.min(1, absSpeed / 32);
+    const speedNorm = Math.min(1, absSpeed / MAX_SPEED_MPS);
 
     // Engine hum pitch & volume
     const targetEngineRate = 0.72 + speedNorm * 1.15 + (throttleActive ? 0.08 : 0);
@@ -316,10 +319,10 @@ export class SoundEngine {
     this.engineHowl.rate(targetEngineRate);
     this.engineHowl.volume(targetEngineVol);
 
-    // Crossfade active tire/surface loop
+    // Crossfade active tire/surface loop (silent while airborne)
     const activeSurface = SURFACE_GROUP_MAP[surface];
     const blend = 1 - Math.exp(-8 * dt);
-    const moveFactor = Math.min(1, absSpeed / 10);
+    const moveFactor = grounded ? Math.min(1, absSpeed / 10) : 0;
 
     for (const key of Object.keys(this.surfaceHowls) as SurfaceAudioGroup[]) {
       const target = key === activeSurface ? moveFactor * (key === 'pavement' ? 0.14 : 0.22) : 0;
@@ -333,7 +336,8 @@ export class SoundEngine {
     }
 
     // Brake skid sound
-    const targetSkid = isBraking && absSpeed > 6 ? Math.min(0.2, (absSpeed - 6) * 0.012) : 0;
+    const targetSkid =
+      grounded && isBraking && absSpeed > 6 ? Math.min(0.2, (absSpeed - 6) * 0.012) : 0;
     this.skidVolume += (targetSkid - this.skidVolume) * (1 - Math.exp(-12 * dt));
     this.skidHowl.volume(this.skidVolume);
 

@@ -1,167 +1,140 @@
-import type { SignSpec } from '../../shared/signageBuilder';
+import type { GantryFaceColumns, HighwayGantrySpec } from '../../shared/signageBuilder';
+import { HIGHWAY_RING_SAMPLES } from '../../terrainMath';
 
-/** Directional highway & regional junction signboards across the road network. */
-export const HIGHWAY_SIGN_SPECS: readonly SignSpec[] = [
-  // Sunny Meadows -> East Highway approach
-  {
-    x: 78,
-    z: 7.4,
-    yaw: -Math.PI / 2,
-    style: 'regional',
-    header: 'Sunny Meadows Exit',
-    lines: [
-      { text: 'Grand Highway (4-Lane)', arrow: 'up' },
-      { text: 'Lakeside Village', arrow: 'up' },
-    ],
-  },
-  // Sunny Meadows -> West Highway approach
-  {
-    x: -78,
-    z: -7.4,
-    yaw: Math.PI / 2,
-    style: 'regional',
-    header: 'Sunny Meadows Exit',
-    lines: [
-      { text: 'Grand Highway (4-Lane)', arrow: 'up' },
-      { text: 'Frost Peak (Snow)', arrow: 'up' },
-    ],
-  },
-  // East Interchange: entering highway from Meadows
-  {
-    x: 129,
-    z: 7.4,
-    yaw: -Math.PI / 2,
-    style: 'highway',
-    header: 'Grand Highway · East',
-    lines: [
-      { text: 'Pine Forest & Mountains', arrow: 'left' },
-      { text: 'Lakeside Village', arrow: 'up' },
-      { text: 'Coastal Loop & Beach', arrow: 'right' },
-    ],
-  },
-  // East Interchange: southbound highway travelers
-  {
-    x: 154,
-    z: -16,
-    yaw: Math.PI,
-    style: 'highway',
-    header: 'East Interchange',
-    lines: [
-      { text: 'Lakeside Village', arrow: 'left' },
-      { text: 'Sunny Meadows', arrow: 'right' },
-      { text: 'Coastal Loop', arrow: 'up' },
-    ],
-  },
-  // East Interchange: northbound highway travelers
-  {
-    x: 154,
-    z: 16,
-    yaw: 0,
-    style: 'highway',
-    header: 'East Interchange',
-    lines: [
-      { text: 'Pine Forest & Mountains', arrow: 'up' },
-      { text: 'Lakeside Village', arrow: 'right' },
-      { text: 'Sunny Meadows', arrow: 'left' },
-    ],
-  },
-  // West Interchange: entering highway from Meadows
-  {
-    x: -129,
-    z: -7.4,
-    yaw: Math.PI / 2,
-    style: 'highway',
-    header: 'Grand Highway · West',
-    lines: [
-      { text: 'Pine Forest & Mountains', arrow: 'right' },
-      { text: 'Frost Peak (Snow)', arrow: 'up' },
-      { text: 'Coastal Loop & Beach', arrow: 'left' },
-    ],
-  },
-  // West Interchange: northbound highway travelers
-  {
-    x: -154,
-    z: 16,
-    yaw: 0,
-    style: 'highway',
-    header: 'West Interchange',
-    lines: [
-      { text: 'Pine Forest & Mountains', arrow: 'up' },
-      { text: 'Frost Peak (Snow)', arrow: 'left' },
-      { text: 'Sunny Meadows', arrow: 'right' },
-    ],
-  },
-  // West Interchange: southbound highway travelers
-  {
-    x: -154,
-    z: -16,
-    yaw: Math.PI,
-    style: 'highway',
-    header: 'West Interchange',
-    lines: [
-      { text: 'Coastal Loop & Beach', arrow: 'up' },
-      { text: 'Frost Peak (Snow)', arrow: 'right' },
-      { text: 'Sunny Meadows', arrow: 'left' },
-    ],
-  },
-  // North-East Mountain Switchbacks & Tunnel exit
-  {
-    x: 68,
-    z: -146,
-    yaw: 0,
-    style: 'highway',
-    header: 'North Exit · Mountains',
-    lines: [
-      { text: 'Mountain Switchbacks', arrow: 'up' },
-      { text: 'Hill Tunnel & Overlook', arrow: 'up' },
-    ],
-  },
-  // Highway approach to North-East Mountain exit (eastbound)
-  {
-    x: 34,
-    z: -151,
-    yaw: -Math.PI / 2,
-    style: 'highway',
-    header: 'Alpine Exit Ahead',
-    lines: [
-      { text: 'Mountain Switchbacks', arrow: 'up-left' },
-      { text: 'Lakeside Village', arrow: 'right' },
-    ],
-  },
-  // North-West Pine Forest exit
-  {
-    x: -68,
-    z: -146,
-    yaw: 0,
-    style: 'highway',
-    header: 'North Exit · Forest',
-    lines: [
-      { text: 'Pine Forest Trails', arrow: 'up' },
-      { text: 'Frost Peak (Snow)', arrow: 'left' },
-    ],
-  },
-  // South Coastal Loop exit
-  {
-    x: 68,
-    z: 146,
-    yaw: Math.PI,
-    style: 'highway',
-    header: 'South Exit · Coast',
-    lines: [
-      { text: 'Coastal Loop & Beach', arrow: 'up' },
-      { text: 'Lighthouse Headland', arrow: 'up' },
-    ],
-  },
-  // Highway approach to South Coast exit (eastbound)
-  {
-    x: 32,
-    z: 153,
-    yaw: -Math.PI / 2,
-    style: 'highway',
-    header: 'Coast Exit Ahead',
-    lines: [
-      { text: 'Sandy Beach & Lighthouse', arrow: 'right' },
-      { text: 'Lakeside Village', arrow: 'up' },
-    ],
-  },
+const GANTRY_DISTANCE_FROM_TURN = 62;
+
+function createApproachGantry(
+  turnX: number,
+  turnZ: number,
+  travelDirZ: -1 | 1,
+  columns: GantryFaceColumns,
+  backColumns: GantryFaceColumns,
+): HighwayGantrySpec {
+  const n = HIGHWAY_RING_SAMPLES.length;
+  let turnIdx = 0;
+  let bestDistSq = Infinity;
+  for (let i = 0; i < n; i++) {
+    const s = HIGHWAY_RING_SAMPLES[i];
+    if (!s) continue;
+    const dSq = (s.x - turnX) ** 2 + (s.z - turnZ) ** 2;
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      turnIdx = i;
+    }
+  }
+
+  const turnSample = HIGHWAY_RING_SAMPLES[turnIdx];
+  if (!turnSample) {
+    return {
+      x: turnX,
+      z: turnZ - travelDirZ * GANTRY_DISTANCE_FROM_TURN,
+      yaw: travelDirZ < 0 ? 0 : Math.PI,
+      columns,
+      backColumns,
+    };
+  }
+
+  // Walk backwards from the turn along the incoming approach (-travelDirZ) by GANTRY_DISTANCE_FROM_TURN
+  const approachStep = turnSample.tz * travelDirZ >= 0 ? -1 : 1;
+  let walked = 0;
+  let idx = turnIdx;
+  let x = turnSample.x;
+  let z = turnSample.z;
+  let tx = turnSample.tx;
+  let tz = turnSample.tz;
+
+  for (let iter = 0; iter < n; iter++) {
+    const curr = HIGHWAY_RING_SAMPLES[idx];
+    const nextIdx = (idx + approachStep + n) % n;
+    const next = HIGHWAY_RING_SAMPLES[nextIdx];
+    if (!curr || !next) break;
+    const segLen = Math.hypot(next.x - curr.x, next.z - curr.z);
+    if (walked + segLen >= GANTRY_DISTANCE_FROM_TURN) {
+      const t = segLen > 0 ? (GANTRY_DISTANCE_FROM_TURN - walked) / segLen : 0;
+      x = curr.x + (next.x - curr.x) * t;
+      z = curr.z + (next.z - curr.z) * t;
+      tx = curr.tx + (next.tx - curr.tx) * t;
+      tz = curr.tz + (next.tz - curr.tz) * t;
+      break;
+    }
+    walked += segLen;
+    idx = nextIdx;
+  }
+
+  // Orient tangent along the incoming driver's travel direction, then face the board opposite to it
+  const alignSign = tz * travelDirZ >= 0 ? 1 : -1;
+  const dirX = tx * alignSign;
+  const dirZ = tz * alignSign;
+
+  return {
+    x,
+    z,
+    yaw: Math.atan2(-dirX, -dirZ),
+    columns,
+    backColumns,
+  };
+}
+
+/** Double-sided advance 2-post overhead highway gantries placed 62m before the East and West interchange turns. */
+export const HIGHWAY_GANTRY_SPECS: readonly HighwayGantrySpec[] = [
+  // East Interchange — South side (front faces northbound into interchange; back faces southbound toward Coast & Frost Peak)
+  createApproachGantry(
+    142,
+    0,
+    -1,
+    {
+      left: 'Sunny Meadows',
+      center: 'Pine Forest & Alps',
+      right: 'Lakeside Village',
+    },
+    {
+      left: 'Coastal Loop',
+      center: 'Frost Peak',
+    },
+  ),
+  // East Interchange — North side (front faces southbound into interchange; back faces northbound toward Alps & Pine Forest)
+  createApproachGantry(
+    142,
+    0,
+    1,
+    {
+      left: 'Lakeside Village',
+      center: 'Coastal Loop',
+      right: 'Sunny Meadows',
+    },
+    {
+      center: 'Frost Peak',
+      right: 'Pine Forest & Alps',
+    },
+  ),
+  // West Interchange — South side (front faces northbound into interchange; back faces southbound toward Coast & Lakeside)
+  createApproachGantry(
+    -142,
+    0,
+    -1,
+    {
+      left: 'Frost Peak',
+      center: 'Pine Forest & Alps',
+      right: 'Sunny Meadows',
+    },
+    {
+      center: 'Lakeside Village',
+      right: 'Coastal Loop',
+    },
+  ),
+  // West Interchange — North side (front faces southbound into interchange; back faces northbound toward Pine & Alps)
+  createApproachGantry(
+    -142,
+    0,
+    1,
+    {
+      left: 'Sunny Meadows',
+      center: 'Coastal Loop',
+      right: 'Frost Peak',
+    },
+    {
+      left: 'Pine Forest & Alps',
+      center: 'Lakeside Village',
+    },
+  ),
 ];

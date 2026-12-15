@@ -20,6 +20,8 @@ const HIGHWAY_BRIDGE_PEAK_Y = 2.65;
 
 export interface RoadProximity {
   distance: number;
+  closestX: number;
+  closestZ: number;
   y: number;
   halfWidth: number;
   surface: SurfaceType;
@@ -115,18 +117,27 @@ export function buildOpenRoadSamples(
 
 function buildBridgeSamples(segments: number): RoadSample[] {
   const samples: RoadSample[] = [];
-  for (let i = 0; i <= segments; i++) {
-    const u = i / segments;
-    const x = BRIDGE_START_X + (BRIDGE_END_X - BRIDGE_START_X) * u;
+  const pushSample = (x: number, isBridge: boolean): void => {
     samples.push({
       x,
       z: 0,
       y: getBridgeDeckY(x),
       tx: 1,
       tz: 0,
-      isBridge: true,
+      isBridge,
     });
+  };
+
+  // West flat T-junction throat (connects West Loop at x = -20 to bridge arch start)
+  pushSample(BRIDGE_START_X, false);
+  // Bridge arch span (BRIDGE_ARCH_START_X .. BRIDGE_ARCH_END_X)
+  for (let i = 0; i <= segments; i++) {
+    const u = i / segments;
+    const x = BRIDGE_ARCH_START_X + (BRIDGE_ARCH_END_X - BRIDGE_ARCH_START_X) * u;
+    pushSample(x, true);
   }
+  // East flat T-junction throat (connects bridge arch end to East Loop at x = 18)
+  pushSample(BRIDGE_END_X, false);
   return samples;
 }
 
@@ -226,9 +237,17 @@ export const EAST_CONNECTOR_SAMPLES: RoadSample[] = buildOpenRoadSamples(
     [64, 0],
     [96, 0],
     [142, 0],
+  ],
+  26,
+);
+
+export const LAKE_CONNECTOR_SAMPLES: RoadSample[] = buildOpenRoadSamples(
+  [
+    [142 + HIGHWAY_HALF_WIDTH, 0],
+    [159, 0],
     [168, 0],
   ],
-  36,
+  16,
 );
 
 export const WEST_CONNECTOR_SAMPLES: RoadSample[] = buildOpenRoadSamples(
@@ -548,7 +567,7 @@ export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
     samples: BRIDGE_SAMPLES,
     closed: false,
     halfWidth: ROAD_HALF_WIDTH,
-    surface: 'bridge',
+    surface: 'road',
   },
   {
     id: 'grand-highway',
@@ -563,6 +582,13 @@ export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
     closed: false,
     halfWidth: ROAD_HALF_WIDTH,
     surface: 'road',
+  },
+  {
+    id: 'lake-connector',
+    samples: LAKE_CONNECTOR_SAMPLES,
+    closed: false,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'cobblestone',
   },
   {
     id: 'west-connector',
@@ -661,7 +687,7 @@ export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
     samples: WOODEN_PIER_SAMPLES,
     closed: false,
     halfWidth: 4.2,
-    surface: 'bridge',
+    surface: 'cobblestone',
   },
   {
     id: 'snow-loop',
@@ -763,6 +789,8 @@ function queryRoadGrid(
   grid: SegmentSpatialGrid,
 ): {
   distance: number;
+  closestX: number;
+  closestZ: number;
   y: number;
   halfWidth: number;
   surface: SurfaceType;
@@ -771,6 +799,8 @@ function queryRoadGrid(
 } {
   let bestEdgeDist = Infinity;
   let bestDist = Infinity;
+  let bestClosestX = x;
+  let bestClosestZ = z;
   let bestY = ROAD_BASE_Y;
   let bestHalfWidth = ROAD_HALF_WIDTH;
   let bestSurface: SurfaceType = 'road';
@@ -816,6 +846,8 @@ function queryRoadGrid(
         if (score < bestEdgeDist) {
           bestEdgeDist = score;
           bestDist = dist;
+          bestClosestX = px;
+          bestClosestZ = pz;
           bestY = s.ay + (s.by - s.ay) * t;
           bestHalfWidth = s.halfWidth;
           bestSurface = s.surface;
@@ -828,6 +860,8 @@ function queryRoadGrid(
 
   return {
     distance: bestDist,
+    closestX: bestClosestX,
+    closestZ: bestClosestZ,
     y: bestY,
     halfWidth: bestHalfWidth,
     surface: bestSurface,
@@ -844,6 +878,8 @@ export function getRoadProximity(x: number, z: number): RoadProximity {
 
   return {
     distance: best.distance,
+    closestX: best.closestX,
+    closestZ: best.closestZ,
     y: best.y,
     halfWidth: best.halfWidth,
     surface: best.surface,

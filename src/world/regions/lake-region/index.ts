@@ -4,7 +4,6 @@ import { buildMarketStalls, buildVillageBuildings } from '../../shared/buildingF
 import { buildInstancedMesh, buildRocks, type RockPlacement } from '../../shared/foliageFactory';
 import { mergeAndDisposeGeometries } from '../../shared/geometryMerge';
 import { createCurbGeometry, createRibbonGeometry } from '../../shared/roadBuilder';
-import { buildRoadSigns } from '../../shared/signageBuilder';
 import {
   createSeededRandom,
   getRoadProximity,
@@ -320,34 +319,6 @@ export const lakeRegion: RegionDefinition = {
     // Landmarks: Wooden Pier, bobbing boats, and rotating Windmill
     const landmarks = createLakeLandmarks(scene);
     colliders.push(...landmarks.colliders);
-
-    // Directional Village Signs
-    colliders.push(
-      ...buildRoadSigns(scene, [
-        {
-          x: 155,
-          z: 7.4,
-          yaw: -Math.PI / 2,
-          style: 'regional',
-          header: 'Lakeside Village',
-          lines: [
-            { text: 'Cobblestone Plaza & Pier', arrow: 'up' },
-            { text: 'Windmill Knoll', arrow: 'left' },
-          ],
-        },
-        {
-          x: 190,
-          z: -68,
-          yaw: Math.PI * 0.15,
-          style: 'regional',
-          header: 'Windmill Point',
-          lines: [
-            { text: 'Lakeside Windmill', arrow: 'up' },
-            { text: 'Village Plaza & Pier', arrow: 'right' },
-          ],
-        },
-      ]),
-    );
 
     return {
       colliders,

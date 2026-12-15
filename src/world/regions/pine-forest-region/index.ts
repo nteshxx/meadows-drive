@@ -13,7 +13,6 @@ import {
   createCurbGeometry,
   createRibbonGeometry,
 } from '../../shared/roadBuilder';
-import { buildRoadSigns } from '../../shared/signageBuilder';
 import {
   createSeededRandom,
   getRoadProximity,
@@ -200,22 +199,6 @@ export const pineForestRegion: RegionDefinition = {
     );
 
     scene.add(group);
-
-    colliders.push(
-      ...buildRoadSigns(scene, [
-        {
-          x: -41,
-          z: TUNNEL_Z - 7.5,
-          yaw: 0,
-          style: 'regional',
-          header: 'Pine Forest',
-          lines: [
-            { text: 'Hill Tunnel & Alps', arrow: 'left' },
-            { text: 'Forest Loop & Hwy', arrow: 'right' },
-          ],
-        },
-      ]),
-    );
 
     return { colliders };
   },
