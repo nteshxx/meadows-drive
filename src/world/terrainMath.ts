@@ -160,10 +160,53 @@ const ALL_ROAD_SEGMENTS: Segment2D[] = [
   ...toSegments(BRIDGE_SAMPLES, false),
 ];
 
-function getMinDistanceToSegments(
+const ROAD_GRID_CELL = 16;
+const ROAD_GRID_MIN = -144;
+const ROAD_GRID_DIM = 18;
+
+interface SegmentSpatialGrid {
+  segments: Segment2D[];
+  cells: number[][];
+  seen: Uint32Array;
+  queryId: number;
+}
+
+function clampGridCoord(value: number): number {
+  const idx = Math.floor((value - ROAD_GRID_MIN) / ROAD_GRID_CELL);
+  return Math.max(0, Math.min(ROAD_GRID_DIM - 1, idx));
+}
+
+function buildSegmentGrid(segments: Segment2D[]): SegmentSpatialGrid {
+  const cells: number[][] = Array.from({ length: ROAD_GRID_DIM * ROAD_GRID_DIM }, () => []);
+  for (let i = 0; i < segments.length; i++) {
+    const s = segments[i];
+    if (!s) continue;
+    const minGx = clampGridCoord(Math.min(s.ax, s.bx));
+    const maxGx = clampGridCoord(Math.max(s.ax, s.bx));
+    const minGz = clampGridCoord(Math.min(s.az, s.bz));
+    const maxGz = clampGridCoord(Math.max(s.az, s.bz));
+    for (let gz = minGz; gz <= maxGz; gz++) {
+      const rowOffset = gz * ROAD_GRID_DIM;
+      for (let gx = minGx; gx <= maxGx; gx++) {
+        cells[rowOffset + gx]?.push(i);
+      }
+    }
+  }
+  return {
+    segments,
+    cells,
+    seen: new Uint32Array(segments.length),
+    queryId: 0,
+  };
+}
+
+const LAND_ROAD_GRID = buildSegmentGrid(LAND_ROAD_SEGMENTS);
+const ALL_ROAD_GRID = buildSegmentGrid(ALL_ROAD_SEGMENTS);
+
+function getMinDistanceToGrid(
   x: number,
   z: number,
-  segments: Segment2D[],
+  grid: SegmentSpatialGrid,
 ): {
   distance: number;
   y: number;
@@ -173,22 +216,45 @@ function getMinDistanceToSegments(
   let bestY = ROAD_BASE_Y;
   let bestIsBridge = false;
 
-  for (const s of segments) {
-    const abx = s.bx - s.ax;
-    const abz = s.bz - s.az;
-    const lenSq = abx * abx + abz * abz;
-    const t =
-      lenSq > 0 ? Math.max(0, Math.min(1, ((x - s.ax) * abx + (z - s.az) * abz) / lenSq)) : 0;
-    const px = s.ax + abx * t;
-    const pz = s.az + abz * t;
-    const dx = x - px;
-    const dz = z - pz;
-    const distSq = dx * dx + dz * dz;
+  grid.queryId = (grid.queryId + 1) >>> 0 || 1;
+  const qid = grid.queryId;
+  if (qid === 1) grid.seen.fill(0);
 
-    if (distSq < minDistSq) {
-      minDistSq = distSq;
-      bestY = s.ay + (s.by - s.ay) * t;
-      bestIsBridge = s.isBridge;
+  const cx = clampGridCoord(x);
+  const cz = clampGridCoord(z);
+  const minGx = Math.max(0, cx - 1);
+  const maxGx = Math.min(ROAD_GRID_DIM - 1, cx + 1);
+  const minGz = Math.max(0, cz - 1);
+  const maxGz = Math.min(ROAD_GRID_DIM - 1, cz + 1);
+
+  for (let gz = minGz; gz <= maxGz; gz++) {
+    const rowOffset = gz * ROAD_GRID_DIM;
+    for (let gx = minGx; gx <= maxGx; gx++) {
+      const bucket = grid.cells[rowOffset + gx];
+      if (!bucket) continue;
+      for (const segIdx of bucket) {
+        if (grid.seen[segIdx] === qid) continue;
+        grid.seen[segIdx] = qid;
+
+        const s = grid.segments[segIdx];
+        if (!s) continue;
+        const abx = s.bx - s.ax;
+        const abz = s.bz - s.az;
+        const lenSq = abx * abx + abz * abz;
+        const t =
+          lenSq > 0 ? Math.max(0, Math.min(1, ((x - s.ax) * abx + (z - s.az) * abz) / lenSq)) : 0;
+        const px = s.ax + abx * t;
+        const pz = s.az + abz * t;
+        const dx = x - px;
+        const dz = z - pz;
+        const distSq = dx * dx + dz * dz;
+
+        if (distSq < minDistSq) {
+          minDistSq = distSq;
+          bestY = s.ay + (s.by - s.ay) * t;
+          bestIsBridge = s.isBridge;
+        }
+      }
     }
   }
 
@@ -201,7 +267,7 @@ function getMinDistanceToSegments(
 
 /** Computes closest distance to any road or bridge centerline. */
 export function getRoadProximity(x: number, z: number): RoadProximity {
-  const { distance, y, isBridge } = getMinDistanceToSegments(x, z, ALL_ROAD_SEGMENTS);
+  const { distance, y, isBridge } = getMinDistanceToGrid(x, z, ALL_ROAD_GRID);
   const onRoad = distance <= ROAD_HALF_WIDTH + CURB_WIDTH;
   const onBridge = isBridge && distance <= ROAD_HALF_WIDTH + 0.35;
 
@@ -230,7 +296,7 @@ export function getTerrainHeight(x: number, z: number): number {
   let height = Math.max(0.02, gentleRoll * 0.6 + 0.12) + hills;
 
   // Always flatten terrain below land roads & T-junction aprons so concrete roads stay cleanly above ground
-  const landRoad = getMinDistanceToSegments(x, z, LAND_ROAD_SEGMENTS);
+  const landRoad = getMinDistanceToGrid(x, z, LAND_ROAD_GRID);
   const flatten = 1 - smoothstep(ROAD_HALF_WIDTH + 3.2, ROAD_HALF_WIDTH + 8.5, landRoad.distance);
   height = height * (1 - flatten) + 0.0 * flatten;
 

@@ -108,10 +108,10 @@ export class WorldEngine {
       antialias: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     this.renderer.setSize(width, height);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.renderer.domElement.className = 'world-canvas';
@@ -139,6 +139,7 @@ export class WorldEngine {
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
     window.addEventListener('blur', this.resetInputs);
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
 
     this.resizeObserver = new ResizeObserver(this.handleResize);
     this.resizeObserver.observe(this.container);
@@ -209,6 +210,20 @@ export class WorldEngine {
     this.driveInput.left = false;
     this.driveInput.right = false;
     this.driveInput.brake = false;
+  };
+
+  private readonly handleVisibilityChange = (): void => {
+    if (this.disposed) return;
+    if (document.hidden) {
+      this.resetInputs();
+      if (this.rafId !== 0) {
+        cancelAnimationFrame(this.rafId);
+        this.rafId = 0;
+      }
+    } else if (this.rafId === 0) {
+      this.lastTime = performance.now();
+      this.rafId = requestAnimationFrame(this.tick);
+    }
   };
 
   private syncCarTransform(): void {
@@ -313,6 +328,7 @@ export class WorldEngine {
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('blur', this.resetInputs);
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
 
     disposeObjectTree(this.scene);
     this.renderer.dispose();

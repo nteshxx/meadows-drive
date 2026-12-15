@@ -17,6 +17,35 @@ function approachZero(value: number, step: number): number {
   return Math.abs(value) <= step ? 0 : value - Math.sign(value) * step;
 }
 
+const COLLIDER_CELL_SIZE = 12;
+const COLLIDER_GRID_MIN = -144;
+const COLLIDER_GRID_DIM = 24;
+
+type ColliderGrid = CircleCollider[][];
+
+const colliderGridCache = new WeakMap<readonly CircleCollider[], ColliderGrid>();
+
+function clampColliderCoord(value: number): number {
+  const idx = Math.floor((value - COLLIDER_GRID_MIN) / COLLIDER_CELL_SIZE);
+  return Math.max(0, Math.min(COLLIDER_GRID_DIM - 1, idx));
+}
+
+function getColliderGrid(colliders: readonly CircleCollider[]): ColliderGrid {
+  const cached = colliderGridCache.get(colliders);
+  if (cached) return cached;
+
+  const grid: ColliderGrid = Array.from(
+    { length: COLLIDER_GRID_DIM * COLLIDER_GRID_DIM },
+    () => [],
+  );
+  for (const c of colliders) {
+    const idx = clampColliderCoord(c.z) * COLLIDER_GRID_DIM + clampColliderCoord(c.x);
+    grid[idx]?.push(c);
+  }
+  colliderGridCache.set(colliders, grid);
+  return grid;
+}
+
 export function createInitialCarState(): CarState {
   const startX = 18;
   const startZ = 24;
@@ -105,6 +134,8 @@ export function stepCarPhysics(
   const subSteps = Math.max(1, Math.min(6, Math.ceil(travelDist / 0.85)));
   const subDt = clampedDt / subSteps;
 
+  const colliderGrid = getColliderGrid(colliders);
+
   for (let step = 0; step < subSteps; step++) {
     let nextX = state.x + fx * state.speed * subDt;
     let nextZ = state.z + fz * state.speed * subDt;
@@ -126,19 +157,33 @@ export function stepCarPhysics(
       }
     }
 
-    // Resolve tree trunk & boulder collisions
+    // Resolve nearby tree trunk, boulder & house collisions via spatial grid
     const carRadius = 1.28;
-    for (const c of colliders) {
-      const dx = nextX - c.x;
-      const dz = nextZ - c.z;
-      const minDist = carRadius + c.radius;
-      const distSq = dx * dx + dz * dz;
-      if (distSq < minDist * minDist && distSq > 1e-6) {
-        const dist = Math.sqrt(distSq);
-        const overlap = minDist - dist;
-        nextX += (dx / dist) * overlap;
-        nextZ += (dz / dist) * overlap;
-        state.speed *= 0.55;
+    const cx = clampColliderCoord(nextX);
+    const cz = clampColliderCoord(nextZ);
+    const minGx = Math.max(0, cx - 1);
+    const maxGx = Math.min(COLLIDER_GRID_DIM - 1, cx + 1);
+    const minGz = Math.max(0, cz - 1);
+    const maxGz = Math.min(COLLIDER_GRID_DIM - 1, cz + 1);
+
+    for (let gz = minGz; gz <= maxGz; gz++) {
+      const rowOffset = gz * COLLIDER_GRID_DIM;
+      for (let gx = minGx; gx <= maxGx; gx++) {
+        const bucket = colliderGrid[rowOffset + gx];
+        if (!bucket) continue;
+        for (const c of bucket) {
+          const dx = nextX - c.x;
+          const dz = nextZ - c.z;
+          const minDist = carRadius + c.radius;
+          const distSq = dx * dx + dz * dz;
+          if (distSq < minDist * minDist && distSq > 1e-6) {
+            const dist = Math.sqrt(distSq);
+            const overlap = minDist - dist;
+            nextX += (dx / dist) * overlap;
+            nextZ += (dz / dist) * overlap;
+            state.speed *= 0.55;
+          }
+        }
       }
     }
 

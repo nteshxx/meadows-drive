@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { CircleCollider } from '../../types/world';
 import { getTerrainHeight } from '../terrainMath';
+import { mergeAndDisposeGeometries, pushTransformedGeometry } from './geometryMerge';
 
 export interface HousesResult {
   colliders: CircleCollider[];
@@ -257,113 +258,168 @@ export function createHouses(scene: THREE.Scene): HousesResult {
   const stepGeo = new THREE.BoxGeometry(1.36, 0.18, 0.56);
   const frontWindowGeo = new THREE.BoxGeometry(0.82, 0.82, 0.1);
   const sideWindowGeo = new THREE.BoxGeometry(0.1, 0.82, 0.88);
-  const wallMatCache = new Map<string, THREE.MeshStandardMaterial>();
-  const roofMatCache = new Map<string, THREE.MeshStandardMaterial>();
 
-  const getCachedMat = (
-    cache: Map<string, THREE.MeshStandardMaterial>,
+  const stoneCastGeos: THREE.BufferGeometry[] = [];
+  const stoneReceiveGeos: THREE.BufferGeometry[] = [];
+  const trimGeos: THREE.BufferGeometry[] = [];
+  const windowGeos: THREE.BufferGeometry[] = [];
+  const chimneyGeos: THREE.BufferGeometry[] = [];
+  const wallGeosByColor = new Map<string, THREE.BufferGeometry[]>();
+  const roofGeosByColor = new Map<string, THREE.BufferGeometry[]>();
+
+  const pushToColorBucket = (
+    map: Map<string, THREE.BufferGeometry[]>,
     color: string,
-    roughness: number,
-  ): THREE.MeshStandardMaterial => {
-    const existing = cache.get(color);
-    if (existing) return existing;
-    const mat = new THREE.MeshStandardMaterial({
-      color,
-      roughness,
-      metalness: 0.04,
-      flatShading: true,
-    });
-    cache.set(color, mat);
-    return mat;
+    geometry: THREE.BufferGeometry,
+    matrix: THREE.Matrix4,
+  ): void => {
+    let bucket = map.get(color);
+    if (!bucket) {
+      bucket = [];
+      map.set(color, bucket);
+    }
+    pushTransformedGeometry(bucket, geometry, matrix);
   };
 
-  for (const [index, spec] of HOUSE_SPECS.entries()) {
-    const house = new THREE.Group();
-    house.name = `House_${index + 1}`;
+  const houseMatrix = new THREE.Matrix4();
+  const localMatrix = new THREE.Matrix4();
+  const worldMatrix = new THREE.Matrix4();
+  const housePos = new THREE.Vector3();
+  const localPos = new THREE.Vector3();
+  const houseQuat = new THREE.Quaternion();
+  const euler = new THREE.Euler();
+  const identityQuat = new THREE.Quaternion();
+  const one = new THREE.Vector3(1, 1, 1);
+
+  const composeWorld = (lx: number, ly: number, lz: number): THREE.Matrix4 => {
+    localPos.set(lx, ly, lz);
+    localMatrix.compose(localPos, identityQuat, one);
+    return worldMatrix.multiplyMatrices(houseMatrix, localMatrix);
+  };
+
+  for (const spec of HOUSE_SPECS) {
     const groundY = getTerrainHeight(spec.x, spec.z);
     const yaw = Math.atan2(spec.lookX - spec.x, spec.lookZ - spec.z);
 
-    house.position.set(spec.x, groundY, spec.z);
-    house.rotation.y = yaw;
+    housePos.set(spec.x, groundY, spec.z);
+    euler.set(0, yaw, 0);
+    houseQuat.setFromEuler(euler);
+    houseMatrix.compose(housePos, houseQuat, one);
 
     // Stone foundation plinth anchored into terrain so slopes never leave a corner floating
-    const plinth = new THREE.Mesh(
-      new THREE.BoxGeometry(spec.width + 0.36, 0.9, spec.depth + 0.36),
-      stoneMat,
-    );
-    plinth.position.set(0, -0.35, 0);
-    plinth.castShadow = true;
-    plinth.receiveShadow = true;
-    house.add(plinth);
+    const plinthGeo = new THREE.BoxGeometry(spec.width + 0.36, 0.9, spec.depth + 0.36);
+    pushTransformedGeometry(stoneCastGeos, plinthGeo, composeWorld(0, -0.35, 0));
+    plinthGeo.dispose();
 
     // Main walls
-    const wallMat = getCachedMat(wallMatCache, spec.wallColor, 0.88);
-    const walls = new THREE.Mesh(
-      new THREE.BoxGeometry(spec.width, spec.wallHeight, spec.depth),
-      wallMat,
+    const wallsGeo = new THREE.BoxGeometry(spec.width, spec.wallHeight, spec.depth);
+    pushToColorBucket(
+      wallGeosByColor,
+      spec.wallColor,
+      wallsGeo,
+      composeWorld(0, 0.1 + spec.wallHeight * 0.5, 0),
     );
-    walls.position.set(0, 0.1 + spec.wallHeight * 0.5, 0);
-    walls.castShadow = true;
-    walls.receiveShadow = true;
-    house.add(walls);
+    wallsGeo.dispose();
 
     // Gable roof
-    const roofMat = getCachedMat(roofMatCache, spec.roofColor, 0.78);
-    const roof = new THREE.Mesh(
-      createGableRoofGeometry(spec.width, spec.roofHeight, spec.depth),
-      roofMat,
+    const roofGeo = createGableRoofGeometry(spec.width, spec.roofHeight, spec.depth);
+    pushToColorBucket(
+      roofGeosByColor,
+      spec.roofColor,
+      roofGeo,
+      composeWorld(0, 0.1 + spec.wallHeight, 0),
     );
-    roof.position.set(0, 0.1 + spec.wallHeight, 0);
-    roof.castShadow = true;
-    roof.receiveShadow = true;
-    house.add(roof);
+    roofGeo.dispose();
 
     // Front door & doorstep (+Z local face)
     const frontZ = spec.depth * 0.5;
-    const door = new THREE.Mesh(doorGeo, trimMat);
-    door.position.set(0, 0.1 + 0.88, frontZ + 0.02);
-    house.add(door);
-
-    const step = new THREE.Mesh(stepGeo, stoneMat);
-    step.position.set(0, 0.09, frontZ + 0.3);
-    step.receiveShadow = true;
-    house.add(step);
+    pushTransformedGeometry(trimGeos, doorGeo, composeWorld(0, 0.1 + 0.88, frontZ + 0.02));
+    pushTransformedGeometry(stoneReceiveGeos, stepGeo, composeWorld(0, 0.09, frontZ + 0.3));
 
     // Front windows flanking the door
     const winY = 0.1 + spec.wallHeight * 0.54;
     for (const side of [-1, 1]) {
-      const frontWin = new THREE.Mesh(frontWindowGeo, windowMat);
-      frontWin.position.set(side * (spec.width * 0.29), winY, frontZ + 0.02);
-      house.add(frontWin);
+      pushTransformedGeometry(
+        windowGeos,
+        frontWindowGeo,
+        composeWorld(side * (spec.width * 0.29), winY, frontZ + 0.02),
+      );
     }
 
     // Side windows
     const sideX = spec.width * 0.5;
     for (const side of [-1, 1]) {
-      const sideWin = new THREE.Mesh(sideWindowGeo, windowMat);
-      sideWin.position.set(side * (sideX + 0.02), winY, 0);
-      house.add(sideWin);
+      pushTransformedGeometry(
+        windowGeos,
+        sideWindowGeo,
+        composeWorld(side * (sideX + 0.02), winY, 0),
+      );
     }
 
     // Optional brick chimney
     if (spec.hasChimney) {
       const chimneyH = spec.roofHeight + 0.75;
-      const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.56, chimneyH, 0.56), chimneyMat);
-      chimney.position.set(
-        spec.width * 0.24,
-        0.1 + spec.wallHeight + chimneyH * 0.42,
-        -spec.depth * 0.22,
+      const chimneyGeo = new THREE.BoxGeometry(0.56, chimneyH, 0.56);
+      pushTransformedGeometry(
+        chimneyGeos,
+        chimneyGeo,
+        composeWorld(
+          spec.width * 0.24,
+          0.1 + spec.wallHeight + chimneyH * 0.42,
+          -spec.depth * 0.22,
+        ),
       );
-      chimney.castShadow = true;
-      chimney.receiveShadow = true;
-      house.add(chimney);
+      chimneyGeo.dispose();
     }
-
-    group.add(house);
 
     const collisionRadius = Math.hypot(spec.width * 0.5, spec.depth * 0.5) * 0.82;
     colliders.push({ x: spec.x, z: spec.z, radius: collisionRadius });
     exclusionZones.push({ x: spec.x, z: spec.z, radius: collisionRadius + 2.8 });
+  }
+
+  doorGeo.dispose();
+  stepGeo.dispose();
+  frontWindowGeo.dispose();
+  sideWindowGeo.dispose();
+
+  const addMerged = (
+    geos: THREE.BufferGeometry[],
+    mat: THREE.Material,
+    castShadow: boolean,
+    receiveShadow: boolean,
+  ): void => {
+    const merged = mergeAndDisposeGeometries(geos);
+    if (!merged) return;
+    const mesh = new THREE.Mesh(merged, mat);
+    mesh.castShadow = castShadow;
+    mesh.receiveShadow = receiveShadow;
+    group.add(mesh);
+  };
+
+  addMerged(stoneCastGeos, stoneMat, true, true);
+  addMerged(stoneReceiveGeos, stoneMat, false, true);
+  addMerged(trimGeos, trimMat, false, false);
+  addMerged(windowGeos, windowMat, false, false);
+  addMerged(chimneyGeos, chimneyMat, true, true);
+
+  for (const [color, geos] of wallGeosByColor) {
+    const mat = new THREE.MeshStandardMaterial({
+      color,
+      roughness: 0.88,
+      metalness: 0.04,
+      flatShading: true,
+    });
+    addMerged(geos, mat, true, true);
+  }
+
+  for (const [color, geos] of roofGeosByColor) {
+    const mat = new THREE.MeshStandardMaterial({
+      color,
+      roughness: 0.78,
+      metalness: 0.04,
+      flatShading: true,
+    });
+    addMerged(geos, mat, true, true);
   }
 
   scene.add(group);

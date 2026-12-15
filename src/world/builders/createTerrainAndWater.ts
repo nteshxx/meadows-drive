@@ -5,12 +5,12 @@ export interface TerrainWaterRig {
   update: (elapsed: number, reducedMotion: boolean) => void;
 }
 
-/** Builds faceted low-poly vertex-colored grass/shore terrain and animated low-poly water. */
+/** Builds faceted low-poly vertex-colored grass/shore terrain and GPU-animated low-poly water. */
 export function createTerrainAndWater(scene: THREE.Scene): TerrainWaterRig {
   const group = new THREE.Group();
   group.name = 'TerrainAndWater';
 
-  const segments = 112;
+  const segments = 96;
   const baseGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, segments, segments);
   baseGeo.rotateX(-Math.PI / 2);
 
@@ -74,19 +74,14 @@ export function createTerrainAndWater(scene: THREE.Scene): TerrainWaterRig {
   terrainMesh.receiveShadow = true;
   group.add(terrainMesh);
 
-  // Faceted low-poly water plane covering the river & lake basin
-  const waterBase = new THREE.PlaneGeometry(88, WORLD_SIZE, 36, 92);
+  // Faceted low-poly water plane animated on GPU via vertex displacement + flatShading screen derivatives
+  const waterBase = new THREE.PlaneGeometry(70, WORLD_SIZE, 28, 76);
   waterBase.rotateX(-Math.PI / 2);
   const waterGeo = waterBase.toNonIndexed();
   waterBase.dispose();
   waterGeo.computeVertexNormals();
 
-  const waterPos = waterGeo.attributes.position;
-  const waterRestPositions = new Float32Array(waterPos?.array.length ?? 0);
-  if (waterPos?.array instanceof Float32Array) {
-    waterRestPositions.set(waterPos.array);
-  }
-
+  const waterUniforms = { uWaterTime: { value: 0 } };
   const waterMat = new THREE.MeshStandardMaterial({
     color: '#34aadc',
     emissive: '#0e496b',
@@ -98,6 +93,17 @@ export function createTerrainAndWater(scene: THREE.Scene): TerrainWaterRig {
     flatShading: true,
   });
 
+  waterMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uWaterTime = waterUniforms.uWaterTime;
+    shader.vertexShader = `uniform float uWaterTime;\n${shader.vertexShader}`.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+      transformed.y += sin(transformed.x * 0.45 + uWaterTime * 1.9) * 0.07
+                     + cos(transformed.z * 0.35 + uWaterTime * 1.4) * 0.06;`,
+    );
+  };
+  waterMat.customProgramCacheKey = () => 'low-poly-water-v1';
+
   const waterMesh = new THREE.Mesh(waterGeo, waterMat);
   waterMesh.position.set(-1.5, WATER_LEVEL, 0);
   waterMesh.receiveShadow = true;
@@ -107,19 +113,9 @@ export function createTerrainAndWater(scene: THREE.Scene): TerrainWaterRig {
 
   return {
     update(elapsed, reducedMotion) {
-      if (reducedMotion) return;
-      const positionAttr = waterGeo.attributes.position;
-      if (!positionAttr || !(positionAttr.array instanceof Float32Array)) return;
-
-      const arr = positionAttr.array;
-      for (let i = 0; i < arr.length; i += 3) {
-        const rx = waterRestPositions[i] ?? 0;
-        const rz = waterRestPositions[i + 2] ?? 0;
-        arr[i + 1] =
-          Math.sin(rx * 0.45 + elapsed * 1.9) * 0.07 + Math.cos(rz * 0.35 + elapsed * 1.4) * 0.06;
+      if (!reducedMotion) {
+        waterUniforms.uWaterTime.value = elapsed;
       }
-      positionAttr.needsUpdate = true;
-      waterGeo.computeVertexNormals();
     },
   };
 }

@@ -334,7 +334,7 @@ export function createFoliage(
     group.add(buildInstancedMesh(rockGeo, rockMat, rockMatrices, rockColors, true, true));
   }
   if (grassMatrices.length > 0) {
-    group.add(buildInstancedMesh(grassGeo, leafMat, grassMatrices, grassColors, false, true));
+    group.add(buildInstancedMesh(grassGeo, leafMat, grassMatrices, grassColors, false, false));
   }
 
   scene.add(group);

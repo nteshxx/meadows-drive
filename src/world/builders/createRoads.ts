@@ -11,6 +11,7 @@ import {
   ROAD_HALF_WIDTH,
   WEST_LOOP_SAMPLES,
 } from '../terrainMath';
+import { mergeAndDisposeGeometries } from './geometryMerge';
 
 function createRibbonGeometry(
   samples: RoadSample[],
@@ -154,16 +155,13 @@ function createLoopCurbGeometry(
   return geo;
 }
 
-function addDashedCenterLine(
-  parent: THREE.Group,
+function collectDashedCenterLineMatrices(
+  dashMatrices: THREE.Matrix4[],
   samples: RoadSample[],
   closed: boolean,
-  dashMaterial: THREE.Material,
   skipBridgeJunctions = false,
 ): void {
-  const dashGeo = new THREE.BoxGeometry(0.24, 0.035, 1.9);
   const segCount = closed ? samples.length : samples.length - 1;
-  const dashMatrices: THREE.Matrix4[] = [];
   const dummy = new THREE.Object3D();
 
   let distAccum = 0;
@@ -192,17 +190,6 @@ function addDashedCenterLine(
       dashMatrices.push(dummy.matrix.clone());
     }
   }
-
-  const instancedDashes = new THREE.InstancedMesh(dashGeo, dashMaterial, dashMatrices.length);
-  for (let i = 0; i < dashMatrices.length; i++) {
-    const matrix = dashMatrices[i];
-    if (matrix) instancedDashes.setMatrixAt(i, matrix);
-  }
-  instancedDashes.receiveShadow = true;
-  instancedDashes.instanceMatrix.needsUpdate = true;
-  instancedDashes.computeBoundingSphere();
-  instancedDashes.frustumCulled = false;
-  parent.add(instancedDashes);
 }
 
 interface CurveSample {
@@ -487,13 +474,18 @@ function createBridgeThroatFillGeometry(
 }
 
 function addBridgeStructure(
-  parent: THREE.Group,
-  concreteMat: THREE.Material,
-  railMat: THREE.Material,
-  roadMat: THREE.Material,
+  roadReceiverGeos: THREE.BufferGeometry[],
+  curbReceiverGeos: THREE.BufferGeometry[],
+  curbCasterGeos: THREE.BufferGeometry[],
+  railCasterGeos: THREE.BufferGeometry[],
 ): void {
   const archSpan = BRIDGE_ARCH_END_X - BRIDGE_ARCH_START_X;
   const railZ = ROAD_HALF_WIDTH + 0.25;
+  const matrix = new THREE.Matrix4();
+  const quat = new THREE.Quaternion();
+  const euler = new THREE.Euler();
+  const pos = new THREE.Vector3();
+  const one = new THREE.Vector3(1, 1, 1);
 
   // Continuous bridge deck under-slab across the full arch span
   const deckSteps = 22;
@@ -507,15 +499,13 @@ function addBridgeStructure(
     const segLen = Math.hypot(x1 - x0, y1 - y0) + 0.06;
     const tilt = Math.atan2(y1 - y0, x1 - x0);
 
-    const deckSlab = new THREE.Mesh(
-      new THREE.BoxGeometry(segLen, 0.42, (ROAD_HALF_WIDTH + CURB_WIDTH) * 2),
-      concreteMat,
-    );
-    deckSlab.position.set(mx, my - 0.21, 0);
-    deckSlab.rotation.z = tilt;
-    deckSlab.castShadow = true;
-    deckSlab.receiveShadow = true;
-    parent.add(deckSlab);
+    const deckGeo = new THREE.BoxGeometry(segLen, 0.42, (ROAD_HALF_WIDTH + CURB_WIDTH) * 2);
+    pos.set(mx, my - 0.21, 0);
+    euler.set(0, 0, tilt);
+    quat.setFromEuler(euler);
+    matrix.compose(pos, quat, one);
+    deckGeo.applyMatrix4(matrix);
+    curbCasterGeos.push(deckGeo);
   }
 
   // Straight bridge parapets between the flared T-junction wing walls
@@ -533,15 +523,15 @@ function addBridgeStructure(
     const my = (y0 + y1) * 0.5;
     const segLen = Math.hypot(x1 - x0, y1 - y0) + 0.05;
     const tilt = Math.atan2(y1 - y0, x1 - x0);
+    euler.set(0, 0, tilt);
+    quat.setFromEuler(euler);
 
-    const parapetGeo = new THREE.BoxGeometry(segLen, 0.58, 0.34);
     for (const side of [-1, 1]) {
-      const parapet = new THREE.Mesh(parapetGeo, railMat);
-      parapet.position.set(mx, my + 0.28, side * railZ);
-      parapet.rotation.z = tilt;
-      parapet.castShadow = true;
-      parapet.receiveShadow = true;
-      parent.add(parapet);
+      const parapetGeo = new THREE.BoxGeometry(segLen, 0.58, 0.34);
+      pos.set(mx, my + 0.28, side * railZ);
+      matrix.compose(pos, quat, one);
+      parapetGeo.applyMatrix4(matrix);
+      railCasterGeos.push(parapetGeo);
     }
   }
 
@@ -578,34 +568,11 @@ function addBridgeStructure(
         14,
       );
 
-      const wallMesh = new THREE.Mesh(createCurvedWingWallGeometry(curve), railMat);
-      wallMesh.castShadow = true;
-      wallMesh.receiveShadow = true;
-      parent.add(wallMesh);
-
-      const curvedWhiteStrip = new THREE.Mesh(
-        createCurvedWhiteStripGeometry(curve, side, junction.dirToLoop, 0.01),
-        concreteMat,
-      );
-      curvedWhiteStrip.receiveShadow = true;
-      parent.add(curvedWhiteStrip);
-
-      const apronSkirt = new THREE.Mesh(
-        createApronSkirtGeometry(curve, side, junction.dirToLoop, 0.01),
-        concreteMat,
-      );
-      apronSkirt.castShadow = true;
-      apronSkirt.receiveShadow = true;
-      parent.add(apronSkirt);
-
-      const throatFill = new THREE.Mesh(
-        createBridgeThroatFillGeometry(curve, side, junction.dirToLoop, 0.03),
-        roadMat,
-      );
-      throatFill.receiveShadow = true;
-      parent.add(throatFill);
-
-      const junctionFill = new THREE.Mesh(
+      railCasterGeos.push(createCurvedWingWallGeometry(curve));
+      curbReceiverGeos.push(createCurvedWhiteStripGeometry(curve, side, junction.dirToLoop, 0.01));
+      curbCasterGeos.push(createApronSkirtGeometry(curve, side, junction.dirToLoop, 0.01));
+      roadReceiverGeos.push(createBridgeThroatFillGeometry(curve, side, junction.dirToLoop, 0.03));
+      roadReceiverGeos.push(
         createJunctionRoadFillGeometry(
           curve,
           junction.samples,
@@ -614,31 +581,28 @@ function addBridgeStructure(
           junction.dirToLoop,
           0.03,
         ),
-        roadMat,
       );
-      junctionFill.receiveShadow = true;
-      parent.add(junctionFill);
     }
   }
 
   // Concrete support pillars anchored into the riverbed
   const pillarFractions = [0.24, 0.5, 0.76];
+  quat.identity();
   for (const f of pillarFractions) {
     const px = BRIDGE_ARCH_START_X + archSpan * f;
     const deckY = getBridgeDeckY(px);
     const pillarHeight = deckY + 2.8;
-    const pillarGeo = new THREE.CylinderGeometry(0.48, 0.62, pillarHeight, 6);
     for (const pz of [-2.8, 2.8]) {
-      const pillar = new THREE.Mesh(pillarGeo, concreteMat);
-      pillar.position.set(px, deckY - pillarHeight * 0.5 - 0.2, pz);
-      pillar.castShadow = true;
-      pillar.receiveShadow = true;
-      parent.add(pillar);
+      const pillarGeo = new THREE.CylinderGeometry(0.48, 0.62, pillarHeight, 6);
+      pos.set(px, deckY - pillarHeight * 0.5 - 0.2, pz);
+      matrix.compose(pos, quat, one);
+      pillarGeo.applyMatrix4(matrix);
+      curbCasterGeos.push(pillarGeo);
     }
   }
 }
 
-/** Builds concrete road loops, raised light-concrete curbs, dashed markings, and the river bridge. */
+/** Builds merged concrete road loops, raised light-concrete curbs, dashed markings, and the river bridge. */
 export function createRoads(scene: THREE.Scene): void {
   const group = new THREE.Group();
   group.name = 'Roads';
@@ -673,6 +637,12 @@ export function createRoads(scene: THREE.Scene): void {
     polygonOffsetUnits: -2,
   });
 
+  const roadReceiverGeos: THREE.BufferGeometry[] = [];
+  const curbReceiverGeos: THREE.BufferGeometry[] = [];
+  const curbCasterGeos: THREE.BufferGeometry[] = [];
+  const railCasterGeos: THREE.BufferGeometry[] = [];
+  const dashMatrices: THREE.Matrix4[] = [];
+
   const flareZLimit = ROAD_HALF_WIDTH + 0.25 + BRIDGE_FLARE_LEN;
 
   const loopConfigs: { samples: RoadSample[]; isEastLoop: boolean }[] = [
@@ -682,31 +652,22 @@ export function createRoads(scene: THREE.Scene): void {
 
   for (const cfg of loopConfigs) {
     for (const side of [-1, 1] as const) {
-      const curbMesh = new THREE.Mesh(
+      curbReceiverGeos.push(
         createLoopCurbGeometry(cfg.samples, cfg.isEastLoop, side, flareZLimit, 0.01),
-        curbMat,
       );
-      curbMesh.receiveShadow = true;
-      group.add(curbMesh);
     }
 
-    const surfaceMesh = new THREE.Mesh(
+    roadReceiverGeos.push(
       createRibbonGeometry(cfg.samples, true, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, 0.03),
-      roadMat,
     );
-    surfaceMesh.receiveShadow = true;
-    group.add(surfaceMesh);
 
-    addDashedCenterLine(group, cfg.samples, true, dashMat);
+    collectDashedCenterLineMatrices(dashMatrices, cfg.samples, true);
   }
 
-  // Bridge road surface across full span + bridge curb only along arched span
-  const bridgeSurface = new THREE.Mesh(
+  // Bridge road surface across full span + bridge curb along straight span
+  roadReceiverGeos.push(
     createRibbonGeometry(BRIDGE_SAMPLES, false, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, 0.03),
-    roadMat,
   );
-  bridgeSurface.receiveShadow = true;
-  group.add(bridgeSurface);
 
   const straightStart = BRIDGE_ARCH_START_X + BRIDGE_FLARE_LEN;
   const straightEnd = BRIDGE_ARCH_END_X - BRIDGE_FLARE_LEN;
@@ -723,7 +684,7 @@ export function createRoads(scene: THREE.Scene): void {
       isBridge: true,
     });
   }
-  const bridgeCurb = new THREE.Mesh(
+  curbReceiverGeos.push(
     createRibbonGeometry(
       bridgeCurbSamples,
       false,
@@ -731,13 +692,42 @@ export function createRoads(scene: THREE.Scene): void {
       ROAD_HALF_WIDTH + CURB_WIDTH,
       0.01,
     ),
-    curbMat,
   );
-  bridgeCurb.receiveShadow = true;
-  group.add(bridgeCurb);
 
-  addDashedCenterLine(group, BRIDGE_SAMPLES, false, dashMat, true);
-  addBridgeStructure(group, curbMat, roadMat, roadMat);
+  collectDashedCenterLineMatrices(dashMatrices, BRIDGE_SAMPLES, false, true);
+  addBridgeStructure(roadReceiverGeos, curbReceiverGeos, curbCasterGeos, railCasterGeos);
+
+  const addMergedMesh = (
+    geos: THREE.BufferGeometry[],
+    mat: THREE.Material,
+    castShadow: boolean,
+  ): void => {
+    const merged = mergeAndDisposeGeometries(geos);
+    if (!merged) return;
+    const mesh = new THREE.Mesh(merged, mat);
+    mesh.castShadow = castShadow;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  };
+
+  addMergedMesh(roadReceiverGeos, roadMat, false);
+  addMergedMesh(curbReceiverGeos, curbMat, false);
+  addMergedMesh(curbCasterGeos, curbMat, true);
+  addMergedMesh(railCasterGeos, roadMat, true);
+
+  if (dashMatrices.length > 0) {
+    const dashGeo = new THREE.BoxGeometry(0.24, 0.035, 1.9);
+    const instancedDashes = new THREE.InstancedMesh(dashGeo, dashMat, dashMatrices.length);
+    for (let i = 0; i < dashMatrices.length; i++) {
+      const m = dashMatrices[i];
+      if (m) instancedDashes.setMatrixAt(i, m);
+    }
+    instancedDashes.receiveShadow = true;
+    instancedDashes.instanceMatrix.needsUpdate = true;
+    instancedDashes.computeBoundingSphere();
+    instancedDashes.frustumCulled = false;
+    group.add(instancedDashes);
+  }
 
   scene.add(group);
 }

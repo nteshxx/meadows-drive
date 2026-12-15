@@ -23,10 +23,11 @@ export function createEnvironment(scene: THREE.Scene): EnvironmentRig {
   const sunLight = new THREE.DirectionalLight('#fff2d6', 2.25);
   sunLight.position.set(48, 68, 34);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(2048, 2048);
+  sunLight.shadow.mapSize.set(1024, 1024);
   sunLight.shadow.camera.near = 10;
   sunLight.shadow.camera.far = 185;
-  const shadowSpan = 56;
+  const shadowSpan = 52;
+  const shadowTexelSize = (shadowSpan * 2) / 1024;
   sunLight.shadow.camera.left = -shadowSpan;
   sunLight.shadow.camera.right = shadowSpan;
   sunLight.shadow.camera.top = shadowSpan;
@@ -88,12 +89,21 @@ export function createEnvironment(scene: THREE.Scene): EnvironmentRig {
 
   scene.add(group);
 
+  let lastShadowX = Number.NaN;
+  let lastShadowZ = Number.NaN;
+
   return {
     update(elapsed, carX, carZ, reducedMotion) {
-      // Keep directional shadow frustum centered around the car for crisp close shadows
-      sunLight.target.position.set(carX, 0, carZ);
-      sunLight.position.set(carX + 48, 68, carZ + 34);
-      sunLight.target.updateMatrixWorld();
+      // Snap shadow frustum center to shadow texels to prevent shadow shimmer and redundant updates
+      const snappedX = Math.round(carX / shadowTexelSize) * shadowTexelSize;
+      const snappedZ = Math.round(carZ / shadowTexelSize) * shadowTexelSize;
+      if (snappedX !== lastShadowX || snappedZ !== lastShadowZ) {
+        lastShadowX = snappedX;
+        lastShadowZ = snappedZ;
+        sunLight.target.position.set(snappedX, 0, snappedZ);
+        sunLight.position.set(snappedX + 48, 68, snappedZ + 34);
+        sunLight.target.updateMatrixWorld();
+      }
 
       if (!reducedMotion) {
         for (const c of clouds) {
