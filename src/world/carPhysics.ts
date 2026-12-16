@@ -477,21 +477,39 @@ export function stepCarPhysics(
   state.surface = finalSurface.surface;
   const groundY = finalSurface.y;
 
+  // Sample ground heights around wheelbase for surface normal & slope alignment
+  const refY = state.grounded ? groundY : state.y;
+  const frontY = getDriveableSurfaceHeight(state.x + fx * 1.4, state.z + fz * 1.4, refY).y;
+  const backY = getDriveableSurfaceHeight(state.x - fx * 1.4, state.z - fz * 1.4, refY).y;
+  const rightY = getDriveableSurfaceHeight(state.x + rx * 0.9, state.z + rz * 0.9, refY).y;
+  const leftY = getDriveableSurfaceHeight(state.x - rx * 0.9, state.z - rz * 0.9, refY).y;
+
+  const slopeFx = (frontY - backY) / 2.8;
+  const slopeRx = (rightY - leftY) / 1.8;
+  const nVecX = -(fx * slopeFx + rx * slopeRx);
+  const nVecZ = -(fz * slopeFx + rz * slopeRx);
+  const nLen = Math.hypot(nVecX, 1, nVecZ) || 1;
+  const snx = nVecX / nLen;
+  const sny = 1 / nLen;
+  const snz = nVecZ / nLen;
+  const tangentVy = -(state.vx * snx + state.vz * snz) / sny;
+
   // Vertical motion with ballistic gravity, crest launch, surface-normal landing & spring rebound
   if (state.grounded) {
     const predictedY = state.y + state.vy * clampedDt - 0.5 * GRAVITY * clampedDt * clampedDt;
-    if (groundY < predictedY - AIR_DETACH_DROP) {
-      state.grounded = false;
-      state.y += state.vy * clampedDt - 0.5 * GRAVITY * clampedDt * clampedDt;
+    if (groundY < predictedY) {
+      // Surface drops faster than gravity can pull the car down (convex crest or cliff)
+      state.y = predictedY;
       state.vy -= GRAVITY * clampedDt;
-    } else {
-      state.y += (groundY - state.y) * Math.min(1, clampedDt * 24);
-      if (groundY > state.y) {
-        // Prevent high-speed uphill slopes from sinking the chassis into the road deck
-        state.y = Math.max(state.y, groundY - 0.04);
+      if (state.y - groundY > AIR_DETACH_DROP) {
+        state.grounded = false;
       }
-      const instantVy = Math.max(-20, Math.min(22, (state.y - prevY) / clampedDt));
-      state.vy += (instantVy - state.vy) * Math.min(1, clampedDt * 18);
+    } else {
+      state.y = groundY;
+      const stepVy = (state.y - prevY) / clampedDt;
+      const minVy = tangentVy - 0.5;
+      const maxVy = Math.max(0, tangentVy) + 0.5;
+      state.vy = Math.max(-28, Math.min(22, Math.max(minVy, Math.min(maxVy, stepVy))));
     }
   } else {
     // True ballistic fall under gravity with subtle air resistance
@@ -500,23 +518,8 @@ export function stepCarPhysics(
     state.vy *= Math.max(0, 1 - 0.04 * clampedDt);
   }
 
-  // Sample ground heights around wheelbase for surface normal & slope alignment
-  const frontY = getDriveableSurfaceHeight(state.x + fx * 1.4, state.z + fz * 1.4, state.y).y;
-  const backY = getDriveableSurfaceHeight(state.x - fx * 1.4, state.z - fz * 1.4, state.y).y;
-  const rightY = getDriveableSurfaceHeight(state.x + rx * 0.9, state.z + rz * 0.9, state.y).y;
-  const leftY = getDriveableSurfaceHeight(state.x - rx * 0.9, state.z - rz * 0.9, state.y).y;
-
   if (!state.grounded && state.y <= groundY) {
-    // Compute surface normal at landing spot to resolve normal impact vs downslope carry
-    const slopeFx = (frontY - backY) / 2.8;
-    const slopeRx = (rightY - leftY) / 1.8;
-    const nVecX = -(fx * slopeFx + rx * slopeRx);
-    const nVecZ = -(fz * slopeFx + rz * slopeRx);
-    const nLen = Math.hypot(nVecX, 1, nVecZ) || 1;
-    const snx = nVecX / nLen;
-    const sny = 1 / nLen;
-    const snz = nVecZ / nLen;
-
+    // Resolve normal impact vs downslope velocity carry at landing spot
     const normalImpact = Math.max(0, -(state.vx * snx + state.vy * sny + state.vz * snz));
     state.y = groundY;
 
@@ -551,12 +554,15 @@ export function stepCarPhysics(
       state.bodyPitch -= Math.min(0.16, normalImpact * 0.0095);
     }
 
-    // Real physical rebound bounce on heavy vertical impacts, otherwise settle onto suspension
+    // Real physical rebound bounce on heavy vertical impacts, otherwise settle onto slope tangent velocity
     if (normalImpact > 6.5) {
-      state.vy = Math.min(4.2, (normalImpact - 5.5) * 0.24);
+      state.vy = Math.max(
+        -28,
+        Math.min(22, tangentVy + Math.min(4.2, (normalImpact - 5.5) * 0.24) * sny),
+      );
       state.grounded = false;
     } else {
-      state.vy = 0;
+      state.vy = Math.max(-28, Math.min(22, tangentVy));
       state.grounded = true;
     }
   }

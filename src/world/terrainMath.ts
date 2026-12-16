@@ -885,7 +885,7 @@ function queryRoadGrid(
         }
 
         const edgeDist = dist - s.halfWidth;
-        const vertPenalty = referenceY !== undefined && Math.abs(segY - referenceY) > 3.0 ? 2.5 : 0;
+        const vertPenalty = referenceY !== undefined && Math.abs(segY - referenceY) > 3.0 ? 25 : 0;
 
         // Prioritize bridges/tunnels when overlapping a flat junction at edge, otherwise smallest edge clearance
         const score = edgeDist + vertPenalty - (s.isBridge || s.isTunnel ? 0.05 : 0);
