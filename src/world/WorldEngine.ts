@@ -492,7 +492,7 @@ export class WorldEngine {
         baseHeight: 2.5,
         tunnelHeight: 2.05,
         aheadDist: 4.5,
-        fovBoost: 4.6,
+        fovBoost: 2.3,
       };
     }
     if (this.cameraMode === 'far') {
@@ -502,7 +502,7 @@ export class WorldEngine {
         baseHeight: 6.2,
         tunnelHeight: 2.75,
         aheadDist: 3.4,
-        fovBoost: 3.6,
+        fovBoost: 1.8,
       };
     }
     return {
@@ -511,7 +511,7 @@ export class WorldEngine {
       baseHeight: 4.6,
       tunnelHeight: 2.45,
       aheadDist: 3.8,
-      fovBoost: 4.2,
+      fovBoost: 2.1,
     };
   }
 
@@ -559,8 +559,8 @@ export class WorldEngine {
       (Math.abs(this.carState.z - TUNNEL_Z) < 6.0 &&
         Math.abs(this.carState.x) < TUNNEL_PORTAL_HALF_X + 10);
 
-    // Subtle speed pullback (reduced by ~60% so speeding cars stay nicely framed)
-    const speedPullback = Math.min(1.1, Math.abs(this.carState.speed) * 0.018);
+    // Subtle speed pullback (reduced by 50% so speeding cars stay tightly framed)
+    const speedPullback = Math.min(0.55, Math.abs(this.carState.speed) * 0.009);
     const backDist =
       (inOrEnteringTunnel ? preset.tunnelBackDist : preset.backDist) +
       speedPullback * (inOrEnteringTunnel ? 0.35 : 1);
@@ -663,7 +663,7 @@ export class WorldEngine {
     }
 
     this.computeDesiredCamera();
-    const followRate = this.isDraggingCamera ? 24 : 7.5;
+    const followRate = this.isDraggingCamera ? 24 : 10.5;
     const camFollow =
       reducedMotion || this.cameraMode === 'hood' ? 1 : 1 - Math.exp(-followRate * dt);
     this.camPos.lerp(this.desiredCamPos, camFollow);
@@ -677,7 +677,7 @@ export class WorldEngine {
       this.cameraMode === 'overhead'
         ? 0
         : this.cameraMode === 'hood'
-          ? 3.8
+          ? 1.9
           : this.getChasePreset().fovBoost;
     const targetFov = !reducedMotion ? 54 + speedRatio * fovBoost : 54;
     if (Math.abs(targetFov - this.camera.fov) > 0.02) {
