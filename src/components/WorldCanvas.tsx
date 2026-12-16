@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import type { CameraMode, TelemetrySnapshot, WorldControlsApi } from '../types/world';
+import type { CameraMode, CarModelId, TelemetrySnapshot, WorldControlsApi } from '../types/world';
 import { WorldEngine } from '../world/WorldEngine';
 
 interface WorldCanvasProps {
   onTelemetry: (telemetry: TelemetrySnapshot) => void;
-  onPose?: (x: number, z: number, heading: number) => void;
   onCameraModeChange: (mode: CameraMode) => void;
   onMuteChange: (muted: boolean) => void;
+  onCarModelChange: (model: CarModelId) => void;
   onReady: (api: WorldControlsApi | null) => void;
   onFirstFrame: () => void;
 }
@@ -14,18 +14,18 @@ interface WorldCanvasProps {
 /** Mounts and disposes the Three.js open-world engine cleanly inside React StrictMode. */
 export function WorldCanvas({
   onTelemetry,
-  onPose,
   onCameraModeChange,
   onMuteChange,
+  onCarModelChange,
   onReady,
   onFirstFrame,
 }: WorldCanvasProps) {
   const containerRef = useRef<HTMLElement | null>(null);
   const callbacksRef = useRef({
     onTelemetry,
-    onPose,
     onCameraModeChange,
     onMuteChange,
+    onCarModelChange,
     onReady,
     onFirstFrame,
   });
@@ -34,13 +34,13 @@ export function WorldCanvas({
   useEffect(() => {
     callbacksRef.current = {
       onTelemetry,
-      onPose,
       onCameraModeChange,
       onMuteChange,
+      onCarModelChange,
       onReady,
       onFirstFrame,
     };
-  }, [onTelemetry, onPose, onCameraModeChange, onMuteChange, onReady, onFirstFrame]);
+  }, [onTelemetry, onCameraModeChange, onMuteChange, onCarModelChange, onReady, onFirstFrame]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -52,15 +52,16 @@ export function WorldCanvas({
       engine = new WorldEngine({
         container,
         onTelemetry: (snapshot) => callbacksRef.current.onTelemetry(snapshot),
-        onPose: (x, z, heading) => callbacksRef.current.onPose?.(x, z, heading),
         onCameraModeChange: (mode) => callbacksRef.current.onCameraModeChange(mode),
         onMuteChange: (muted) => callbacksRef.current.onMuteChange(muted),
+        onCarModelChange: (model) => callbacksRef.current.onCarModelChange(model),
       });
 
       callbacksRef.current.onReady({
         resetCar: () => engine?.resetCar(),
         toggleCamera: () => engine?.toggleCameraMode(),
         toggleMute: () => engine?.toggleMute(),
+        setCarModel: (model) => engine?.setCarModel(model),
         setTouchControl: (control, active) => engine?.setTouchControl(control, active),
         setTouchSteer: (axis) => engine?.setTouchSteer(axis),
       });

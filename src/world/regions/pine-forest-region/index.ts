@@ -6,30 +6,25 @@ import {
   type PropPlacement,
   type RockPlacement,
 } from '../../shared/foliageFactory';
-import { mergeAndDisposeGeometries } from '../../shared/geometryMerge';
+import { addMergedMesh } from '../../shared/geometryMerge';
 import {
   buildInstancedDashes,
   collectDashedLineMatrices,
   createCurbGeometry,
   createRibbonGeometry,
+  isCurbInsideRoad,
 } from '../../shared/roadBuilder';
 import {
   createSeededRandom,
   getRoadProximity,
   getTerrainHeight,
+  NORTH_WEST_CONNECTOR_SAMPLES,
   PINE_FOREST_LOOP_SAMPLES,
-  PINE_JUNCTION_POINT,
   ROAD_HALF_WIDTH,
-  TUNNEL_Z,
+  TUNNEL_WEST_APPROACH_SAMPLES,
   WATER_LEVEL,
 } from '../../terrainMath';
 import type { RegionDefinition } from '../types';
-
-function nearPoint(x: number, z: number, px: number, pz: number, radius: number): boolean {
-  const dx = x - px;
-  const dz = z - pz;
-  return dx * dx + dz * dz <= radius * radius;
-}
 
 export const pineForestRegion: RegionDefinition = {
   id: 'pine-forest',
@@ -69,7 +64,6 @@ export const pineForestRegion: RegionDefinition = {
       polygonOffsetUnits: -2,
     });
 
-    const [px, pz] = PINE_JUNCTION_POINT;
     const roadGeos: THREE.BufferGeometry[] = [
       createRibbonGeometry(
         PINE_FOREST_LOOP_SAMPLES,
@@ -89,29 +83,30 @@ export const pineForestRegion: RegionDefinition = {
         -1,
         0.01,
         (a, b) =>
-          nearPoint(a.x, a.z, px, pz, ROAD_HALF_WIDTH + 1.2) ||
-          nearPoint(b.x, b.z, px, pz, ROAD_HALF_WIDTH + 1.2) ||
-          nearPoint(a.x, a.z, -44, TUNNEL_Z, ROAD_HALF_WIDTH + 1.6) ||
-          nearPoint(b.x, b.z, -44, TUNNEL_Z, ROAD_HALF_WIDTH + 1.6),
+          isCurbInsideRoad(
+            a,
+            b,
+            -1,
+            ROAD_HALF_WIDTH,
+            NORTH_WEST_CONNECTOR_SAMPLES,
+            ROAD_HALF_WIDTH,
+          ) ||
+          isCurbInsideRoad(
+            a,
+            b,
+            -1,
+            ROAD_HALF_WIDTH,
+            TUNNEL_WEST_APPROACH_SAMPLES,
+            ROAD_HALF_WIDTH,
+          ),
       ),
     ];
 
     const dashMatrices: THREE.Matrix4[] = [];
     collectDashedLineMatrices(dashMatrices, PINE_FOREST_LOOP_SAMPLES, true);
 
-    const roadMerged = mergeAndDisposeGeometries(roadGeos);
-    if (roadMerged) {
-      const mesh = new THREE.Mesh(roadMerged, roadMat);
-      mesh.receiveShadow = true;
-      group.add(mesh);
-    }
-
-    const curbMerged = mergeAndDisposeGeometries(curbGeos);
-    if (curbMerged) {
-      const mesh = new THREE.Mesh(curbMerged, curbMat);
-      mesh.receiveShadow = true;
-      group.add(mesh);
-    }
+    addMergedMesh(group, roadGeos, roadMat, false);
+    addMergedMesh(group, curbGeos, curbMat, false);
 
     const dashes = buildInstancedDashes(dashMatrices, dashMat);
     if (dashes) group.add(dashes);

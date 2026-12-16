@@ -6,6 +6,8 @@ export type SurfaceType =
 
 export type CameraMode = 'chase' | 'overhead';
 
+export type CarModelId = 'sport-coupe' | 'rally-hatch' | 'roadster' | 'offroad-4x4';
+
 export interface TelemetrySnapshot {
   speedKmh: number;
   surface: SurfaceType;
@@ -39,6 +41,8 @@ export interface CarState {
   roll: number;
   bodyPitch: number;
   bodyRoll: number;
+  suspensionY: number;
+  suspensionVel: number;
   isBraking: boolean;
   surface: SurfaceType;
 }
@@ -65,12 +69,27 @@ export interface CircleCollider {
   x: number;
   z: number;
   radius: number;
+  minY?: number;
+  maxY?: number;
+}
+
+export interface WallCollider {
+  ax: number;
+  ay: number;
+  az: number;
+  bx: number;
+  by: number;
+  bz: number;
+  halfThickness: number;
+  minYOffset?: number;
+  maxYOffset?: number;
 }
 
 export interface WorldControlsApi {
   resetCar: () => void;
   toggleCamera: () => void;
   toggleMute: () => void;
+  setCarModel: (model: CarModelId) => void;
   setTouchControl: (control: keyof Omit<DriveInput, 'steerAxis'>, active: boolean) => void;
   setTouchSteer: (axis: number) => void;
 }
@@ -78,7 +97,7 @@ export interface WorldControlsApi {
 export interface WorldEngineOptions {
   container: HTMLElement;
   onTelemetry: (telemetry: TelemetrySnapshot) => void;
-  onPose?: (x: number, z: number, heading: number) => void;
   onCameraModeChange: (mode: CameraMode) => void;
   onMuteChange: (muted: boolean) => void;
+  onCarModelChange?: (model: CarModelId) => void;
 }

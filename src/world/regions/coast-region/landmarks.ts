@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { CircleCollider } from '../../../types/world';
 import { getTerrainHeight, LIGHTHOUSE_HEADLAND } from '../../terrainMath';
 
-export interface CoastLandmarksRig {
+interface CoastLandmarksRig {
   colliders: CircleCollider[];
   update: (elapsed: number, reducedMotion: boolean) => void;
 }

@@ -1,16 +1,21 @@
 import * as THREE from 'three';
-import type { RoadSample } from '../../../types/world';
-import { mergeAndDisposeGeometries } from '../../shared/geometryMerge';
+import type { CircleCollider, RoadSample, WallCollider } from '../../../types/world';
+import { addMergedMesh } from '../../shared/geometryMerge';
 import {
   buildInstancedDashes,
+  clipRoadSegmentAtZ,
   collectDashedLineMatrices,
+  createCurbGeometry,
   createRibbonGeometry,
+  getRoadPointAtZ,
+  isCurbInsideRoad,
 } from '../../shared/roadBuilder';
 import {
   BRIDGE_ARCH_END_X,
   BRIDGE_ARCH_START_X,
   BRIDGE_FLARE_LEN,
   BRIDGE_SAMPLES,
+  COVERED_BRIDGE_SAMPLES,
   CURB_WIDTH,
   EAST_LOOP_SAMPLES,
   getBridgeDeckY,
@@ -18,38 +23,13 @@ import {
   WEST_LOOP_SAMPLES,
 } from '../../terrainMath';
 
-function lerpSample(a: RoadSample, b: RoadSample, t: number): RoadSample {
-  const tx = a.tx + (b.tx - a.tx) * t;
-  const tz = a.tz + (b.tz - a.tz) * t;
-  const len = Math.hypot(tx, tz) || 1;
-  return {
-    x: a.x + (b.x - a.x) * t,
-    z: a.z + (b.z - a.z) * t,
-    y: a.y + (b.y - a.y) * t,
-    tx: tx / len,
-    tz: tz / len,
-    isBridge: a.isBridge && b.isBridge,
-  };
-}
-
 function getLoopPointAtZ(samples: RoadSample[], isEastLoop: boolean, zTarget: number): RoadSample {
-  const count = samples.length;
-  for (let i = 0; i < count; i++) {
-    const a = samples[i];
-    const b = samples[(i + 1) % count];
-    if (!a || !b) continue;
-    const onRiverHalf = isEastLoop ? a.x < 30 && b.x < 30 : a.x > -30 && b.x > -30;
-    if (!onRiverHalf) continue;
-
-    if ((a.z <= zTarget && b.z >= zTarget) || (a.z >= zTarget && b.z <= zTarget)) {
-      const dz = b.z - a.z;
-      const t = dz !== 0 ? (zTarget - a.z) / dz : 0;
-      return lerpSample(a, b, Math.max(0, Math.min(1, t)));
-    }
-  }
-  const fallback = samples[0];
+  const pt = getRoadPointAtZ(samples, true, zTarget, (a, b) =>
+    isEastLoop ? a.x < 30 && b.x < 30 : a.x > -30 && b.x > -30,
+  );
   return (
-    fallback ?? {
+    pt ??
+    samples[0] ?? {
       x: isEastLoop ? 18 : -20,
       z: zTarget,
       y: getBridgeDeckY(BRIDGE_ARCH_END_X),
@@ -58,96 +38,6 @@ function getLoopPointAtZ(samples: RoadSample[], isEastLoop: boolean, zTarget: nu
       isBridge: false,
     }
   );
-}
-
-function createLoopCurbGeometry(
-  samples: RoadSample[],
-  isEastLoop: boolean,
-  side: -1 | 1,
-  flareZLimit: number,
-  yOffset: number,
-): THREE.BufferGeometry {
-  const count = samples.length;
-  const positions: number[] = [];
-  const indices: number[] = [];
-  const innerOffset = side * ROAD_HALF_WIDTH;
-  const outerOffset = side * (ROAD_HALF_WIDTH + CURB_WIDTH);
-  const leftOffset = Math.min(innerOffset, outerOffset);
-  const rightOffset = Math.max(innerOffset, outerOffset);
-  const connectorOpeningZ = ROAD_HALF_WIDTH + 0.35;
-
-  const pushPair = (s: RoadSample): void => {
-    const nx = -s.tz;
-    const nz = s.tx;
-    const y = s.y + yOffset;
-    positions.push(s.x + nx * leftOffset, y, s.z + nz * leftOffset);
-    positions.push(s.x + nx * rightOffset, y, s.z + nz * rightOffset);
-  };
-
-  for (let i = 0; i < count; i++) {
-    const rawA = samples[i];
-    const rawB = samples[(i + 1) % count];
-    if (!rawA || !rawB) continue;
-
-    let a = rawA;
-    let b = rawB;
-
-    // On the river-facing side (+1), clip/omit curb segments inside the bridge T-junction opening
-    if (side === 1) {
-      const onRiverHalf = isEastLoop ? a.x < 30 && b.x < 30 : a.x > -30 && b.x > -30;
-      if (onRiverHalf) {
-        const aIn = Math.abs(a.z) < flareZLimit;
-        const bIn = Math.abs(b.z) < flareZLimit;
-        if (aIn && bIn) continue;
-
-        if (aIn && !bIn && b.z !== a.z) {
-          const zBound = Math.sign(b.z) * flareZLimit;
-          a = lerpSample(a, b, (zBound - a.z) / (b.z - a.z));
-        } else if (!aIn && bIn && b.z !== a.z) {
-          const zBound = Math.sign(a.z) * flareZLimit;
-          b = lerpSample(a, b, (zBound - a.z) / (b.z - a.z));
-        }
-      }
-    } else {
-      // On the outer side (-1), clip curb opening where East/West highway connectors branch off
-      const onOuterHalf = isEastLoop ? a.x > 52 && b.x > 52 : a.x < -52 && b.x < -52;
-      if (onOuterHalf) {
-        const aIn = Math.abs(a.z) < connectorOpeningZ;
-        const bIn = Math.abs(b.z) < connectorOpeningZ;
-        if (aIn && bIn) continue;
-
-        if (aIn && !bIn && b.z !== a.z) {
-          const zBound = Math.sign(b.z) * connectorOpeningZ;
-          a = lerpSample(a, b, (zBound - a.z) / (b.z - a.z));
-        } else if (!aIn && bIn && b.z !== a.z) {
-          const zBound = Math.sign(a.z) * connectorOpeningZ;
-          b = lerpSample(a, b, (zBound - a.z) / (b.z - a.z));
-        }
-      }
-
-      // Open outer curb where the north covered bridge spur leaves the loop
-      const spurX = isEastLoop ? 34 : -36;
-      const spurZ = isEastLoop ? -50 : -48;
-      if (
-        (a.x - spurX) ** 2 + (a.z - spurZ) ** 2 < 24 ||
-        (b.x - spurX) ** 2 + (b.z - spurZ) ** 2 < 24
-      ) {
-        continue;
-      }
-    }
-
-    const base = positions.length / 3;
-    pushPair(a);
-    pushPair(b);
-    indices.push(base, base + 1, base + 2);
-    indices.push(base + 1, base + 3, base + 2);
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-  return geo;
 }
 
 interface CurveSample {
@@ -253,10 +143,14 @@ function createCurvedWhiteStripGeometry(
   return geo;
 }
 
-function createCurvedWingWallGeometry(curve: CurveSample[]): THREE.BufferGeometry {
+function createCurvedWingWallGeometry(
+  curve: CurveSample[],
+  wallColliders: WallCollider[],
+): THREE.BufferGeometry {
   const halfThick = 0.17;
   const positions: number[] = [];
   const indices: number[] = [];
+  const centers: { x: number; y: number; z: number }[] = [];
 
   for (let i = 0; i < curve.length; i++) {
     const p = curve[i];
@@ -272,10 +166,29 @@ function createCurvedWingWallGeometry(curve: CurveSample[]): THREE.BufferGeometr
     const bottomY = p.y - 0.04;
     const topY = p.y + wallHeight;
 
+    centers.push({ x: cx, y: p.y, z: cz });
     positions.push(cx - nx * halfThick, bottomY, cz - nz * halfThick);
     positions.push(cx + nx * halfThick, bottomY, cz + nz * halfThick);
     positions.push(cx - nx * halfThick, topY, cz - nz * halfThick);
     positions.push(cx + nx * halfThick, topY, cz + nz * halfThick);
+  }
+
+  // Only emit wall colliders along the raised wing-wall portion (where wallHeight > 0.15)
+  for (let i = 0; i < centers.length - 1; i++) {
+    const tMid = (i + 0.5) / (centers.length - 1);
+    if (0.57 * (1 - tMid) + 0.03 * tMid < 0.15) continue;
+    const ca = centers[i];
+    const cb = centers[i + 1];
+    if (!ca || !cb) continue;
+    wallColliders.push({
+      ax: ca.x,
+      ay: ca.y,
+      az: ca.z,
+      bx: cb.x,
+      by: cb.y,
+      bz: cb.z,
+      halfThickness: halfThick,
+    });
   }
 
   for (let i = 0; i < curve.length - 1; i++) {
@@ -436,6 +349,8 @@ function addBridgeStructure(
   curbReceiverGeos: THREE.BufferGeometry[],
   curbCasterGeos: THREE.BufferGeometry[],
   railCasterGeos: THREE.BufferGeometry[],
+  colliders: CircleCollider[],
+  wallColliders: WallCollider[],
 ): void {
   const archSpan = BRIDGE_ARCH_END_X - BRIDGE_ARCH_START_X;
   const railZ = ROAD_HALF_WIDTH + 0.25;
@@ -490,6 +405,15 @@ function addBridgeStructure(
       matrix.compose(pos, quat, one);
       parapetGeo.applyMatrix4(matrix);
       railCasterGeos.push(parapetGeo);
+      wallColliders.push({
+        ax: x0,
+        ay: y0,
+        az: side * railZ,
+        bx: x1,
+        by: y1,
+        bz: side * railZ,
+        halfThickness: 0.17,
+      });
     }
   }
 
@@ -526,7 +450,7 @@ function addBridgeStructure(
         14,
       );
 
-      railCasterGeos.push(createCurvedWingWallGeometry(curve));
+      railCasterGeos.push(createCurvedWingWallGeometry(curve, wallColliders));
       curbReceiverGeos.push(createCurvedWhiteStripGeometry(curve, side, junction.dirToLoop, 0.01));
       curbCasterGeos.push(createApronSkirtGeometry(curve, side, junction.dirToLoop, 0.01));
       roadReceiverGeos.push(createBridgeThroatFillGeometry(curve, side, junction.dirToLoop, 0.03));
@@ -556,14 +480,26 @@ function addBridgeStructure(
       matrix.compose(pos, quat, one);
       pillarGeo.applyMatrix4(matrix);
       curbCasterGeos.push(pillarGeo);
+      colliders.push({
+        x: px,
+        z: pz,
+        radius: 0.62,
+        minY: -3.0,
+        maxY: deckY - 1.35,
+      });
     }
   }
 }
 
 /** Builds merged concrete road loops, raised light-concrete curbs, dashed markings, and the river bridge. */
-export function createRoads(scene: THREE.Scene): void {
+export function createRoads(scene: THREE.Scene): {
+  colliders: CircleCollider[];
+  wallColliders: WallCollider[];
+} {
   const group = new THREE.Group();
   group.name = 'Roads';
+  const colliders: CircleCollider[] = [];
+  const wallColliders: WallCollider[] = [];
 
   const roadMat = new THREE.MeshStandardMaterial({
     color: '#7f868e',
@@ -608,12 +544,39 @@ export function createRoads(scene: THREE.Scene): void {
     { samples: WEST_LOOP_SAMPLES, isEastLoop: false },
   ];
 
+  const connectorOpeningZ = ROAD_HALF_WIDTH + 0.35;
   for (const cfg of loopConfigs) {
-    for (const side of [-1, 1] as const) {
-      curbReceiverGeos.push(
-        createLoopCurbGeometry(cfg.samples, cfg.isEastLoop, side, flareZLimit, 0.01),
-      );
-    }
+    const skipOuterSpur = (a: RoadSample, b: RoadSample): boolean =>
+      isCurbInsideRoad(a, b, -1, ROAD_HALF_WIDTH, COVERED_BRIDGE_SAMPLES, ROAD_HALF_WIDTH);
+
+    curbReceiverGeos.push(
+      createCurbGeometry(
+        cfg.samples,
+        true,
+        ROAD_HALF_WIDTH,
+        1,
+        0.01,
+        undefined,
+        CURB_WIDTH,
+        (a, b) => {
+          const onRiverHalf = cfg.isEastLoop ? a.x < 30 && b.x < 30 : a.x > -30 && b.x > -30;
+          return onRiverHalf ? clipRoadSegmentAtZ(a, b, flareZLimit) : [a, b];
+        },
+      ),
+      createCurbGeometry(
+        cfg.samples,
+        true,
+        ROAD_HALF_WIDTH,
+        -1,
+        0.01,
+        skipOuterSpur,
+        CURB_WIDTH,
+        (a, b) => {
+          const onOuterHalf = cfg.isEastLoop ? a.x > 52 && b.x > 52 : a.x < -52 && b.x < -52;
+          return onOuterHalf ? clipRoadSegmentAtZ(a, b, connectorOpeningZ) : [a, b];
+        },
+      ),
+    );
 
     roadReceiverGeos.push(
       createRibbonGeometry(cfg.samples, true, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, 0.03),
@@ -657,25 +620,19 @@ export function createRoads(scene: THREE.Scene): void {
   collectDashedLineMatrices(dashMatrices, BRIDGE_SAMPLES, false, {
     skipSample: (mx) => mx < BRIDGE_ARCH_START_X || mx > BRIDGE_ARCH_END_X,
   });
-  addBridgeStructure(roadReceiverGeos, curbReceiverGeos, curbCasterGeos, railCasterGeos);
+  addBridgeStructure(
+    roadReceiverGeos,
+    curbReceiverGeos,
+    curbCasterGeos,
+    railCasterGeos,
+    colliders,
+    wallColliders,
+  );
 
-  const addMergedMesh = (
-    geos: THREE.BufferGeometry[],
-    mat: THREE.Material,
-    castShadow: boolean,
-  ): void => {
-    const merged = mergeAndDisposeGeometries(geos);
-    if (!merged) return;
-    const mesh = new THREE.Mesh(merged, mat);
-    mesh.castShadow = castShadow;
-    mesh.receiveShadow = true;
-    group.add(mesh);
-  };
-
-  addMergedMesh(roadReceiverGeos, roadMat, false);
-  addMergedMesh(curbReceiverGeos, curbMat, false);
-  addMergedMesh(curbCasterGeos, curbMat, true);
-  addMergedMesh(railCasterGeos, roadMat, true);
+  addMergedMesh(group, roadReceiverGeos, roadMat, false);
+  addMergedMesh(group, curbReceiverGeos, curbMat, false);
+  addMergedMesh(group, curbCasterGeos, curbMat, true);
+  addMergedMesh(group, railCasterGeos, roadMat, true);
 
   const instancedDashes = buildInstancedDashes(dashMatrices, dashMat);
   if (instancedDashes) {
@@ -683,4 +640,5 @@ export function createRoads(scene: THREE.Scene): void {
   }
 
   scene.add(group);
+  return { colliders, wallColliders };
 }

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { CircleCollider } from '../../../types/world';
 import { buildMarketStalls, buildVillageBuildings } from '../../shared/buildingFactory';
 import { buildInstancedMesh, buildRocks, type RockPlacement } from '../../shared/foliageFactory';
-import { mergeAndDisposeGeometries } from '../../shared/geometryMerge';
+import { addMergedMesh } from '../../shared/geometryMerge';
 import {
   clipRoadSegmentAtZ,
   createCurbGeometry,
@@ -351,19 +351,8 @@ export const lakeRegion: RegionDefinition = {
 
     addCobblestoneConnectorGeometry(plazaGeos, curbGeos);
 
-    const mergedCobble = mergeAndDisposeGeometries(plazaGeos, true);
-    if (mergedCobble) {
-      const mesh = new THREE.Mesh(mergedCobble, cobbleMat);
-      mesh.receiveShadow = true;
-      group.add(mesh);
-    }
-
-    const mergedCurbs = mergeAndDisposeGeometries(curbGeos);
-    if (mergedCurbs) {
-      const mesh = new THREE.Mesh(mergedCurbs, curbMat);
-      mesh.receiveShadow = true;
-      group.add(mesh);
-    }
+    addMergedMesh(group, plazaGeos, cobbleMat, false, true, true);
+    addMergedMesh(group, curbGeos, curbMat, false);
 
     // Clustered Lakeside Cottages framing the cobblestone village streets & plaza
     const houseColliders = buildVillageBuildings(group, [
@@ -561,6 +550,7 @@ export const lakeRegion: RegionDefinition = {
 
     return {
       colliders,
+      wallColliders: landmarks.wallColliders,
       update(elapsed, _carX, _carZ, reducedMotion) {
         landmarks.update(elapsed, reducedMotion);
       },

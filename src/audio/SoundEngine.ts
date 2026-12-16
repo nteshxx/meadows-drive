@@ -1,34 +1,17 @@
 import { Howl, Howler } from 'howler';
-import type { RegionId, SurfaceType } from '../types/world';
+import type { SurfaceType } from '../types/world';
 import { MAX_SPEED_KMH } from '../world/carPhysics';
 
 const SAMPLE_RATE = 22050;
 const MAX_SPEED_MPS = MAX_SPEED_KMH / 3.6;
 
-type SurfaceAudioGroup = 'pavement' | 'cobblestone' | 'meadow' | 'sand' | 'snow' | 'shore';
-type AmbientAudioGroup = 'meadows' | 'coast' | 'wind';
-
-const SURFACE_GROUP_MAP: Record<SurfaceType, SurfaceAudioGroup> = {
-  road: 'pavement',
-  highway: 'pavement',
-  bridge: 'pavement',
-  tunnel: 'pavement',
-  cobblestone: 'cobblestone',
-  meadow: 'meadow',
-  sand: 'sand',
-  snow: 'snow',
-  shore: 'shore',
-};
-
-const REGION_AMBIENT_MAP: Record<RegionId, AmbientAudioGroup> = {
-  meadows: 'meadows',
-  lake: 'meadows',
-  highway: 'wind',
-  coast: 'coast',
-  mountains: 'wind',
-  'pine-forest': 'wind',
-  snow: 'wind',
-};
+const HARD_SKID_SURFACES: ReadonlySet<SurfaceType> = new Set([
+  'road',
+  'highway',
+  'bridge',
+  'tunnel',
+  'cobblestone',
+]);
 
 function encodeWavBlobUrl(samples: Float32Array, sampleRate = SAMPLE_RATE): string {
   const numSamples = samples.length;
@@ -79,7 +62,6 @@ function makeSeamlessNoiseBuffer(
   seed: number,
   lowpassAlpha: number,
   highpassAlpha = 0,
-  modFreqHz = 0,
 ): Float32Array {
   const len = Math.floor(SAMPLE_RATE * durationSec);
   const fadeLen = Math.floor(len * 0.15);
@@ -97,10 +79,6 @@ function makeSeamlessNoiseBuffer(
       hp = highpassAlpha * (hp + sample - prevIn);
       prevIn = sample;
       sample = hp;
-    }
-    if (modFreqHz > 0) {
-      const t = i / SAMPLE_RATE;
-      sample *= 0.65 + 0.35 * Math.sin(Math.PI * 2 * modFreqHz * t);
     }
     raw[i] = sample;
   }
@@ -140,37 +118,6 @@ function makeEngineBuffer(): Float32Array {
   return out;
 }
 
-/** Generates gentle birdsong & meadow breeze loop. */
-function makeMeadowAmbienceBuffer(): Float32Array {
-  const duration = 3.2;
-  const out = makeSeamlessNoiseBuffer(duration, 2109, 0.035);
-  for (let i = 0; i < out.length; i++) out[i] = (out[i] ?? 0) * 0.22;
-
-  const chirps = [
-    { start: 0.25, dur: 0.14, f0: 2100, f1: 2850 },
-    { start: 0.44, dur: 0.11, f0: 2550, f1: 2250 },
-    { start: 1.35, dur: 0.16, f0: 1950, f1: 2700 },
-    { start: 2.3, dur: 0.13, f0: 2350, f1: 3100 },
-    { start: 2.48, dur: 0.12, f0: 2700, f1: 2400 },
-  ];
-
-  for (const c of chirps) {
-    const startIdx = Math.floor(c.start * SAMPLE_RATE);
-    const count = Math.floor(c.dur * SAMPLE_RATE);
-    let phase = 0;
-    for (let j = 0; j < count; j++) {
-      const idx = startIdx + j;
-      if (idx >= out.length) break;
-      const u = j / count;
-      const freq = c.f0 + (c.f1 - c.f0) * u;
-      phase += (Math.PI * 2 * freq) / SAMPLE_RATE;
-      const env = Math.sin(Math.PI * u) ** 1.5;
-      out[idx] = Math.max(-0.9, Math.min(0.9, (out[idx] ?? 0) + Math.sin(phase) * env * 0.18));
-    }
-  }
-  return out;
-}
-
 /** Generates a punchy low-end collision thud one-shot. */
 function makeImpactBuffer(): Float32Array {
   const len = Math.floor(SAMPLE_RATE * 0.28);
@@ -191,24 +138,8 @@ function makeImpactBuffer(): Float32Array {
 export class SoundEngine {
   private readonly blobUrls: string[] = [];
   private readonly engineHowl: Howl;
-  private readonly surfaceHowls: Record<SurfaceAudioGroup, Howl>;
-  private readonly ambientHowls: Record<AmbientAudioGroup, Howl>;
   private readonly skidHowl: Howl;
   private readonly impactHowl: Howl;
-
-  private readonly surfaceVolumes: Record<SurfaceAudioGroup, number> = {
-    pavement: 0,
-    cobblestone: 0,
-    meadow: 0,
-    sand: 0,
-    snow: 0,
-    shore: 0,
-  };
-  private readonly ambientVolumes: Record<AmbientAudioGroup, number> = {
-    meadows: 0,
-    coast: 0,
-    wind: 0,
-  };
 
   private started = false;
   private muted = false;
@@ -237,27 +168,11 @@ export class SoundEngine {
         src: [url],
         format: ['wav'],
         loop: false,
-        volume: 0.45,
+        volume: 0.16,
       });
     };
 
     this.engineHowl = createLoop(makeEngineBuffer(), 0.75);
-
-    this.surfaceHowls = {
-      pavement: createLoop(makeSeamlessNoiseBuffer(1.6, 101, 0.08, 0.85)),
-      cobblestone: createLoop(makeSeamlessNoiseBuffer(1.4, 202, 0.14, 0, 11)),
-      meadow: createLoop(makeSeamlessNoiseBuffer(1.6, 303, 0.24, 0.72)),
-      sand: createLoop(makeSeamlessNoiseBuffer(1.6, 404, 0.42, 0.65)),
-      snow: createLoop(makeSeamlessNoiseBuffer(1.6, 505, 0.34, 0.8)),
-      shore: createLoop(makeSeamlessNoiseBuffer(1.6, 606, 0.55, 0.5)),
-    };
-
-    this.ambientHowls = {
-      meadows: createLoop(makeMeadowAmbienceBuffer()),
-      coast: createLoop(makeSeamlessNoiseBuffer(3.2, 707, 0.045, 0, 0.3125)),
-      wind: createLoop(makeSeamlessNoiseBuffer(2.6, 808, 0.032, 0, 0.3846)),
-    };
-
     this.skidHowl = createLoop(makeSeamlessNoiseBuffer(1.2, 909, 0.55, 0.92));
     this.impactHowl = createOneShot(makeImpactBuffer());
   }
@@ -281,21 +196,19 @@ export class SoundEngine {
     Howler.mute(this.muted || this.hidden);
   }
 
-  /** Unlocks and starts background audio loops on first user gesture. */
+  /** Unlocks and starts active audio loops on first user gesture. */
   public unlock(): void {
     if (this.disposed || this.started) return;
     this.started = true;
     this.engineHowl.play();
     this.skidHowl.play();
-    for (const h of Object.values(this.surfaceHowls)) h.play();
-    for (const h of Object.values(this.ambientHowls)) h.play();
   }
 
   public playImpact(elapsed: number, intensity = 1): void {
     if (this.disposed || !this.started || this.muted || this.hidden) return;
     if (elapsed - this.lastImpactAt < 0.22) return;
     this.lastImpactAt = elapsed;
-    this.impactHowl.volume(Math.min(0.55, 0.2 + intensity * 0.32));
+    this.impactHowl.volume(Math.min(0.18, 0.06 + intensity * 0.11));
     this.impactHowl.play();
   }
 
@@ -304,7 +217,6 @@ export class SoundEngine {
     throttleActive: boolean,
     isBraking: boolean,
     surface: SurfaceType,
-    region: RegionId,
     dt: number,
     grounded = true,
     driftIntensity = 0,
@@ -314,48 +226,21 @@ export class SoundEngine {
     const absSpeed = Math.abs(speedMps);
     const speedNorm = Math.min(1, absSpeed / MAX_SPEED_MPS);
 
-    // Engine hum pitch & volume
+    // Engine hum pitch & volume (primary foreground sound, boosted under throttle acceleration)
     const targetEngineRate =
       0.72 + speedNorm * 1.15 + (throttleActive ? 0.08 : 0) + driftIntensity * 0.1;
-    const targetEngineVol = 0.08 + speedNorm * 0.16 + (throttleActive ? 0.05 : 0);
+    const targetEngineVol = 0.14 + speedNorm * 0.22 + (throttleActive ? 0.08 : 0);
     this.engineHowl.rate(targetEngineRate);
     this.engineHowl.volume(targetEngineVol);
 
-    // Crossfade active tire/surface loop (silent while airborne)
-    const activeSurface = SURFACE_GROUP_MAP[surface];
-    const blend = 1 - Math.exp(-8 * dt);
-    const moveFactor = grounded ? Math.min(1, absSpeed / 10) : 0;
-
-    for (const key of Object.keys(this.surfaceHowls) as SurfaceAudioGroup[]) {
-      const target = key === activeSurface ? moveFactor * (key === 'pavement' ? 0.14 : 0.22) : 0;
-      const next = this.surfaceVolumes[key] + (target - this.surfaceVolumes[key]) * blend;
-      this.surfaceVolumes[key] = next;
-      const howl = this.surfaceHowls[key];
-      howl.volume(next);
-      if (key === activeSurface) {
-        howl.rate(0.85 + speedNorm * 0.45);
-      }
-    }
-
-    // Tire skid sound from braking and lateral drift slip
+    // Subtle tire skid sound from braking and lateral drift slip (kept below engine level)
     const brakeSkid =
-      grounded && isBraking && absSpeed > 6 ? Math.min(0.2, (absSpeed - 6) * 0.012) : 0;
-    const surfaceSkidScale =
-      activeSurface === 'pavement' || activeSurface === 'cobblestone' ? 1 : 0.45;
-    const driftSkid = grounded ? driftIntensity * 0.24 * surfaceSkidScale : 0;
+      grounded && isBraking && absSpeed > 6 ? Math.min(0.075, (absSpeed - 6) * 0.0045) : 0;
+    const surfaceSkidScale = HARD_SKID_SURFACES.has(surface) ? 1 : 0.45;
+    const driftSkid = grounded ? driftIntensity * 0.085 * surfaceSkidScale : 0;
     const targetSkid = Math.max(brakeSkid, driftSkid);
     this.skidVolume += (targetSkid - this.skidVolume) * (1 - Math.exp(-12 * dt));
     this.skidHowl.volume(this.skidVolume);
-
-    // Crossfade regional ambient soundscape
-    const activeAmbient = REGION_AMBIENT_MAP[region];
-    const ambBlend = 1 - Math.exp(-2.2 * dt);
-    for (const key of Object.keys(this.ambientHowls) as AmbientAudioGroup[]) {
-      const target = key === activeAmbient ? (key === 'coast' ? 0.16 : 0.13) : 0;
-      const next = this.ambientVolumes[key] + (target - this.ambientVolumes[key]) * ambBlend;
-      this.ambientVolumes[key] = next;
-      this.ambientHowls[key].volume(next);
-    }
   }
 
   public dispose(): void {
@@ -365,8 +250,6 @@ export class SoundEngine {
     this.engineHowl.unload();
     this.skidHowl.unload();
     this.impactHowl.unload();
-    for (const h of Object.values(this.surfaceHowls)) h.unload();
-    for (const h of Object.values(this.ambientHowls)) h.unload();
     for (const url of this.blobUrls) URL.revokeObjectURL(url);
     this.blobUrls.length = 0;
   }

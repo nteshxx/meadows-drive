@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import type { CircleCollider } from '../../../types/world';
-import { mergeAndDisposeGeometries, pushTransformedGeometry } from '../../shared/geometryMerge';
+import { addMergedMesh, pushTransformedGeometry } from '../../shared/geometryMerge';
 import { getTerrainHeight } from '../../terrainMath';
 
-export interface HousesResult {
+interface HousesResult {
   colliders: CircleCollider[];
   exclusionZones: CircleCollider[];
 }
@@ -382,25 +382,11 @@ export function createHouses(scene: THREE.Scene): HousesResult {
   frontWindowGeo.dispose();
   sideWindowGeo.dispose();
 
-  const addMerged = (
-    geos: THREE.BufferGeometry[],
-    mat: THREE.Material,
-    castShadow: boolean,
-    receiveShadow: boolean,
-  ): void => {
-    const merged = mergeAndDisposeGeometries(geos);
-    if (!merged) return;
-    const mesh = new THREE.Mesh(merged, mat);
-    mesh.castShadow = castShadow;
-    mesh.receiveShadow = receiveShadow;
-    group.add(mesh);
-  };
-
-  addMerged(stoneCastGeos, stoneMat, true, true);
-  addMerged(stoneReceiveGeos, stoneMat, false, true);
-  addMerged(trimGeos, trimMat, false, false);
-  addMerged(windowGeos, windowMat, false, false);
-  addMerged(chimneyGeos, chimneyMat, true, true);
+  addMergedMesh(group, stoneCastGeos, stoneMat, true, true);
+  addMergedMesh(group, stoneReceiveGeos, stoneMat, false, true);
+  addMergedMesh(group, trimGeos, trimMat, false, false);
+  addMergedMesh(group, windowGeos, windowMat, false, false);
+  addMergedMesh(group, chimneyGeos, chimneyMat, true, true);
 
   for (const [color, geos] of wallGeosByColor) {
     const mat = new THREE.MeshStandardMaterial({
@@ -409,7 +395,7 @@ export function createHouses(scene: THREE.Scene): HousesResult {
       metalness: 0.04,
       flatShading: true,
     });
-    addMerged(geos, mat, true, true);
+    addMergedMesh(group, geos, mat, true, true);
   }
 
   for (const [color, geos] of roofGeosByColor) {
@@ -419,7 +405,7 @@ export function createHouses(scene: THREE.Scene): HousesResult {
       metalness: 0.04,
       flatShading: true,
     });
-    addMerged(geos, mat, true, true);
+    addMergedMesh(group, geos, mat, true, true);
   }
 
   scene.add(group);

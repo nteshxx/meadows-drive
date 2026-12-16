@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import type { RoadSample } from '../../../types/world';
-import { mergeAndDisposeGeometries } from '../../shared/geometryMerge';
+import type { CircleCollider, RoadSample, WallCollider } from '../../../types/world';
+import { buildInstancedMesh } from '../../shared/foliageFactory';
+import { addMergedMesh } from '../../shared/geometryMerge';
 import {
   addGuardrailAlongSamples,
   addSplineBridgeSupports,
@@ -10,36 +11,28 @@ import {
   createCurbGeometry,
   createRibbonGeometry,
   createSolidStripeGeometry,
+  isCurbInsideRoad,
+  minDistSqToSamples,
 } from '../../shared/roadBuilder';
 import { buildHighwayGantries } from '../../shared/signageBuilder';
 import {
+  COASTAL_LOOP_SAMPLES,
   EAST_CONNECTOR_SAMPLES,
   HIGHWAY_HALF_WIDTH,
   HIGHWAY_RING_SAMPLES,
+  isNearPoint,
   MOUNTAIN_BRIDGE_SAMPLES,
+  MOUNTAIN_SWITCHBACK_SAMPLES,
   NORTH_EAST_CONNECTOR_SAMPLES,
   NORTH_WEST_CONNECTOR_SAMPLES,
+  PINE_FOREST_LOOP_SAMPLES,
   ROAD_HALF_WIDTH,
+  SNOW_LOOP_SAMPLES,
   SOUTH_CONNECTOR_SAMPLES,
   WEST_CONNECTOR_SAMPLES,
 } from '../../terrainMath';
 import type { RegionDefinition } from '../types';
 import { HIGHWAY_GANTRY_SPECS } from './signs';
-
-function isNearPoint(s: RoadSample, px: number, pz: number, radius: number): boolean {
-  const dx = s.x - px;
-  const dz = s.z - pz;
-  return dx * dx + dz * dz <= radius * radius;
-}
-
-function minDistSqToSamples(samples: readonly RoadSample[], x: number, z: number): number {
-  let best = Infinity;
-  for (const s of samples) {
-    const dSq = (s.x - x) ** 2 + (s.z - z) ** 2;
-    if (dSq < best) best = dSq;
-  }
-  return best;
-}
 
 function isNearAnyJunction(
   a: RoadSample,
@@ -48,7 +41,7 @@ function isNearAnyJunction(
   radius: number,
 ): boolean {
   for (const [jx, jz] of junctions) {
-    if (isNearPoint(a, jx, jz, radius) || isNearPoint(b, jx, jz, radius)) {
+    if (isNearPoint(a.x, a.z, jx, jz, radius) || isNearPoint(b.x, b.z, jx, jz, radius)) {
       return true;
     }
   }
@@ -205,8 +198,19 @@ export const highwayNetworkRegion: RegionDefinition = {
       ),
     );
 
+    const colliders: CircleCollider[] = [];
+    const wallColliders: WallCollider[] = [];
+
     // Highway bridge decks, piers, and guardrails over river crossings + outer curves
-    addSplineBridgeSupports(HIGHWAY_RING_SAMPLES, true, HIGHWAY_HALF_WIDTH, slabGeos, slabGeos);
+    addSplineBridgeSupports(
+      HIGHWAY_RING_SAMPLES,
+      true,
+      HIGHWAY_HALF_WIDTH,
+      slabGeos,
+      slabGeos,
+      undefined,
+      colliders,
+    );
 
     addGuardrailAlongSamples(
       railGeos,
@@ -215,6 +219,7 @@ export const highwayNetworkRegion: RegionDefinition = {
       true,
       HIGHWAY_HALF_WIDTH + 0.25,
       (a, b) => a.isBridge && b.isBridge,
+      wallColliders,
     );
     addGuardrailAlongSamples(
       railGeos,
@@ -223,22 +228,17 @@ export const highwayNetworkRegion: RegionDefinition = {
       true,
       -(HIGHWAY_HALF_WIDTH + 0.25),
       (a, b) => a.isBridge && b.isBridge,
+      wallColliders,
     );
 
     // 2-Lane Connector Roads (asphalt tucked cleanly beneath highway/loop; curbs & dashes clipped at junctions)
     const hwyEdgeDistSq = (HIGHWAY_HALF_WIDTH + 0.15) ** 2;
-    const isCurbInsideHighway = (a: RoadSample, b: RoadSample, side: -1 | 1): boolean => {
-      const check = (s: RoadSample): boolean => {
-        const cx = s.x + -s.tz * side * ROAD_HALF_WIDTH;
-        const cz = s.z + s.tx * side * ROAD_HALF_WIDTH;
-        return minDistSqToSamples(HIGHWAY_RING_SAMPLES, cx, cz) < hwyEdgeDistSq;
-      };
-      return check(a) || check(b);
-    };
+    const roadEdgeDistSq = (ROAD_HALF_WIDTH + 0.25) ** 2;
 
     const connectorGroups: {
       samples: readonly RoadSample[];
       insideJunction: (x: number, z: number) => boolean;
+      targetSamples?: readonly RoadSample[];
       clipCurbByHighway?: boolean;
     }[] = [
       {
@@ -247,33 +247,51 @@ export const highwayNetworkRegion: RegionDefinition = {
       },
       {
         samples: WEST_CONNECTOR_SAMPLES,
-        insideJunction: (x) => x > -68.5 || Math.abs(x + 142) < HIGHWAY_HALF_WIDTH + 0.4,
+        insideJunction: (x, z) =>
+          x > -68.5 ||
+          Math.abs(x + 142) < HIGHWAY_HALF_WIDTH + 0.4 ||
+          minDistSqToSamples(SNOW_LOOP_SAMPLES, x, z) < roadEdgeDistSq,
+        targetSamples: SNOW_LOOP_SAMPLES,
       },
       {
         samples: NORTH_EAST_CONNECTOR_SAMPLES,
-        insideJunction: (x, z) => minDistSqToSamples(HIGHWAY_RING_SAMPLES, x, z) < hwyEdgeDistSq,
+        insideJunction: (x, z) =>
+          minDistSqToSamples(HIGHWAY_RING_SAMPLES, x, z) < hwyEdgeDistSq ||
+          minDistSqToSamples(MOUNTAIN_SWITCHBACK_SAMPLES, x, z) < roadEdgeDistSq,
         clipCurbByHighway: true,
+        targetSamples: MOUNTAIN_SWITCHBACK_SAMPLES,
       },
       {
         samples: NORTH_WEST_CONNECTOR_SAMPLES,
-        insideJunction: (x, z) => minDistSqToSamples(HIGHWAY_RING_SAMPLES, x, z) < hwyEdgeDistSq,
+        insideJunction: (x, z) =>
+          minDistSqToSamples(HIGHWAY_RING_SAMPLES, x, z) < hwyEdgeDistSq ||
+          minDistSqToSamples(PINE_FOREST_LOOP_SAMPLES, x, z) < roadEdgeDistSq,
         clipCurbByHighway: true,
+        targetSamples: PINE_FOREST_LOOP_SAMPLES,
       },
       {
         samples: SOUTH_CONNECTOR_SAMPLES,
-        insideJunction: (x, z) => minDistSqToSamples(HIGHWAY_RING_SAMPLES, x, z) < hwyEdgeDistSq,
+        insideJunction: (x, z) =>
+          minDistSqToSamples(HIGHWAY_RING_SAMPLES, x, z) < hwyEdgeDistSq ||
+          minDistSqToSamples(COASTAL_LOOP_SAMPLES, x, z) < roadEdgeDistSq,
         clipCurbByHighway: true,
+        targetSamples: COASTAL_LOOP_SAMPLES,
       },
     ];
 
     for (const cfg of connectorGroups) {
       roadGeos.push(
-        createRibbonGeometry(cfg.samples, false, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, 0.026),
+        createRibbonGeometry(cfg.samples, false, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, 0.025),
       );
-      const makeSkipCurb = (side: -1 | 1) => (a: RoadSample, b: RoadSample) =>
-        cfg.clipCurbByHighway
-          ? isCurbInsideHighway(a, b, side)
-          : cfg.insideJunction(a.x, a.z) || cfg.insideJunction(b.x, b.z);
+      const makeSkipCurb = (side: -1 | 1) => (a: RoadSample, b: RoadSample) => {
+        if (cfg.clipCurbByHighway && isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, HIGHWAY_RING_SAMPLES, HIGHWAY_HALF_WIDTH)) {
+          return true;
+        }
+        if (cfg.targetSamples && isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, cfg.targetSamples, ROAD_HALF_WIDTH)) {
+          return true;
+        }
+        return !cfg.clipCurbByHighway && (cfg.insideJunction(a.x, a.z) || cfg.insideJunction(b.x, b.z));
+      };
       curbGeos.push(
         createCurbGeometry(cfg.samples, false, ROAD_HALF_WIDTH, -1, 0.01, makeSkipCurb(-1)),
         createCurbGeometry(cfg.samples, false, ROAD_HALF_WIDTH, 1, 0.01, makeSkipCurb(1)),
@@ -286,25 +304,12 @@ export const highwayNetworkRegion: RegionDefinition = {
       });
     }
 
-    const addMerged = (
-      geos: THREE.BufferGeometry[],
-      mat: THREE.Material,
-      castShadow: boolean,
-    ): void => {
-      const merged = mergeAndDisposeGeometries(geos);
-      if (!merged) return;
-      const mesh = new THREE.Mesh(merged, mat);
-      mesh.castShadow = castShadow;
-      mesh.receiveShadow = true;
-      group.add(mesh);
-    };
-
-    addMerged(highwayGeos, highwayMat, false);
-    addMerged(roadGeos, roadMat, false);
-    addMerged(curbGeos, curbMat, false);
-    addMerged(slabGeos, curbMat, true);
-    addMerged(yellowLineGeos, yellowLineMat, false);
-    addMerged(railGeos, railMat, true);
+    addMergedMesh(group, highwayGeos, highwayMat, false);
+    addMergedMesh(group, roadGeos, roadMat, false);
+    addMergedMesh(group, curbGeos, curbMat, false);
+    addMergedMesh(group, slabGeos, curbMat, true);
+    addMergedMesh(group, yellowLineGeos, yellowLineMat, false);
+    addMergedMesh(group, railGeos, railMat, true);
 
     const whiteDashes = buildInstancedDashes(whiteDashMatrices, whiteDashMat, 2.2, 0.22);
     if (whiteDashes) group.add(whiteDashes);
@@ -314,22 +319,13 @@ export const highwayNetworkRegion: RegionDefinition = {
 
     if (postMatrices.length > 0) {
       const postGeo = new THREE.CylinderGeometry(0.08, 0.09, 0.68, 6);
-      const postsMesh = new THREE.InstancedMesh(postGeo, railMat, postMatrices.length);
-      for (let i = 0; i < postMatrices.length; i++) {
-        const m = postMatrices[i];
-        if (m) postsMesh.setMatrixAt(i, m);
-      }
-      postsMesh.castShadow = true;
-      postsMesh.receiveShadow = true;
-      postsMesh.instanceMatrix.needsUpdate = true;
-      postsMesh.computeBoundingSphere();
-      postsMesh.frustumCulled = false;
-      group.add(postsMesh);
+      const postsMesh = buildInstancedMesh(postGeo, railMat, postMatrices);
+      if (postsMesh) group.add(postsMesh);
     }
 
     scene.add(group);
 
-    const signColliders = buildHighwayGantries(scene, HIGHWAY_GANTRY_SPECS);
-    return { colliders: signColliders };
+    colliders.push(...buildHighwayGantries(scene, HIGHWAY_GANTRY_SPECS));
+    return { colliders, wallColliders };
   },
 };

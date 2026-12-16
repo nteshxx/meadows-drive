@@ -8,12 +8,18 @@ export const meadowsRegion: RegionDefinition = {
   id: 'meadows',
   name: 'Sunny Meadows',
   build(scene) {
-    createRoads(scene);
-    const landmarkColliders = createMeadowsLandmarks(scene);
+    const roads = createRoads(scene);
+    const landmarks = createMeadowsLandmarks(scene);
     const houses = createHouses(scene);
     const foliage = createFoliage(scene, houses.exclusionZones);
     return {
-      colliders: [...landmarkColliders, ...houses.colliders, ...foliage.colliders],
+      colliders: [
+        ...roads.colliders,
+        ...landmarks.colliders,
+        ...houses.colliders,
+        ...foliage.colliders,
+      ],
+      wallColliders: [...roads.wallColliders, ...landmarks.wallColliders],
     };
   },
 };

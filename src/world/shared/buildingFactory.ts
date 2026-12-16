@@ -3,7 +3,7 @@ import type { CircleCollider } from '../../types/world';
 import { getTerrainHeight } from '../terrainMath';
 import { mergeAndDisposeGeometries, pushTransformedGeometry } from './geometryMerge';
 
-export interface VillageHouseSpec {
+interface VillageHouseSpec {
   x: number;
   z: number;
   yaw: number;
@@ -16,7 +16,7 @@ export interface VillageHouseSpec {
   hasChimney?: boolean;
 }
 
-export interface MarketStallSpec {
+interface MarketStallSpec {
   x: number;
   z: number;
   yaw: number;

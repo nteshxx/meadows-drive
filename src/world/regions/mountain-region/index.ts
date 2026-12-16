@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { CircleCollider } from '../../../types/world';
+import type { CircleCollider, RoadSample, WallCollider } from '../../../types/world';
 import {
   buildInstancedMesh,
   buildPineTrees,
@@ -7,7 +7,7 @@ import {
   type PropPlacement,
   type RockPlacement,
 } from '../../shared/foliageFactory';
-import { mergeAndDisposeGeometries } from '../../shared/geometryMerge';
+import { addMergedMesh } from '../../shared/geometryMerge';
 import {
   addGuardrailAlongSamples,
   addSplineBridgeSupports,
@@ -15,15 +15,22 @@ import {
   collectDashedLineMatrices,
   createCurbGeometry,
   createRibbonGeometry,
+  isCurbInsideRoad,
+  minDistSqToSamples,
 } from '../../shared/roadBuilder';
 import {
   createSeededRandom,
   getRoadProximity,
   getTerrainHeight,
+  HIGHWAY_HALF_WIDTH,
+  HIGHWAY_RING_SAMPLES,
   HILL_TUNNEL_SAMPLES,
+  isNearPoint,
   MOUNTAIN_BRIDGE_SAMPLES,
   MOUNTAIN_OVERLOOK,
   MOUNTAIN_SWITCHBACK_SAMPLES,
+  NORTH_EAST_CONNECTOR_SAMPLES,
+  PINE_FOREST_LOOP_SAMPLES,
   ROAD_HALF_WIDTH,
   TUNNEL_EAST_APPROACH_SAMPLES,
   TUNNEL_WEST_APPROACH_SAMPLES,
@@ -33,12 +40,6 @@ import {
 import type { RegionDefinition } from '../types';
 import { createMountainLandmarks } from './landmarks';
 
-function nearPoint(x: number, z: number, px: number, pz: number, radius: number): boolean {
-  const dx = x - px;
-  const dz = z - pz;
-  return dx * dx + dz * dz <= radius * radius;
-}
-
 export const mountainRegion: RegionDefinition = {
   id: 'mountains',
   name: 'Alpine Switchbacks',
@@ -46,6 +47,7 @@ export const mountainRegion: RegionDefinition = {
     const group = new THREE.Group();
     group.name = 'MountainRegion';
     const colliders: CircleCollider[] = [];
+    const wallColliders: WallCollider[] = [];
 
     const roadMat = new THREE.MeshStandardMaterial({
       color: '#767d85',
@@ -91,7 +93,7 @@ export const mountainRegion: RegionDefinition = {
     const dashMatrices: THREE.Matrix4[] = [];
     const postMatrices: THREE.Matrix4[] = [];
 
-    // Switchbacks roadbed, curbs (open at tunnel junction x=44,z=-212), dashes, and cliffside guardrails
+    // Switchbacks roadbed, curbs (open at tunnel junction x=44,z=-212 & connector start), dashes, and cliffside guardrails
     roadGeos.push(
       createRibbonGeometry(
         MOUNTAIN_SWITCHBACK_SAMPLES,
@@ -102,7 +104,15 @@ export const mountainRegion: RegionDefinition = {
       ),
     );
     curbGeos.push(
-      createCurbGeometry(MOUNTAIN_SWITCHBACK_SAMPLES, false, ROAD_HALF_WIDTH, 1, 0.01),
+      createCurbGeometry(
+        MOUNTAIN_SWITCHBACK_SAMPLES,
+        false,
+        ROAD_HALF_WIDTH,
+        1,
+        0.01,
+        (a, b) =>
+          isCurbInsideRoad(a, b, 1, ROAD_HALF_WIDTH, NORTH_EAST_CONNECTOR_SAMPLES, ROAD_HALF_WIDTH),
+      ),
       createCurbGeometry(
         MOUNTAIN_SWITCHBACK_SAMPLES,
         false,
@@ -110,8 +120,8 @@ export const mountainRegion: RegionDefinition = {
         -1,
         0.01,
         (a, b) =>
-          nearPoint(a.x, a.z, 44, TUNNEL_Z, ROAD_HALF_WIDTH + 1.2) ||
-          nearPoint(b.x, b.z, 44, TUNNEL_Z, ROAD_HALF_WIDTH + 1.2),
+          isCurbInsideRoad(a, b, -1, ROAD_HALF_WIDTH, TUNNEL_EAST_APPROACH_SAMPLES, ROAD_HALF_WIDTH) ||
+          isCurbInsideRoad(a, b, -1, ROAD_HALF_WIDTH, NORTH_EAST_CONNECTOR_SAMPLES, ROAD_HALF_WIDTH),
       ),
     );
     collectDashedLineMatrices(dashMatrices, MOUNTAIN_SWITCHBACK_SAMPLES, false);
@@ -124,26 +134,26 @@ export const mountainRegion: RegionDefinition = {
         false,
         side * (ROAD_HALF_WIDTH + 0.25),
         (a, b) => a.y > 2.8 && b.y > 2.8 && a.y < 16.0,
+        wallColliders,
       );
     }
 
     // Elevated Mountain Overpass Bridge curving smoothly into the Grand Highway southbound outer lane
-    const skipBridgeLeftCurb = (
-      a: { x: number; z: number },
-      b: { x: number; z: number },
-    ): boolean =>
-      nearPoint(a.x, a.z, 6, -262, 2.5) ||
-      nearPoint(b.x, b.z, 6, -262, 2.5) ||
-      a.z > -75 ||
-      b.z > -75;
-    const skipBridgeRightCurb = (
-      a: { x: number; z: number },
-      b: { x: number; z: number },
-    ): boolean =>
-      nearPoint(a.x, a.z, 6, -262, 2.5) ||
-      nearPoint(b.x, b.z, 6, -262, 2.5) ||
-      a.z > -93 ||
-      b.z > -93;
+    const hwyEdgeDistSq = (HIGHWAY_HALF_WIDTH + 0.15) ** 2;
+    const isBridgeCurbInsideHighway = (a: RoadSample, b: RoadSample, side: -1 | 1): boolean => {
+      const check = (s: RoadSample): boolean => {
+        const cx = s.x + -s.tz * side * ROAD_HALF_WIDTH;
+        const cz = s.z + s.tx * side * ROAD_HALF_WIDTH;
+        return minDistSqToSamples(HIGHWAY_RING_SAMPLES, cx, cz) < hwyEdgeDistSq;
+      };
+      return check(a) || check(b);
+    };
+    const skipBridgeCurb =
+      (side: -1 | 1) =>
+      (a: RoadSample, b: RoadSample): boolean =>
+        isNearPoint(a.x, a.z, 6, -262, ROAD_HALF_WIDTH + 0.35) ||
+        isNearPoint(b.x, b.z, 6, -262, ROAD_HALF_WIDTH + 0.35) ||
+        isBridgeCurbInsideHighway(a, b, side);
 
     roadGeos.push(
       createRibbonGeometry(
@@ -161,7 +171,7 @@ export const mountainRegion: RegionDefinition = {
         ROAD_HALF_WIDTH,
         -1,
         0.01,
-        skipBridgeLeftCurb,
+        skipBridgeCurb(-1),
       ),
       createCurbGeometry(
         MOUNTAIN_BRIDGE_SAMPLES,
@@ -169,11 +179,11 @@ export const mountainRegion: RegionDefinition = {
         ROAD_HALF_WIDTH,
         1,
         0.01,
-        skipBridgeRightCurb,
+        skipBridgeCurb(1),
       ),
     );
     collectDashedLineMatrices(dashMatrices, MOUNTAIN_BRIDGE_SAMPLES, false, {
-      skipSample: (_mx, mz) => mz > -90,
+      skipSample: (mx, mz) => minDistSqToSamples(HIGHWAY_RING_SAMPLES, mx, mz) < hwyEdgeDistSq,
     });
     addSplineBridgeSupports(
       MOUNTAIN_BRIDGE_SAMPLES,
@@ -182,7 +192,8 @@ export const mountainRegion: RegionDefinition = {
       slabGeos,
       slabGeos,
       (sample) =>
-        MOUNTAIN_SWITCHBACK_SAMPLES.some((sw) => nearPoint(sample.x, sample.z, sw.x, sw.z, 8.8)),
+        MOUNTAIN_SWITCHBACK_SAMPLES.some((sw) => isNearPoint(sample.x, sample.z, sw.x, sw.z, 8.8)),
+      colliders,
     );
     for (const side of [-1, 1] as const) {
       addGuardrailAlongSamples(
@@ -192,42 +203,47 @@ export const mountainRegion: RegionDefinition = {
         false,
         side * (ROAD_HALF_WIDTH + 0.25),
         (a, b) => a.isBridge && b.isBridge,
+        wallColliders,
       );
     }
 
-    // Tunnel approach ramps and interior tunnel roadbed
-    for (const samples of [
-      TUNNEL_WEST_APPROACH_SAMPLES,
-      HILL_TUNNEL_SAMPLES,
-      TUNNEL_EAST_APPROACH_SAMPLES,
-    ]) {
-      roadGeos.push(createRibbonGeometry(samples, false, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, 0.028));
-      curbGeos.push(
-        createCurbGeometry(samples, false, ROAD_HALF_WIDTH, -1, 0.01),
-        createCurbGeometry(samples, false, ROAD_HALF_WIDTH, 1, 0.01),
+    // Tunnel approach ramps and interior tunnel roadbed (curbs & dashes clipped cleanly at loops)
+    const loopEdgeDistSq = (ROAD_HALF_WIDTH + 0.35) ** 2;
+    const tunnelParts: {
+      samples: readonly RoadSample[];
+      yOffset: number;
+      targetLoop?: readonly RoadSample[];
+    }[] = [
+      { samples: TUNNEL_WEST_APPROACH_SAMPLES, yOffset: 0.024, targetLoop: PINE_FOREST_LOOP_SAMPLES },
+      { samples: HILL_TUNNEL_SAMPLES, yOffset: 0.028 },
+      {
+        samples: TUNNEL_EAST_APPROACH_SAMPLES,
+        yOffset: 0.024,
+        targetLoop: MOUNTAIN_SWITCHBACK_SAMPLES,
+      },
+    ];
+    for (const part of tunnelParts) {
+      roadGeos.push(
+        createRibbonGeometry(part.samples, false, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, part.yOffset),
       );
-      collectDashedLineMatrices(dashMatrices, samples, false, {
-        skipSample: (mx) => Math.abs(mx) > 40,
+      const skipCurb = (side: -1 | 1) => (a: RoadSample, b: RoadSample) =>
+        part.targetLoop
+          ? isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, part.targetLoop, ROAD_HALF_WIDTH)
+          : false;
+      curbGeos.push(
+        createCurbGeometry(part.samples, false, ROAD_HALF_WIDTH, -1, 0.01, skipCurb(-1)),
+        createCurbGeometry(part.samples, false, ROAD_HALF_WIDTH, 1, 0.01, skipCurb(1)),
+      );
+      collectDashedLineMatrices(dashMatrices, part.samples, false, {
+        skipSample: (mx, mz) =>
+          part.targetLoop ? minDistSqToSamples(part.targetLoop, mx, mz) < loopEdgeDistSq : false,
       });
     }
 
-    const addMerged = (
-      geos: THREE.BufferGeometry[],
-      mat: THREE.Material,
-      castShadow: boolean,
-    ): void => {
-      const merged = mergeAndDisposeGeometries(geos);
-      if (!merged) return;
-      const mesh = new THREE.Mesh(merged, mat);
-      mesh.castShadow = castShadow;
-      mesh.receiveShadow = true;
-      group.add(mesh);
-    };
-
-    addMerged(roadGeos, roadMat, false);
-    addMerged(curbGeos, curbMat, false);
-    addMerged(slabGeos, curbMat, true);
-    addMerged(railGeos, railMat, true);
+    addMergedMesh(group, roadGeos, roadMat, false);
+    addMergedMesh(group, curbGeos, curbMat, false);
+    addMergedMesh(group, slabGeos, curbMat, true);
+    addMergedMesh(group, railGeos, railMat, true);
 
     const dashes = buildInstancedDashes(dashMatrices, dashMat);
     if (dashes) group.add(dashes);
@@ -250,7 +266,7 @@ export const mountainRegion: RegionDefinition = {
 
       // Keep tunnel portals and bore crest uncluttered near the entrance mouths
       if (Math.abs(z - TUNNEL_Z) < 11 && Math.abs(x) < 32) continue;
-      if (nearPoint(x, z, MOUNTAIN_OVERLOOK.x, MOUNTAIN_OVERLOOK.z, 7)) continue;
+      if (isNearPoint(x, z, MOUNTAIN_OVERLOOK.x, MOUNTAIN_OVERLOOK.z, 7)) continue;
 
       const road = getRoadProximity(x, z);
       if (road.distance < road.halfWidth + 4.2) continue;
@@ -296,7 +312,7 @@ export const mountainRegion: RegionDefinition = {
       const x = -28 + rand() * 155;
       const z = -304 + rand() * 140;
       if (Math.abs(z - TUNNEL_Z) < 9 && Math.abs(x) < 30) continue;
-      if (nearPoint(x, z, MOUNTAIN_OVERLOOK.x, MOUNTAIN_OVERLOOK.z, 6)) continue;
+      if (isNearPoint(x, z, MOUNTAIN_OVERLOOK.x, MOUNTAIN_OVERLOOK.z, 6)) continue;
 
       const road = getRoadProximity(x, z);
       if (road.distance < road.halfWidth + 3.2) continue;
@@ -332,6 +348,6 @@ export const mountainRegion: RegionDefinition = {
     // Landmarks (Hill Tunnel + Mountain Overlook)
     colliders.push(...createMountainLandmarks(scene));
 
-    return { colliders };
+    return { colliders, wallColliders };
   },
 };

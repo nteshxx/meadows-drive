@@ -1,26 +1,34 @@
 import * as THREE from 'three';
-import type { CircleCollider } from '../../../types/world';
-import { mergeAndDisposeGeometries } from '../../shared/geometryMerge';
+import type { CircleCollider, WallCollider } from '../../../types/world';
+import { addMergedMesh } from '../../shared/geometryMerge';
 import {
   addSplineBridgeSupports,
   buildInstancedDashes,
   collectDashedLineMatrices,
   createCurbGeometry,
   createRibbonGeometry,
+  isCurbInsideRoad,
+  minDistSqToSamples,
 } from '../../shared/roadBuilder';
 import {
   COVERED_BRIDGE_MAX_X,
   COVERED_BRIDGE_MIN_X,
   COVERED_BRIDGE_SAMPLES,
   COVERED_BRIDGE_Z,
+  EAST_LOOP_SAMPLES,
   ROAD_HALF_WIDTH,
+  WEST_LOOP_SAMPLES,
 } from '../../terrainMath';
 
 /** Builds the northern Sunny Meadows spur road and wooden barn-style Covered Bridge over the river. */
-export function createMeadowsLandmarks(scene: THREE.Scene): CircleCollider[] {
+export function createMeadowsLandmarks(scene: THREE.Scene): {
+  colliders: CircleCollider[];
+  wallColliders: WallCollider[];
+} {
   const group = new THREE.Group();
   group.name = 'MeadowsLandmarks';
   const colliders: CircleCollider[] = [];
+  const wallColliders: WallCollider[] = [];
 
   const roadMat = new THREE.MeshStandardMaterial({
     color: '#7f868e',
@@ -82,52 +90,42 @@ export function createMeadowsLandmarks(scene: THREE.Scene): CircleCollider[] {
   });
 
   // Approach road surface, curbs & dashes (clipped cleanly at loop ends & inside bridge deck)
+  const loopEdgeDistSq = (ROAD_HALF_WIDTH + 0.35) ** 2;
   const roadGeos = [
-    createRibbonGeometry(COVERED_BRIDGE_SAMPLES, false, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, 0.028),
+    createRibbonGeometry(COVERED_BRIDGE_SAMPLES, false, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, 0.025),
   ];
+  const skipSpurCurb = (side: -1 | 1) => (a: { x: number; z: number; y: number; tx: number; tz: number; isBridge: boolean }, b: { x: number; z: number; y: number; tx: number; tz: number; isBridge: boolean }) =>
+    a.isBridge ||
+    b.isBridge ||
+    isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, EAST_LOOP_SAMPLES, ROAD_HALF_WIDTH) ||
+    isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, WEST_LOOP_SAMPLES, ROAD_HALF_WIDTH);
   const curbGeos = [
-    createCurbGeometry(
-      COVERED_BRIDGE_SAMPLES,
-      false,
-      ROAD_HALF_WIDTH,
-      -1,
-      0.01,
-      (a, b) => a.isBridge || b.isBridge || a.z > -54 || b.z > -54,
-    ),
-    createCurbGeometry(
-      COVERED_BRIDGE_SAMPLES,
-      false,
-      ROAD_HALF_WIDTH,
-      1,
-      0.01,
-      (a, b) => a.isBridge || b.isBridge || a.z > -54 || b.z > -54,
-    ),
+    createCurbGeometry(COVERED_BRIDGE_SAMPLES, false, ROAD_HALF_WIDTH, -1, 0.01, skipSpurCurb(-1)),
+    createCurbGeometry(COVERED_BRIDGE_SAMPLES, false, ROAD_HALF_WIDTH, 1, 0.01, skipSpurCurb(1)),
   ];
 
   const slabGeos: THREE.BufferGeometry[] = [];
-  addSplineBridgeSupports(COVERED_BRIDGE_SAMPLES, false, ROAD_HALF_WIDTH, slabGeos, slabGeos);
+  addSplineBridgeSupports(
+    COVERED_BRIDGE_SAMPLES,
+    false,
+    ROAD_HALF_WIDTH,
+    slabGeos,
+    slabGeos,
+    undefined,
+    colliders,
+  );
 
   const dashMatrices: THREE.Matrix4[] = [];
   collectDashedLineMatrices(dashMatrices, COVERED_BRIDGE_SAMPLES, false, {
-    skipSample: (mx, mz) => mz > -55 || (mx >= COVERED_BRIDGE_MIN_X && mx <= COVERED_BRIDGE_MAX_X),
+    skipSample: (mx, mz) =>
+      (mx >= COVERED_BRIDGE_MIN_X && mx <= COVERED_BRIDGE_MAX_X) ||
+      minDistSqToSamples(EAST_LOOP_SAMPLES, mx, mz) < loopEdgeDistSq ||
+      minDistSqToSamples(WEST_LOOP_SAMPLES, mx, mz) < loopEdgeDistSq,
   });
 
-  const addMerged = (
-    geos: THREE.BufferGeometry[],
-    mat: THREE.Material,
-    castShadow: boolean,
-  ): void => {
-    const merged = mergeAndDisposeGeometries(geos);
-    if (!merged) return;
-    const mesh = new THREE.Mesh(merged, mat);
-    mesh.castShadow = castShadow;
-    mesh.receiveShadow = true;
-    group.add(mesh);
-  };
-
-  addMerged(roadGeos, roadMat, false);
-  addMerged(curbGeos, curbMat, false);
-  addMerged(slabGeos, timberMat, true);
+  addMergedMesh(group, roadGeos, roadMat, false);
+  addMergedMesh(group, curbGeos, curbMat, false);
+  addMergedMesh(group, slabGeos, timberMat, true);
 
   const dashes = buildInstancedDashes(dashMatrices, dashMat);
   if (dashes) group.add(dashes);
@@ -152,6 +150,17 @@ export function createMeadowsLandmarks(scene: THREE.Scene): CircleCollider[] {
   // Red barn side walls (with open window cutouts formed by lower wainscoting + upper eaves + timber posts)
   for (const side of [-1, 1] as const) {
     const wallZ = side * (ROAD_HALF_WIDTH - 0.15);
+    wallColliders.push({
+      ax: centerX - spanLen * 0.5,
+      ay: deckPeakY,
+      az: COVERED_BRIDGE_Z + wallZ,
+      bx: centerX + spanLen * 0.5,
+      by: deckPeakY,
+      bz: COVERED_BRIDGE_Z + wallZ,
+      halfThickness: 0.14,
+      minYOffset: -0.3,
+      maxYOffset: 3.4,
+    });
 
     const lowerWall = new THREE.Mesh(new THREE.BoxGeometry(spanLen, 1.35, 0.24), barnRedMat);
     lowerWall.position.set(0, 0.68, wallZ);
@@ -217,5 +226,5 @@ export function createMeadowsLandmarks(scene: THREE.Scene): CircleCollider[] {
 
   group.add(bridgeBody);
   scene.add(group);
-  return colliders;
+  return { colliders, wallColliders };
 }

@@ -221,7 +221,7 @@ export function buildDriftwoodLogs(
   return colliders;
 }
 
-export interface PineTreeOptions {
+interface PineTreeOptions {
   palette: readonly THREE.Color[];
   snowTop?: boolean;
 }

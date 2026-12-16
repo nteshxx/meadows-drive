@@ -1,14 +1,9 @@
 import type * as THREE from 'three';
-import type { CircleCollider, RegionId } from '../../types/world';
+import type { CircleCollider, RegionId, WallCollider } from '../../types/world';
 
-export interface ExclusionZone {
-  x: number;
-  z: number;
-  radius: number;
-}
-
-export interface RegionBuildResult {
+interface RegionBuildResult {
   colliders: CircleCollider[];
+  wallColliders?: WallCollider[];
   update?: (elapsed: number, carX: number, carZ: number, reducedMotion: boolean) => void;
 }
 

@@ -1,4 +1,4 @@
-import type * as THREE from 'three';
+import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /** Normalizes indexed/UV attributes, merges geometries into a single draw call, and disposes sources. */
@@ -26,6 +26,24 @@ export function mergeAndDisposeGeometries(
     geo.dispose();
   }
   return merged;
+}
+
+/** Merges geometries, attaches a shadow-configured Mesh to `parent`, and returns it if non-empty. */
+export function addMergedMesh(
+  parent: THREE.Object3D,
+  geometries: THREE.BufferGeometry[],
+  material: THREE.Material,
+  castShadow = false,
+  receiveShadow = true,
+  keepUvs = false,
+): THREE.Mesh | null {
+  const merged = mergeAndDisposeGeometries(geometries, keepUvs);
+  if (!merged) return null;
+  const mesh = new THREE.Mesh(merged, material);
+  mesh.castShadow = castShadow;
+  mesh.receiveShadow = receiveShadow;
+  parent.add(mesh);
+  return mesh;
 }
 
 /** Appends a transformed geometry into a bucket for later merging. */

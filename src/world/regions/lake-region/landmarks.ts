@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { CircleCollider } from '../../../types/world';
+import type { CircleCollider, WallCollider } from '../../../types/world';
 import { mergeAndDisposeGeometries } from '../../shared/geometryMerge';
 import { createRibbonGeometry } from '../../shared/roadBuilder';
 import {
@@ -11,8 +11,9 @@ import {
   WOODEN_PIER_SAMPLES,
 } from '../../terrainMath';
 
-export interface LakeLandmarksRig {
+interface LakeLandmarksRig {
   colliders: CircleCollider[];
+  wallColliders: WallCollider[];
   update: (elapsed: number, reducedMotion: boolean) => void;
 }
 
@@ -87,6 +88,7 @@ export function createLakeLandmarks(scene: THREE.Scene): LakeLandmarksRig {
   const group = new THREE.Group();
   group.name = 'LakeLandmarks';
   const colliders: CircleCollider[] = [];
+  const wallColliders: WallCollider[] = [];
 
   const timberMat = new THREE.MeshStandardMaterial({
     color: '#775030',
@@ -141,22 +143,49 @@ export function createLakeLandmarks(scene: THREE.Scene): LakeLandmarksRig {
       dummy.updateMatrix();
       bollard.applyMatrix4(dummy.matrix);
       timberGeos.push(bollard);
+
+      colliders.push({
+        x: px,
+        z: pz,
+        radius: 0.24,
+        minY: -2.8,
+        maxY: 0.62,
+      });
     }
   }
 
   // Side stringer rails + end-of-pier barrier rail
   for (const side of [-1, 1] as const) {
+    const railZ = side * (ROAD_HALF_WIDTH - 0.15);
     const rail = new THREE.BoxGeometry(WOODEN_PIER_END_X - 197, 0.16, 0.16);
-    dummy.position.set((197 + WOODEN_PIER_END_X) * 0.5, 1.32, side * (ROAD_HALF_WIDTH - 0.15));
+    dummy.position.set((197 + WOODEN_PIER_END_X) * 0.5, 1.32, railZ);
     dummy.updateMatrix();
     rail.applyMatrix4(dummy.matrix);
     timberGeos.push(rail);
+    wallColliders.push({
+      ax: 197,
+      ay: 0.72,
+      az: railZ,
+      bx: WOODEN_PIER_END_X,
+      by: 0.72,
+      bz: railZ,
+      halfThickness: 0.1,
+    });
   }
   const endRail = new THREE.BoxGeometry(0.24, 0.28, ROAD_HALF_WIDTH * 2);
   dummy.position.set(WOODEN_PIER_END_X - 0.15, 1.24, 0);
   dummy.updateMatrix();
   endRail.applyMatrix4(dummy.matrix);
   timberGeos.push(endRail);
+  wallColliders.push({
+    ax: WOODEN_PIER_END_X - 0.15,
+    ay: 0.72,
+    az: -(ROAD_HALF_WIDTH - 0.15),
+    bx: WOODEN_PIER_END_X - 0.15,
+    by: 0.72,
+    bz: ROAD_HALF_WIDTH - 0.15,
+    halfThickness: 0.12,
+  });
 
   pilingGeo.dispose();
   bollardGeo.dispose();
@@ -272,6 +301,7 @@ export function createLakeLandmarks(scene: THREE.Scene): LakeLandmarksRig {
 
   return {
     colliders,
+    wallColliders,
     update(elapsed, reducedMotion) {
       if (!reducedMotion) {
         rotorPivot.rotation.z = -elapsed * 0.72;

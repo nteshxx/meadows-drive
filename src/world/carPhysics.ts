@@ -1,14 +1,7 @@
-import type { CarState, CircleCollider, DriveInput } from '../types/world';
+import type { CarState, CircleCollider, DriveInput, WallCollider } from '../types/world';
 import {
   ALL_ROAD_SPECS,
-  BRIDGE_ARCH_END_X,
-  BRIDGE_ARCH_START_X,
-  BRIDGE_END_X,
-  BRIDGE_FLARE_LEN,
-  BRIDGE_START_X,
-  getBridgeDeckY,
   getDriveableSurfaceHeight,
-  getRoadProximity,
   getTerrainHeight,
   MOUNTAIN_OVERLOOK,
   PLAYABLE_RADIUS,
@@ -18,13 +11,12 @@ import {
   TUNNEL_PORTAL_HALF_X,
   TUNNEL_Z,
   WATER_LEVEL,
-  WOODEN_PIER_END_X,
 } from './terrainMath';
 
-export const MAX_SPEED_KMH = 180;
+export const MAX_SPEED_KMH = 220;
 const MAX_FORWARD_SPEED_MPS = MAX_SPEED_KMH / 3.6;
-const GRAVITY = 18;
-const AIR_DETACH_DROP = 0.22;
+const GRAVITY = 9.8;
+const AIR_DETACH_DROP = 0.08;
 
 function approachZero(value: number, step: number): number {
   return Math.abs(value) <= step ? 0 : value - Math.sign(value) * step;
@@ -36,7 +28,14 @@ const COLLIDER_GRID_DIM = 60;
 
 type ColliderGrid = CircleCollider[][];
 
+interface WallGrid {
+  cells: number[][];
+  seen: Uint32Array;
+  queryId: number;
+}
+
 const colliderGridCache = new WeakMap<readonly CircleCollider[], ColliderGrid>();
+const wallGridCache = new WeakMap<readonly WallCollider[], WallGrid>();
 
 function clampColliderCoord(value: number): number {
   const idx = Math.floor((value - COLLIDER_GRID_MIN) / COLLIDER_CELL_SIZE);
@@ -56,6 +55,38 @@ function getColliderGrid(colliders: readonly CircleCollider[]): ColliderGrid {
     grid[idx]?.push(c);
   }
   colliderGridCache.set(colliders, grid);
+  return grid;
+}
+
+function getWallGrid(walls: readonly WallCollider[]): WallGrid {
+  const cached = wallGridCache.get(walls);
+  if (cached) return cached;
+
+  const cells: number[][] = Array.from(
+    { length: COLLIDER_GRID_DIM * COLLIDER_GRID_DIM },
+    () => [],
+  );
+  for (let i = 0; i < walls.length; i++) {
+    const w = walls[i];
+    if (!w) continue;
+    const pad = w.halfThickness + 1.5;
+    const minGx = clampColliderCoord(Math.min(w.ax, w.bx) - pad);
+    const maxGx = clampColliderCoord(Math.max(w.ax, w.bx) + pad);
+    const minGz = clampColliderCoord(Math.min(w.az, w.bz) - pad);
+    const maxGz = clampColliderCoord(Math.max(w.az, w.bz) + pad);
+    for (let gz = minGz; gz <= maxGz; gz++) {
+      const rowOffset = gz * COLLIDER_GRID_DIM;
+      for (let gx = minGx; gx <= maxGx; gx++) {
+        cells[rowOffset + gx]?.push(i);
+      }
+    }
+  }
+  const grid: WallGrid = {
+    cells,
+    seen: new Uint32Array(walls.length),
+    queryId: 0,
+  };
+  wallGridCache.set(walls, grid);
   return grid;
 }
 
@@ -119,6 +150,8 @@ export function createInitialCarState(): CarState {
     roll: 0,
     bodyPitch: 0,
     bodyRoll: 0,
+    suspensionY: 0,
+    suspensionVel: 0,
     isBraking: false,
     surface: surfaceInfo.surface,
   };
@@ -142,6 +175,7 @@ export function stepCarPhysics(
   state: CarState,
   input: DriveInput,
   colliders: CircleCollider[],
+  wallColliders: readonly WallCollider[],
   dt: number,
 ): number {
   const clampedDt = Math.min(dt, 0.05);
@@ -149,8 +183,10 @@ export function stepCarPhysics(
 
   const maxForwardSpeed = MAX_FORWARD_SPEED_MPS;
   const maxReverseSpeed = 14;
-  const accel = 42;
-  const reverseAccel = 18;
+  const minLaunchAccel = 11;
+  const cruiseAccel = 16.5;
+  const topEndAccel = 11.5;
+  const reverseAccel = 11;
   const brakeDecel = 78;
   const coastDrag = 9.5;
 
@@ -197,7 +233,15 @@ export function stepCarPhysics(
         braking = true;
         forwardSpeed += brakeDecel * clampedDt;
       } else {
-        forwardSpeed = Math.min(maxForwardSpeed, forwardSpeed + accel * clampedDt);
+        // Calm launch acceleration, peaking through mid-range and tapering smoothly near top speed
+        const ramp = Math.min(1, Math.max(0, forwardSpeed) / 20);
+        const smoothRamp = ramp * ramp * (3 - 2 * ramp);
+        const highFade = Math.min(1, Math.max(0, forwardSpeed - 38) / (maxForwardSpeed - 38));
+        const currentAccel =
+          minLaunchAccel +
+          (cruiseAccel - minLaunchAccel) * smoothRamp -
+          (cruiseAccel - topEndAccel) * highFade;
+        forwardSpeed = Math.min(maxForwardSpeed, forwardSpeed + currentAccel * clampedDt);
       }
     } else if (throttle < 0) {
       if (forwardSpeed > 0.5) {
@@ -279,6 +323,7 @@ export function stepCarPhysics(
   const subDt = clampedDt / subSteps;
 
   const colliderGrid = getColliderGrid(colliders);
+  const wallGrid = getWallGrid(wallColliders);
 
   const dampenWallVelocity = (nx: number, nz: number, bounce: number, tangDamp: number): void => {
     const vn = state.vx * nx + state.vz * nz;
@@ -294,79 +339,64 @@ export function stepCarPhysics(
     let nextX = state.x + state.vx * subDt;
     let nextZ = state.z + state.vz * subDt;
 
-    // Bridge side parapet guardrails (flaring out smoothly at central T-junctions)
-    if (state.surface === 'bridge') {
-      const inCentralBridgeZone =
-        Math.abs(nextZ) < 12 && nextX >= BRIDGE_START_X && nextX <= BRIDGE_END_X;
-      if (inCentralBridgeZone) {
-        if (
-          nextX > BRIDGE_ARCH_START_X &&
-          nextX < BRIDGE_ARCH_END_X &&
-          state.y < getBridgeDeckY(nextX) + 0.85
-        ) {
-          const distFromWest = nextX - BRIDGE_ARCH_START_X;
-          const distFromEast = BRIDGE_ARCH_END_X - nextX;
-          const flareDist = Math.min(distFromWest, distFromEast);
-          let flareExtra = 0;
-          if (flareDist < BRIDGE_FLARE_LEN) {
-            const u = 1 - flareDist / BRIDGE_FLARE_LEN;
-            flareExtra = BRIDGE_FLARE_LEN * (1 - Math.sqrt(Math.max(0, 1 - u * u)));
-          }
-          const railLimit = ROAD_HALF_WIDTH - 0.9 + flareExtra;
-          if (Math.abs(nextZ) > railLimit) {
-            const signZ = Math.sign(nextZ);
-            nextZ = signZ * railLimit;
-            dampenWallVelocity(0, -signZ, 0.15, 0.94);
-          }
-        }
-      } else {
-        if (nextX > WOODEN_PIER_END_X - 1.2 && Math.abs(nextZ) < 6 && state.y < 1.6) {
-          nextX = WOODEN_PIER_END_X - 1.2;
-          dampenWallVelocity(-1, 0, 0.2, 0.65);
-        }
-        const nextRoad = getRoadProximity(nextX, nextZ, state.y);
-        const railLimit = nextRoad.halfWidth - 0.85;
-        if (nextRoad.isBridge && state.y < nextRoad.y + 0.85 && nextRoad.distance > railLimit) {
-          // Push radially inward to the bridge guardrail so the car slides cleanly along straight or curved rails
-          const dx = nextX - nextRoad.closestX;
-          const dz = nextZ - nextRoad.closestZ;
-          const dist = Math.hypot(dx, dz);
-          if (dist > 1e-4) {
-            const nx = dx / dist;
-            const nz = dz / dist;
-            nextX = nextRoad.closestX + nx * railLimit;
-            nextZ = nextRoad.closestZ + nz * railLimit;
-            dampenWallVelocity(-nx, -nz, 0.15, 0.94);
-          }
-        }
-      }
-    }
+    // Resolve solid two-sided guardrails, bridge parapets, covered bridge walls, and pier railings
+    const wallCarRadius = 1.2;
+    const cx = clampColliderCoord(nextX);
+    const cz = clampColliderCoord(nextZ);
+    const minGx = Math.max(0, cx - 1);
+    const maxGx = Math.min(COLLIDER_GRID_DIM - 1, cx + 1);
+    const minGz = Math.max(0, cz - 1);
+    const maxGz = Math.min(COLLIDER_GRID_DIM - 1, cz + 1);
 
-    // Mountain Switchbacks cliffside guardrails (matches visual rail range: 2.9m < y < 15.9m)
-    if (
-      state.surface === 'road' &&
-      state.y > 2.9 &&
-      state.y < 15.9 &&
-      state.z < -200 &&
-      state.x > 0
-    ) {
-      const nextRoad = getRoadProximity(nextX, nextZ, state.y);
-      const railLimit = nextRoad.halfWidth - 0.85;
-      if (
-        !nextRoad.isBridge &&
-        nextRoad.y > 2.9 &&
-        nextRoad.y < 15.9 &&
-        nextRoad.distance > railLimit
-      ) {
-        const dx = nextX - nextRoad.closestX;
-        const dz = nextZ - nextRoad.closestZ;
-        const dist = Math.hypot(dx, dz);
-        if (dist > 1e-4) {
-          const nx = dx / dist;
-          const nz = dz / dist;
-          nextX = nextRoad.closestX + nx * railLimit;
-          nextZ = nextRoad.closestZ + nz * railLimit;
-          dampenWallVelocity(-nx, -nz, 0.15, 0.94);
+    if (wallColliders.length > 0) {
+      wallGrid.queryId = (wallGrid.queryId + 1) >>> 0 || 1;
+      const qid = wallGrid.queryId;
+      if (qid === 1) wallGrid.seen.fill(0);
+
+      for (let gz = minGz; gz <= maxGz; gz++) {
+        const rowOffset = gz * COLLIDER_GRID_DIM;
+        for (let gx = minGx; gx <= maxGx; gx++) {
+          const bucket = wallGrid.cells[rowOffset + gx];
+          if (!bucket) continue;
+          for (const wallIdx of bucket) {
+            if (wallGrid.seen[wallIdx] === qid) continue;
+            wallGrid.seen[wallIdx] = qid;
+
+            const w = wallColliders[wallIdx];
+            if (!w) continue;
+            const abx = w.bx - w.ax;
+            const abz = w.bz - w.az;
+            const lenSq = abx * abx + abz * abz;
+            const t =
+              lenSq > 0
+                ? Math.max(0, Math.min(1, ((nextX - w.ax) * abx + (nextZ - w.az) * abz) / lenSq))
+                : 0;
+            const segY = w.ay + (w.by - w.ay) * t;
+            const minY = segY + (w.minYOffset ?? -0.35);
+            const maxY = segY + (w.maxYOffset ?? 1.15);
+            if (state.y + 1.35 < minY || state.y > maxY) continue;
+
+            const px = w.ax + abx * t;
+            const pz = w.az + abz * t;
+            const dx = nextX - px;
+            const dz = nextZ - pz;
+            const minDist = wallCarRadius + w.halfThickness;
+            const distSq = dx * dx + dz * dz;
+            if (distSq < minDist * minDist && distSq > 1e-6) {
+              const dist = Math.sqrt(distSq);
+              const nx = dx / dist;
+              const nz = dz / dist;
+              nextX += nx * (minDist - dist);
+              nextZ += nz * (minDist - dist);
+
+              const normalSpeed = -(state.vx * nx + state.vz * nz);
+              if (normalSpeed > 3.5) {
+                const impact = Math.min(1, normalSpeed / 22);
+                if (impact > maxImpact) maxImpact = impact;
+              }
+              dampenWallVelocity(nx, nz, 0.15, 0.94);
+            }
+          }
         }
       }
     }
@@ -385,15 +415,8 @@ export function stepCarPhysics(
       }
     }
 
-    // Resolve nearby tree trunk, boulder & house collisions via spatial grid
+    // Resolve nearby tree trunk, boulder, house & bridge pillar collisions via spatial grid
     const carRadius = 1.28;
-    const cx = clampColliderCoord(nextX);
-    const cz = clampColliderCoord(nextZ);
-    const minGx = Math.max(0, cx - 1);
-    const maxGx = Math.min(COLLIDER_GRID_DIM - 1, cx + 1);
-    const minGz = Math.max(0, cz - 1);
-    const maxGz = Math.min(COLLIDER_GRID_DIM - 1, cz + 1);
-
     for (let gz = minGz; gz <= maxGz; gz++) {
       const rowOffset = gz * COLLIDER_GRID_DIM;
       for (let gx = minGx; gx <= maxGx; gx++) {
@@ -405,7 +428,11 @@ export function stepCarPhysics(
           const minDist = carRadius + c.radius;
           const distSq = dx * dx + dz * dz;
           if (distSq < minDist * minDist && distSq > 1e-6) {
-            if (Math.abs(state.y - getTerrainHeight(c.x, c.z)) > 4.5) continue;
+            if (c.minY !== undefined && c.maxY !== undefined) {
+              if (state.y + 1.35 < c.minY || state.y > c.maxY) continue;
+            } else if (Math.abs(state.y - getTerrainHeight(c.x, c.z)) > 4.5) {
+              continue;
+            }
             const dist = Math.sqrt(distSq);
             const overlap = minDist - dist;
             const nx = dx / dist;
@@ -450,40 +477,94 @@ export function stepCarPhysics(
   state.surface = finalSurface.surface;
   const groundY = finalSurface.y;
 
-  // Vertical motion with real gravity and cliff/crest launch
+  // Vertical motion with ballistic gravity, crest launch, surface-normal landing & spring rebound
   if (state.grounded) {
     const predictedY = state.y + state.vy * clampedDt - 0.5 * GRAVITY * clampedDt * clampedDt;
     if (groundY < predictedY - AIR_DETACH_DROP) {
       state.grounded = false;
+      state.y += state.vy * clampedDt - 0.5 * GRAVITY * clampedDt * clampedDt;
       state.vy -= GRAVITY * clampedDt;
-      state.y += state.vy * clampedDt;
     } else {
-      state.y += (groundY - state.y) * Math.min(1, clampedDt * 20);
-      const instantVy = Math.max(-12, Math.min(8, (state.y - prevY) / clampedDt));
-      state.vy += (instantVy - state.vy) * Math.min(1, clampedDt * 14);
+      state.y += (groundY - state.y) * Math.min(1, clampedDt * 24);
+      if (groundY > state.y) {
+        // Prevent high-speed uphill slopes from sinking the chassis into the road deck
+        state.y = Math.max(state.y, groundY - 0.04);
+      }
+      const instantVy = Math.max(-20, Math.min(22, (state.y - prevY) / clampedDt));
+      state.vy += (instantVy - state.vy) * Math.min(1, clampedDt * 18);
     }
   } else {
+    // True ballistic fall under gravity with subtle air resistance
+    state.y += state.vy * clampedDt - 0.5 * GRAVITY * clampedDt * clampedDt;
     state.vy -= GRAVITY * clampedDt;
-    state.y += state.vy * clampedDt;
+    state.vy *= Math.max(0, 1 - 0.04 * clampedDt);
   }
+
+  // Sample ground heights around wheelbase for surface normal & slope alignment
+  const frontY = getDriveableSurfaceHeight(state.x + fx * 1.4, state.z + fz * 1.4, state.y).y;
+  const backY = getDriveableSurfaceHeight(state.x - fx * 1.4, state.z - fz * 1.4, state.y).y;
+  const rightY = getDriveableSurfaceHeight(state.x + rx * 0.9, state.z + rz * 0.9, state.y).y;
+  const leftY = getDriveableSurfaceHeight(state.x - rx * 0.9, state.z - rz * 0.9, state.y).y;
 
   if (!state.grounded && state.y <= groundY) {
-    const impactSpeed = Math.max(0, -state.vy);
-    state.y = groundY;
-    state.grounded = true;
-    state.vy = 0;
+    // Compute surface normal at landing spot to resolve normal impact vs downslope carry
+    const slopeFx = (frontY - backY) / 2.8;
+    const slopeRx = (rightY - leftY) / 1.8;
+    const nVecX = -(fx * slopeFx + rx * slopeRx);
+    const nVecZ = -(fz * slopeFx + rz * slopeRx);
+    const nLen = Math.hypot(nVecX, 1, nVecZ) || 1;
+    const snx = nVecX / nLen;
+    const sny = 1 / nLen;
+    const snz = nVecZ / nLen;
 
-    if (impactSpeed > 3.0) {
-      const landingImpact = Math.min(1, (impactSpeed - 3.0) / 14);
-      if (landingImpact > maxImpact) maxImpact = landingImpact;
-      state.bodyPitch -= Math.min(0.14, impactSpeed * 0.008);
+    const normalImpact = Math.max(0, -(state.vx * snx + state.vy * sny + state.vz * snz));
+    state.y = groundY;
+
+    // Project horizontal velocity onto sloped landing surface so downslope landings carry momentum
+    if (normalImpact > 0.5) {
+      const horizSpeedPre = Math.hypot(state.vx, state.vz);
+      const vDotN = state.vx * snx + state.vy * sny + state.vz * snz;
+      if (vDotN < 0) {
+        state.vx -= snx * vDotN * 0.35;
+        state.vz -= snz * vDotN * 0.35;
+      }
+      // Scrub speed only on flat/hard slams, preserving flow on matched slopes
+      if (normalImpact > 7.5) {
+        const landDamp = Math.max(0.65, 1 - (normalImpact - 7.5) * 0.022);
+        state.vx *= landDamp;
+        state.vz *= landDamp;
+      } else if (horizSpeedPre > 1) {
+        // Gentle conservation cap so slope projection doesn't boost speed artificially
+        const newHoriz = Math.hypot(state.vx, state.vz);
+        if (newHoriz > maxForwardSpeed) {
+          const cap = maxForwardSpeed / newHoriz;
+          state.vx *= cap;
+          state.vz *= cap;
+        }
+      }
     }
-    if (impactSpeed > 9.0) {
-      const landDamp = Math.max(0.6, 1 - (impactSpeed - 9.0) * 0.025);
-      state.vx *= landDamp;
-      state.vz *= landDamp;
+
+    if (normalImpact > 1.8) {
+      const landingImpact = Math.min(1, (normalImpact - 1.8) / 14);
+      if (landingImpact > maxImpact) maxImpact = landingImpact;
+      state.suspensionVel -= Math.min(2.6, normalImpact * 0.24);
+      state.bodyPitch -= Math.min(0.16, normalImpact * 0.0095);
+    }
+
+    // Real physical rebound bounce on heavy vertical impacts, otherwise settle onto suspension
+    if (normalImpact > 6.5) {
+      state.vy = Math.min(4.2, (normalImpact - 5.5) * 0.24);
+      state.grounded = false;
+    } else {
+      state.vy = 0;
+      state.grounded = true;
     }
   }
+
+  // Spring-damper suspension dynamics (compresses on landing, rebounds smoothly)
+  const springForce = -88 * state.suspensionY - 12 * state.suspensionVel;
+  state.suspensionVel += springForce * clampedDt;
+  state.suspensionY = Math.max(-0.18, Math.min(0.1, state.suspensionY + state.suspensionVel * clampedDt));
 
   const finalForward = state.vx * fx + state.vz * fz;
   const finalLateral = state.vx * rx + state.vz * rz;
@@ -498,26 +579,21 @@ export function stepCarPhysics(
 
   // Sample terrain pitch & roll under wheelbase when grounded, or follow ballistic flight arc in air
   if (state.grounded) {
-    const frontY = getDriveableSurfaceHeight(state.x + fx * 1.4, state.z + fz * 1.4, state.y).y;
-    const backY = getDriveableSurfaceHeight(state.x - fx * 1.4, state.z - fz * 1.4, state.y).y;
-    const rightY = getDriveableSurfaceHeight(state.x + rx * 0.9, state.z + rz * 0.9, state.y).y;
-    const leftY = getDriveableSurfaceHeight(state.x - rx * 0.9, state.z - rz * 0.9, state.y).y;
-
     const pitchDiff = Math.max(-2.6, Math.min(2.6, frontY - backY));
     const rollDiff = Math.max(-1.8, Math.min(1.8, rightY - leftY));
     const targetPitch = Math.atan2(pitchDiff, 2.8);
     const targetRoll = Math.atan2(rollDiff, 1.8);
-    state.pitch += (targetPitch - state.pitch) * Math.min(1, clampedDt * 12);
-    state.roll += (targetRoll - state.roll) * Math.min(1, clampedDt * 12);
+    state.pitch += (targetPitch - state.pitch) * Math.min(1, clampedDt * 14);
+    state.roll += (targetRoll - state.roll) * Math.min(1, clampedDt * 14);
   } else {
     const horizSpeed = Math.max(6, Math.abs(state.speed));
     const speedSign = state.speed >= 0 ? 1 : -1;
     const targetPitch = Math.max(
-      -0.65,
-      Math.min(0.45, Math.atan2(state.vy * speedSign, horizSpeed) * 0.65),
+      -0.75,
+      Math.min(0.5, Math.atan2(state.vy * speedSign, horizSpeed) * 0.72),
     );
-    state.pitch += (targetPitch - state.pitch) * Math.min(1, clampedDt * 3.5);
-    state.roll += (0 - state.roll) * Math.min(1, clampedDt * 3.0);
+    state.pitch += (targetPitch - state.pitch) * Math.min(1, clampedDt * 4.2);
+    state.roll += (0 - state.roll) * Math.min(1, clampedDt * 2.5);
   }
 
   // Subtle suspension squat/dive & cornering/drift body roll

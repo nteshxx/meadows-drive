@@ -1,6 +1,38 @@
 import * as THREE from 'three';
-import type { RoadSample } from '../../types/world';
+import type { CircleCollider, RoadSample, WallCollider } from '../../types/world';
 import { CURB_WIDTH } from '../terrainMath';
+
+/** Returns the minimum squared XZ distance from `(x, z)` to any sample in `samples`. */
+export function minDistSqToSamples(
+  samples: readonly RoadSample[],
+  x: number,
+  z: number,
+): number {
+  let best = Infinity;
+  for (const s of samples) {
+    const dSq = (s.x - x) ** 2 + (s.z - z) ** 2;
+    if (dSq < best) best = dSq;
+  }
+  return best;
+}
+
+/** Returns true if a curb segment on `side` of a road lies inside `targetSamples` road width. */
+export function isCurbInsideRoad(
+  a: RoadSample,
+  b: RoadSample,
+  side: -1 | 1,
+  roadHalfWidth: number,
+  targetSamples: readonly RoadSample[],
+  targetHalfWidth: number,
+): boolean {
+  const distSqLimit = (targetHalfWidth + 0.15) ** 2;
+  const check = (s: RoadSample): boolean => {
+    const cx = s.x + -s.tz * side * roadHalfWidth;
+    const cz = s.z + s.tx * side * roadHalfWidth;
+    return minDistSqToSamples(targetSamples, cx, cz) < distSqLimit;
+  };
+  return check(a) || check(b);
+}
 
 /** Creates a flat upward-facing ribbon mesh along a 3D road spline at lateral offsets [leftOffset, rightOffset]. */
 export function createRibbonGeometry(
@@ -50,7 +82,7 @@ export function createRibbonGeometry(
 }
 
 /** Linearly interpolates between two road samples, normalizing tangent direction. */
-export function lerpRoadSample(a: RoadSample, b: RoadSample, t: number): RoadSample {
+function lerpRoadSample(a: RoadSample, b: RoadSample, t: number): RoadSample {
   const tx = a.tx + (b.tx - a.tx) * t;
   const tz = a.tz + (b.tz - a.tz) * t;
   const len = Math.hypot(tx, tz) || 1;
@@ -162,7 +194,7 @@ export function createCurbGeometry(
   return geo;
 }
 
-export interface DashOptions {
+interface DashOptions {
   lateralOffset?: number;
   spacing?: number;
   yOffset?: number;
@@ -237,6 +269,7 @@ export function addGuardrailAlongSamples(
   closed: boolean,
   lateralOffset: number,
   includeSegment: (a: RoadSample, b: RoadSample) => boolean,
+  wallColliders?: WallCollider[],
 ): void {
   const segCount = closed ? samples.length : samples.length - 1;
   const dummy = new THREE.Object3D();
@@ -263,6 +296,16 @@ export function addGuardrailAlongSamples(
     const dy = b.y - a.y;
     const horizLen = Math.hypot(dx, dz);
     if (horizLen < 0.05) continue;
+
+    wallColliders?.push({
+      ax,
+      ay: a.y,
+      az,
+      bx,
+      by: b.y,
+      bz,
+      halfThickness: halfThick,
+    });
 
     const len3D = Math.hypot(horizLen, dy);
     const yaw = Math.atan2(dx, dz);
@@ -296,6 +339,7 @@ export function addSplineBridgeSupports(
   slabGeos: THREE.BufferGeometry[],
   pierGeos: THREE.BufferGeometry[],
   skipPier?: (a: RoadSample) => boolean,
+  colliders?: CircleCollider[],
 ): void {
   const segCount = closed ? samples.length : samples.length - 1;
   const dummy = new THREE.Object3D();
@@ -335,17 +379,23 @@ export function addSplineBridgeSupports(
       const pierOffset = halfWidth * 0.62;
       const pierHeight = a.y + 3.0;
       for (const side of [-1, 1] as const) {
+        const pierX = a.x + nx * pierOffset * side;
+        const pierZ = a.z + nz * pierOffset * side;
         const pierGeo = new THREE.CylinderGeometry(0.55, 0.72, pierHeight, 6);
-        dummy.position.set(
-          a.x + nx * pierOffset * side,
-          a.y - pierHeight * 0.5 - 0.2,
-          a.z + nz * pierOffset * side,
-        );
+        dummy.position.set(pierX, a.y - pierHeight * 0.5 - 0.2, pierZ);
         dummy.rotation.set(0, 0, 0);
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
         pierGeo.applyMatrix4(dummy.matrix);
         pierGeos.push(pierGeo);
+
+        colliders?.push({
+          x: pierX,
+          z: pierZ,
+          radius: 0.72,
+          minY: -3.2,
+          maxY: a.y - 1.35,
+        });
       }
     }
   }

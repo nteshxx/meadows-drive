@@ -13,6 +13,7 @@ import {
   collectDashedLineMatrices,
   createCurbGeometry,
   createRibbonGeometry,
+  isCurbInsideRoad,
 } from '../../shared/roadBuilder';
 import {
   createSeededRandom,
@@ -23,6 +24,7 @@ import {
   SNOW_LOOP_SAMPLES,
   SNOWMAN_PLAZA,
   WATER_LEVEL,
+  WEST_CONNECTOR_SAMPLES,
 } from '../../terrainMath';
 import type { RegionDefinition } from '../types';
 import { createSnowLandmarks } from './landmarks';
@@ -95,13 +97,16 @@ export const snowRegion: RegionDefinition = {
       group.add(roadMesh);
     }
 
-    const skipConnectorCurb = (a: { x: number; z: number }, b: { x: number; z: number }): boolean =>
-      (a.x > -175 && Math.abs(a.z) < ROAD_HALF_WIDTH + 1.4) ||
-      (b.x > -175 && Math.abs(b.z) < ROAD_HALF_WIDTH + 1.4);
-
     const curbGeo = mergeAndDisposeGeometries([
       createCurbGeometry(SNOW_LOOP_SAMPLES, true, ROAD_HALF_WIDTH, -1, 0.01),
-      createCurbGeometry(SNOW_LOOP_SAMPLES, true, ROAD_HALF_WIDTH, 1, 0.01, skipConnectorCurb),
+      createCurbGeometry(
+        SNOW_LOOP_SAMPLES,
+        true,
+        ROAD_HALF_WIDTH,
+        1,
+        0.01,
+        (a, b) => isCurbInsideRoad(a, b, 1, ROAD_HALF_WIDTH, WEST_CONNECTOR_SAMPLES, ROAD_HALF_WIDTH),
+      ),
     ]);
     if (curbGeo) {
       const curbMesh = new THREE.Mesh(curbGeo, snowCurbMat);

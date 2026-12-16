@@ -2,14 +2,16 @@ import * as THREE from 'three';
 import { SoundEngine } from '../audio/SoundEngine';
 import type {
   CameraMode,
+  CarModelId,
   CarState,
   CircleCollider,
   DriveInput,
   RegionId,
   SurfaceType,
+  WallCollider,
   WorldEngineOptions,
 } from '../types/world';
-import { type CarRig, createCar } from './builders/createCar';
+import { CAR_MODELS, type CarRig, createCar } from './builders/createCar';
 import { createEnvironment, type EnvironmentRig } from './builders/createEnvironment';
 import { createTerrainAndWater, type TerrainWaterRig } from './builders/createTerrainAndWater';
 import { createInitialCarState, MAX_SPEED_KMH, stepCarPhysics } from './carPhysics';
@@ -29,6 +31,53 @@ function normalizeAngle(angle: number): number {
   let a = (angle + Math.PI) % (Math.PI * 2);
   if (a < 0) a += Math.PI * 2;
   return a - Math.PI;
+}
+
+function createDaylightEnvMap(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envScene = new THREE.Scene();
+  envScene.background = new THREE.Color('#8ec8ea');
+
+  // Vertical gradient dome so facets at different angles catch distinct sky/horizon reflections
+  const domeGeo = new THREE.SphereGeometry(20, 20, 14);
+  const posAttr = domeGeo.getAttribute('position');
+  const colors = new Float32Array(posAttr.count * 3);
+  const zenith = new THREE.Color('#4a9be0');
+  const horizon = new THREE.Color('#d8effc');
+  const groundColor = new THREE.Color('#2c4429');
+  const tmp = new THREE.Color();
+
+  for (let i = 0; i < posAttr.count; i++) {
+    const t = posAttr.getY(i) / 20;
+    if (t >= 0) {
+      tmp.lerpColors(horizon, zenith, t ** 0.75);
+    } else {
+      tmp.lerpColors(horizon, groundColor, Math.min(1, (-t) ** 0.55 * 1.4));
+    }
+    colors[i * 3] = tmp.r;
+    colors[i * 3 + 1] = tmp.g;
+    colors[i * 3 + 2] = tmp.b;
+  }
+  domeGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  const skyPanelMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide });
+  envScene.add(new THREE.Mesh(domeGeo, skyPanelMat));
+
+  const sunCardMat = new THREE.MeshBasicMaterial({ color: '#fff8dc' });
+  const sunCard = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), sunCardMat);
+  sunCard.position.set(10, 14, 7);
+  sunCard.lookAt(0, 0, 0);
+  envScene.add(sunCard);
+
+  const fillCardMat = new THREE.MeshBasicMaterial({ color: '#bce0f7' });
+  const fillCard = new THREE.Mesh(new THREE.PlaneGeometry(12, 5), fillCardMat);
+  fillCard.position.set(-12, 5, -9);
+  fillCard.lookAt(0, 0, 0);
+  envScene.add(fillCard);
+
+  const rt = pmrem.fromScene(envScene, 0.03);
+  disposeObjectTree(envScene);
+  pmrem.dispose();
+  return rt;
 }
 
 function disposeObjectTree(root: THREE.Object3D): void {
@@ -90,9 +139,9 @@ export class WorldEngine {
   private readonly camera: THREE.PerspectiveCamera;
   private readonly container: HTMLElement;
   private readonly onTelemetry: WorldEngineOptions['onTelemetry'];
-  private readonly onPose: WorldEngineOptions['onPose'];
   private readonly onCameraModeChange: WorldEngineOptions['onCameraModeChange'];
   private readonly onMuteChange: WorldEngineOptions['onMuteChange'];
+  private readonly onCarModelChange: WorldEngineOptions['onCarModelChange'];
 
   private readonly carState: CarState;
   private readonly driveInput: DriveInput = {
@@ -105,13 +154,16 @@ export class WorldEngine {
   };
 
   private readonly environment: EnvironmentRig;
+  private readonly envRenderTarget: THREE.WebGLRenderTarget;
   private readonly terrainWater: TerrainWaterRig;
   private readonly regions: WorldRegionsRig;
   private readonly ambientLife: AmbientLifeRig;
   private readonly driftEffects: DriftEffectsRig;
   private readonly sound: SoundEngine;
   private readonly colliders: CircleCollider[];
-  private readonly car: CarRig;
+  private readonly wallColliders: WallCollider[];
+  private carModel: CarModelId = 'sport-coupe';
+  private car: CarRig;
 
   private readonly camPos = new THREE.Vector3();
   private readonly camLookAt = new THREE.Vector3();
@@ -141,9 +193,9 @@ export class WorldEngine {
   constructor(options: WorldEngineOptions) {
     this.container = options.container;
     this.onTelemetry = options.onTelemetry;
-    this.onPose = options.onPose;
     this.onCameraModeChange = options.onCameraModeChange;
     this.onMuteChange = options.onMuteChange;
+    this.onCarModelChange = options.onCarModelChange;
     this.motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 
     const width = Math.max(1, this.container.clientWidth);
@@ -165,6 +217,10 @@ export class WorldEngine {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(54, width / height, 0.25, 480);
 
+    this.envRenderTarget = createDaylightEnvMap(this.renderer);
+    this.scene.environment = this.envRenderTarget.texture;
+    this.scene.environmentIntensity = 0.45;
+
     this.environment = createEnvironment(this.scene);
     this.terrainWater = createTerrainAndWater(this.scene);
     this.regions = buildWorldRegions(this.scene);
@@ -172,7 +228,8 @@ export class WorldEngine {
     this.driftEffects = createDriftEffects(this.scene);
     this.sound = new SoundEngine();
     this.colliders = this.regions.colliders;
-    this.car = createCar(this.scene);
+    this.wallColliders = this.regions.wallColliders;
+    this.car = createCar(this.scene, this.carModel);
 
     this.carState = createInitialCarState();
     this.syncCarTransform();
@@ -186,7 +243,6 @@ export class WorldEngine {
       surface: this.carState.surface,
       region: this.lastReportedRegion,
     });
-    this.onPose?.(this.carState.x, this.carState.z, this.carState.heading);
 
     const canvas = this.renderer.domElement;
     canvas.addEventListener('pointerdown', this.handlePointerDown);
@@ -219,7 +275,6 @@ export class WorldEngine {
     this.lastReportedSurface = this.carState.surface;
     this.lastReportedRegion = region;
     this.onTelemetry({ speedKmh: 0, surface: this.carState.surface, region });
-    this.onPose?.(this.carState.x, this.carState.z, this.carState.heading);
   }
 
   public toggleCameraMode(): void {
@@ -232,6 +287,22 @@ export class WorldEngine {
     this.sound.unlock();
     const muted = this.sound.toggleMute();
     this.onMuteChange(muted);
+  }
+
+  public setCarModel(model: CarModelId): void {
+    if (this.disposed || this.carModel === model) return;
+    this.carModel = model;
+    this.scene.remove(this.car.root);
+    disposeObjectTree(this.car.root);
+    this.car = createCar(this.scene, model);
+    this.syncCarTransform();
+    this.onCarModelChange?.(model);
+  }
+
+  public cycleCarModel(): void {
+    const idx = CAR_MODELS.findIndex((m) => m.id === this.carModel);
+    const next = CAR_MODELS[(idx + 1) % CAR_MODELS.length];
+    if (next) this.setCarModel(next.id);
   }
 
   private resetCameraOrbit(): void {
@@ -280,6 +351,10 @@ export class WorldEngine {
     }
     if (event.code === 'KeyM' && !event.repeat) {
       this.toggleMute();
+      return;
+    }
+    if (event.code === 'KeyV' && !event.repeat) {
+      this.cycleCarModel();
       return;
     }
 
@@ -377,6 +452,7 @@ export class WorldEngine {
     this.car.root.rotation.x = this.carState.pitch;
     this.car.root.rotation.z = this.carState.roll;
 
+    this.car.bodyGroup.position.y = this.carState.suspensionY;
     this.car.bodyGroup.rotation.x = this.carState.bodyPitch;
     this.car.bodyGroup.rotation.z = this.carState.bodyRoll;
 
@@ -479,7 +555,13 @@ export class WorldEngine {
 
     const reducedMotion = this.motionQuery.matches;
 
-    const impact = stepCarPhysics(this.carState, this.driveInput, this.colliders, dt);
+    const impact = stepCarPhysics(
+      this.carState,
+      this.driveInput,
+      this.colliders,
+      this.wallColliders,
+      dt,
+    );
     if (impact > 0.12) {
       this.sound.playImpact(this.elapsed, impact);
     }
@@ -496,7 +578,6 @@ export class WorldEngine {
       this.driveInput.forward || this.driveInput.backward,
       this.carState.isBraking,
       this.carState.surface,
-      region,
       dt,
       this.carState.grounded,
       this.carState.driftIntensity,
@@ -530,7 +611,6 @@ export class WorldEngine {
     }
 
     this.renderer.render(this.scene, this.camera);
-    this.onPose?.(this.carState.x, this.carState.z, this.carState.heading);
 
     // Throttle HUD telemetry updates to keep React re-renders minimal
     if (now - this.lastHudUpdate >= 80) {
@@ -574,6 +654,7 @@ export class WorldEngine {
     document.removeEventListener('visibilitychange', this.handleVisibilityChange);
 
     disposeObjectTree(this.scene);
+    this.envRenderTarget.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentElement === this.container) {
       this.container.removeChild(this.renderer.domElement);

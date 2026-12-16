@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { CircleCollider } from '../../../types/world';
+import { buildInstancedMesh } from '../../shared/foliageFactory';
 import {
   CURB_WIDTH,
   createSeededRandom,
@@ -10,7 +11,7 @@ import {
 
 const MEADOWS_RADIUS = 100;
 
-export interface FoliageResult {
+interface FoliageResult {
   colliders: CircleCollider[];
 }
 
@@ -42,28 +43,6 @@ function addInstanceTransform(
   dummy.updateMatrix();
   target.push(dummy.matrix.clone());
   colors.push(color);
-}
-
-function buildInstancedMesh(
-  geometry: THREE.BufferGeometry,
-  material: THREE.Material,
-  matrices: THREE.Matrix4[],
-  colors: THREE.Color[],
-  castShadow: boolean,
-  receiveShadow: boolean,
-): THREE.InstancedMesh {
-  const mesh = new THREE.InstancedMesh(geometry, material, matrices.length);
-  for (let i = 0; i < matrices.length; i++) {
-    const matrix = matrices[i];
-    const color = colors[i];
-    if (matrix) mesh.setMatrixAt(i, matrix);
-    if (color) mesh.setColorAt(i, color);
-  }
-  mesh.castShadow = castShadow;
-  mesh.receiveShadow = receiveShadow;
-  mesh.instanceMatrix.needsUpdate = true;
-  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  return mesh;
 }
 
 /** Places instanced low-poly pines, round oaks, grass tufts, and rocks off-road, above water, and clear of houses. */
@@ -320,20 +299,14 @@ export function createFoliage(
   const rockGeo = new THREE.DodecahedronGeometry(1, 0);
   const grassGeo = new THREE.ConeGeometry(0.24, 0.62, 4);
 
-  if (trunkMatrices.length > 0) {
-    group.add(buildInstancedMesh(trunkGeo, barkMat, trunkMatrices, trunkColors, true, true));
-  }
-  if (pineTierMatrices.length > 0) {
-    group.add(buildInstancedMesh(pineGeo, leafMat, pineTierMatrices, pineTierColors, true, true));
-  }
-  if (oakCrownMatrices.length > 0) {
-    group.add(buildInstancedMesh(oakGeo, leafMat, oakCrownMatrices, oakCrownColors, true, true));
-  }
-  if (rockMatrices.length > 0) {
-    group.add(buildInstancedMesh(rockGeo, rockMat, rockMatrices, rockColors, true, true));
-  }
-  if (grassMatrices.length > 0) {
-    group.add(buildInstancedMesh(grassGeo, leafMat, grassMatrices, grassColors, false, false));
+  for (const mesh of [
+    buildInstancedMesh(trunkGeo, barkMat, trunkMatrices, trunkColors, true, true),
+    buildInstancedMesh(pineGeo, leafMat, pineTierMatrices, pineTierColors, true, true),
+    buildInstancedMesh(oakGeo, leafMat, oakCrownMatrices, oakCrownColors, true, true),
+    buildInstancedMesh(rockGeo, rockMat, rockMatrices, rockColors, true, true),
+    buildInstancedMesh(grassGeo, leafMat, grassMatrices, grassColors, false, false),
+  ]) {
+    if (mesh) group.add(mesh);
   }
 
   scene.add(group);

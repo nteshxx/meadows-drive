@@ -2,25 +2,26 @@ import {
   type CSSProperties,
   type MouseEvent,
   type PointerEvent,
-  type RefObject,
+  useEffect,
   useRef,
   useState,
 } from 'react';
-import type { CameraMode, DriveInput, RegionId, SurfaceType } from '../types/world';
+import type { CameraMode, CarModelId, DriveInput, RegionId, SurfaceType } from '../types/world';
+import { CAR_MODELS } from '../world/builders/createCar';
 import { MAX_SPEED_KMH } from '../world/carPhysics';
 import { REGION_LABELS } from '../world/regions';
-import { Minimap, type MinimapHandle } from './Minimap';
 
 interface HudOverlayProps {
   speedKmh: number;
   surface: SurfaceType;
   region: RegionId;
   cameraMode: CameraMode;
+  carModel: CarModelId;
   audioMuted: boolean;
-  minimapRef: RefObject<MinimapHandle | null>;
   onToggleCamera: () => void;
   onToggleMute: () => void;
   onResetCar: () => void;
+  onSelectCar: (model: CarModelId) => void;
   onTouchControl: (control: keyof Omit<DriveInput, 'steerAxis'>, active: boolean) => void;
   onTouchSteer: (axis: number) => void;
 }
@@ -54,22 +55,45 @@ const PEDAL_CONTROLS: {
   { control: 'forward', label: 'Accelerate', shortLabel: 'GAS', className: 'pedal-gas' },
 ];
 
-/** Accessible translucent HUD for vehicle telemetry, minimap, keyboard legend, and mobile wheel/pedals. */
+/** Accessible translucent HUD for vehicle telemetry, keyboard legend, and mobile wheel/pedals. */
 export function HudOverlay({
   speedKmh,
   surface,
   region,
   cameraMode,
+  carModel,
   audioMuted,
-  minimapRef,
   onToggleCamera,
   onToggleMute,
   onResetCar,
+  onSelectCar,
   onTouchControl,
   onTouchSteer,
 }: HudOverlayProps) {
   const speedRatio = Math.min(1, speedKmh / MAX_SPEED_KMH);
   const meterStyle: SpeedMeterStyle = { '--speed-ratio': speedRatio.toFixed(3) };
+
+  const [carMenuOpen, setCarMenuOpen] = useState(false);
+  const carPickerRef = useRef<HTMLDivElement | null>(null);
+  const activeCar = CAR_MODELS.find((m) => m.id === carModel) ?? CAR_MODELS[0];
+
+  useEffect(() => {
+    if (!carMenuOpen) return;
+    const handlePointerDown = (event: globalThis.PointerEvent) => {
+      if (carPickerRef.current && !carPickerRef.current.contains(event.target as Node)) {
+        setCarMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') setCarMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [carMenuOpen]);
 
   const wheelPointerIdRef = useRef<number | null>(null);
   const pedalPointersRef = useRef<Record<TouchControlKey, number | null>>({
@@ -156,28 +180,108 @@ export function HudOverlay({
       </header>
 
       <div className="hud-actions">
+        <div ref={carPickerRef} className="car-picker">
+          <button
+            type="button"
+            className="hud-button"
+            aria-haspopup="menu"
+            aria-expanded={carMenuOpen}
+            title={`Car: ${activeCar?.name ?? 'Apex GT'} (V)`}
+            onClick={() => setCarMenuOpen((open) => !open)}
+          >
+            <svg className="hud-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M5 17h14v-5l-2-5H7L5 12v5z" />
+              <circle cx="7.5" cy="17.5" r="1.5" />
+              <circle cx="16.5" cy="17.5" r="1.5" />
+            </svg>
+            <span className="hud-btn-text">Select Car (V)</span>
+          </button>
+
+          {carMenuOpen && (
+            <div className="hud-card car-menu" role="menu" aria-label="Select car model">
+              {CAR_MODELS.map((model) => {
+                const selected = model.id === carModel;
+                return (
+                  <button
+                    key={model.id}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={selected}
+                    className={`car-menu-item${selected ? ' is-selected' : ''}`}
+                    onClick={() => {
+                      onSelectCar(model.id);
+                      setCarMenuOpen(false);
+                    }}
+                  >
+                    <span
+                      className="car-swatch"
+                      style={{ backgroundColor: model.swatch }}
+                      aria-hidden="true"
+                    />
+                    <span className="car-menu-label">
+                      <span className="car-menu-name">{model.name}</span>
+                      <span className="car-menu-tagline">{model.tagline}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
         <button
           type="button"
           className="hud-button"
           aria-pressed={audioMuted}
+          title={`Sound: ${audioMuted ? 'Muted' : 'On'} (M)`}
           onClick={onToggleMute}
         >
-          Sound: {audioMuted ? 'Muted' : 'On'} (<kbd>M</kbd>)
+          <svg className="hud-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+            {audioMuted ? (
+              <path d="M22 9l-6 6M16 9l6 6" />
+            ) : (
+              <path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14" />
+            )}
+          </svg>
+          <span className="hud-btn-text">
+            Sound: {audioMuted ? 'Muted' : 'On'} (<kbd>M</kbd>)
+          </span>
         </button>
         <button
           type="button"
           className="hud-button"
           aria-pressed={cameraMode === 'overhead'}
+          title={`Camera: ${cameraMode === 'chase' ? 'Chase' : 'Overhead'} (C)`}
           onClick={onToggleCamera}
         >
-          Camera: {cameraMode === 'chase' ? 'Chase' : 'Overhead'} (<kbd>C</kbd>)
+          <svg className="hud-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            {cameraMode === 'chase' ? (
+              <>
+                <path d="M23 7l-7 5 7 5V7z" />
+                <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
+              </>
+            ) : (
+              <>
+                <circle cx="12" cy="12" r="9" />
+                <circle cx="12" cy="12" r="3" />
+              </>
+            )}
+          </svg>
+          <span className="hud-btn-text">
+            Camera: {cameraMode === 'chase' ? 'Chase' : 'Overhead'} (<kbd>C</kbd>)
+          </span>
         </button>
-        <button type="button" className="hud-button" onClick={onResetCar}>
-          Reset Car (<kbd>R</kbd>)
+        <button type="button" className="hud-button" title="Reset Car (R)" onClick={onResetCar}>
+          <svg className="hud-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+            <path d="M3 3v5h5" />
+          </svg>
+          <span className="hud-btn-text">
+            Reset Car (<kbd>R</kbd>)
+          </span>
         </button>
       </div>
-
-      <Minimap ref={minimapRef} />
 
       <section className="hud-card hud-controls" aria-label="Keyboard controls">
         <ul className="key-list">
