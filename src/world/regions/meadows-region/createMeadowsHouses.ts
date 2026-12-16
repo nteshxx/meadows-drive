@@ -255,7 +255,7 @@ export function createHouses(scene: THREE.Scene): HousesResult {
   });
 
   const doorGeo = new THREE.BoxGeometry(0.92, 1.75, 0.12);
-  const stepGeo = new THREE.BoxGeometry(1.36, 0.18, 0.56);
+  const stepGeo = new THREE.BoxGeometry(1.36, 0.65, 0.56);
   const frontWindowGeo = new THREE.BoxGeometry(0.82, 0.82, 0.1);
   const sideWindowGeo = new THREE.BoxGeometry(0.1, 0.82, 0.88);
 
@@ -331,10 +331,10 @@ export function createHouses(scene: THREE.Scene): HousesResult {
     );
     roofGeo.dispose();
 
-    // Front door & doorstep (+Z local face)
+    // Front door & deeply anchored doorstep (+Z local face)
     const frontZ = spec.depth * 0.5;
     pushTransformedGeometry(trimGeos, doorGeo, composeWorld(0, 0.1 + 0.88, frontZ + 0.02));
-    pushTransformedGeometry(stoneReceiveGeos, stepGeo, composeWorld(0, 0.09, frontZ + 0.3));
+    pushTransformedGeometry(stoneReceiveGeos, stepGeo, composeWorld(0, -0.145, frontZ + 0.3));
 
     // Front windows flanking the door
     const winY = 0.1 + spec.wallHeight * 0.54;

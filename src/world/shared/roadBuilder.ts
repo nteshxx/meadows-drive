@@ -41,36 +41,42 @@ export function createRibbonGeometry(
   leftOffset: number,
   rightOffset: number,
   yOffset: number,
+  crossSegments = 2,
 ): THREE.BufferGeometry {
   const count = samples.length;
+  const cols = crossSegments + 1;
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
 
   let dist = 0;
-  for (let i = 0; i < count; i++) {
-    const s = samples[i];
+  const vertexRings = closed ? count + 1 : count;
+  for (let i = 0; i < vertexRings; i++) {
+    const s = samples[i % count];
     if (!s) continue;
     if (i > 0) {
-      const prev = samples[i - 1];
+      const prev = samples[(i - 1) % count];
       if (prev) dist += Math.hypot(s.x - prev.x, s.z - prev.z);
     }
     const nx = -s.tz;
     const nz = s.tx;
     const y = s.y + yOffset;
 
-    positions.push(s.x + nx * leftOffset, y, s.z + nz * leftOffset);
-    positions.push(s.x + nx * rightOffset, y, s.z + nz * rightOffset);
-    uvs.push(leftOffset * 0.25, dist * 0.25);
-    uvs.push(rightOffset * 0.25, dist * 0.25);
+    for (let c = 0; c <= crossSegments; c++) {
+      const offset = leftOffset + ((rightOffset - leftOffset) * c) / crossSegments;
+      positions.push(s.x + nx * offset, y, s.z + nz * offset);
+      uvs.push(offset * 0.25, dist * 0.25);
+    }
   }
 
   const segCount = closed ? count : count - 1;
   for (let i = 0; i < segCount; i++) {
-    const i0 = i * 2;
-    const i1 = ((i + 1) % count) * 2;
-    indices.push(i0, i0 + 1, i1);
-    indices.push(i0 + 1, i1 + 1, i1);
+    for (let c = 0; c < crossSegments; c++) {
+      const i0 = i * cols + c;
+      const i1 = (i + 1) * cols + c;
+      indices.push(i0, i0 + 1, i1);
+      indices.push(i0 + 1, i1 + 1, i1);
+    }
   }
 
   const geo = new THREE.BufferGeometry();
@@ -363,8 +369,8 @@ export function addSplineBridgeSupports(
     const pitch = -Math.atan2(dy, horizLen);
     const len3D = Math.hypot(horizLen, dy);
 
-    const slabGeo = new THREE.BoxGeometry(halfWidth * 2 + 0.6, 0.55, len3D + 0.08);
-    dummy.position.set((a.x + b.x) * 0.5, (a.y + b.y) * 0.5 - 0.25, (a.z + b.z) * 0.5);
+    const slabGeo = new THREE.BoxGeometry(halfWidth * 2 + 0.5, 0.52, len3D + 0.08);
+    dummy.position.set((a.x + b.x) * 0.5, (a.y + b.y) * 0.5 - 0.3, (a.z + b.z) * 0.5);
     dummy.rotation.set(pitch, yaw, 0, 'YXZ');
     dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();

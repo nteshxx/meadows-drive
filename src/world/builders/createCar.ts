@@ -1346,13 +1346,13 @@ function buildRoadster(bodyGroup: THREE.Group, mats: SharedCarMaterials): void {
   // Flush rear deck heat louvers, silver rear bumper accents & wheel arches
   addOrientedQuad(
     bodyGroup,
-    [0.24, 0.865, 1.0],
-    [0.54, 0.855, 1.0],
-    [0.54, 0.852, 1.34],
-    [0.24, 0.862, 1.34],
+    [0.24, 0.87, 0.98],
+    [0.52, 0.863, 0.98],
+    [0.52, 0.862, 1.34],
+    [0.24, 0.868, 1.34],
     [0, 1, 0.05],
     mats.trim,
-    0.008,
+    0.015,
     true,
   );
   for (const sx of [-1, 1] as const) {

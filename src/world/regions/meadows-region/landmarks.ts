@@ -94,9 +94,10 @@ export function createMeadowsLandmarks(scene: THREE.Scene): {
   const roadGeos = [
     createRibbonGeometry(COVERED_BRIDGE_SAMPLES, false, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, 0.025),
   ];
+  const insideBarn = (s: { x: number }): boolean =>
+    s.x > COVERED_BRIDGE_MIN_X + 0.4 && s.x < COVERED_BRIDGE_MAX_X - 0.4;
   const skipSpurCurb = (side: -1 | 1) => (a: { x: number; z: number; y: number; tx: number; tz: number; isBridge: boolean }, b: { x: number; z: number; y: number; tx: number; tz: number; isBridge: boolean }) =>
-    a.isBridge ||
-    b.isBridge ||
+    (insideBarn(a) && insideBarn(b)) ||
     isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, EAST_LOOP_SAMPLES, ROAD_HALF_WIDTH) ||
     isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, WEST_LOOP_SAMPLES, ROAD_HALF_WIDTH);
   const curbGeos = [
@@ -131,19 +132,19 @@ export function createMeadowsLandmarks(scene: THREE.Scene): {
   if (dashes) group.add(dashes);
 
   // Wooden barn-style Covered Bridge housing over COVERED_BRIDGE_MIN_X .. COVERED_BRIDGE_MAX_X
-  const spanLen = COVERED_BRIDGE_MAX_X - COVERED_BRIDGE_MIN_X + 2.0;
+  const spanLen = COVERED_BRIDGE_MAX_X - COVERED_BRIDGE_MIN_X;
   const centerX = (COVERED_BRIDGE_MIN_X + COVERED_BRIDGE_MAX_X) * 0.5;
   const deckPeakY = 1.75;
 
   const bridgeBody = new THREE.Group();
   bridgeBody.position.set(centerX, deckPeakY, COVERED_BRIDGE_Z);
 
-  // Timber plank deck overlay across the covered span
+  // Timber plank deck overlay cleanly sitting above the level asphalt inside the barn
   const plankDeck = new THREE.Mesh(
     new THREE.BoxGeometry(spanLen, 0.14, ROAD_HALF_WIDTH * 2 - 0.1),
     timberMat,
   );
-  plankDeck.position.set(0, -0.04, 0);
+  plankDeck.position.set(0, -0.01, 0);
   plankDeck.receiveShadow = true;
   bridgeBody.add(plankDeck);
 
@@ -183,19 +184,33 @@ export function createMeadowsLandmarks(scene: THREE.Scene): {
     }
   }
 
-  // Portal header beams at West & East ends + pitched shingle roof
+  // Portal header beams & triangular gable pediments at West & East ends tucked neatly under roof slopes
+  const gableShape = new THREE.Shape();
+  gableShape.moveTo(-ROAD_HALF_WIDTH, 3.26);
+  gableShape.lineTo(ROAD_HALF_WIDTH, 3.26);
+  gableShape.lineTo(0, 5.76);
+  gableShape.closePath();
+  const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: 0.34, bevelEnabled: false });
+  gableGeo.translate(0, 0, -0.17);
+  gableGeo.rotateY(Math.PI * 0.5);
+
   for (const dir of [-1, 1] as const) {
     const endX = dir * (spanLen * 0.5 - 0.15);
     const header = new THREE.Mesh(
-      new THREE.BoxGeometry(0.36, 1.2, ROAD_HALF_WIDTH * 2 + 0.4),
+      new THREE.BoxGeometry(0.36, 0.72, ROAD_HALF_WIDTH * 2),
       barnRedMat,
     );
-    header.position.set(endX, 3.3, 0);
+    header.position.set(endX, 2.94, 0);
     header.castShadow = true;
     bridgeBody.add(header);
 
+    const pediment = new THREE.Mesh(gableGeo, barnRedMat);
+    pediment.position.set(endX, 0, 0);
+    pediment.castShadow = true;
+    bridgeBody.add(pediment);
+
     const lantern = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.36, 0.28), lanternMat);
-    lantern.position.set(endX + dir * 0.22, 2.95, 0);
+    lantern.position.set(endX + dir * 0.22, 2.86, 0);
     bridgeBody.add(lantern);
 
     // Portal corner colliders to keep cars cleanly aligned outside the bridge mouth

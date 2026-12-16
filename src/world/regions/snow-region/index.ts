@@ -213,7 +213,9 @@ export const snowRegion: RegionDefinition = {
       const x = -286 + rand() * 124;
       const z = -92 + rand() * 184;
       const road = getRoadProximity(x, z);
-      if (road.distance < road.halfWidth + 2.4) continue;
+      if (road.distance < road.halfWidth + 4.1) continue;
+      if (Math.hypot(x - SNOWMAN_PLAZA.x, z - SNOWMAN_PLAZA.z) < 10.5) continue;
+      if (Math.hypot(x - SNOW_CABIN_POS.x, z - SNOW_CABIN_POS.z) < 7.5) continue;
       const y = getTerrainHeight(x, z);
       moundPlacements.push({
         x,

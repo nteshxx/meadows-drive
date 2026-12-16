@@ -1,15 +1,16 @@
 import * as THREE from 'three';
 import { SoundEngine } from '../audio/SoundEngine';
-import type {
-  CameraMode,
-  CarModelId,
-  CarState,
-  CircleCollider,
-  DriveInput,
-  RegionId,
-  SurfaceType,
-  WallCollider,
-  WorldEngineOptions,
+import {
+  CAMERA_MODES,
+  type CameraMode,
+  type CarModelId,
+  type CarState,
+  type CircleCollider,
+  type DriveInput,
+  type RegionId,
+  type SurfaceType,
+  type WallCollider,
+  type WorldEngineOptions,
 } from '../types/world';
 import { CAR_MODELS, type CarRig, createCar } from './builders/createCar';
 import { createEnvironment, type EnvironmentRig } from './builders/createEnvironment';
@@ -278,8 +279,16 @@ export class WorldEngine {
   }
 
   public toggleCameraMode(): void {
-    this.cameraMode = this.cameraMode === 'chase' ? 'overhead' : 'chase';
+    const idx = CAMERA_MODES.findIndex((m) => m.id === this.cameraMode);
+    const next = CAMERA_MODES[(idx + 1) % CAMERA_MODES.length];
+    if (next) this.setCameraMode(next.id);
+  }
+
+  public setCameraMode(mode: CameraMode): void {
+    if (this.disposed || this.cameraMode === mode) return;
+    this.cameraMode = mode;
     this.resetCameraOrbit();
+    this.snapCamera();
     this.onCameraModeChange(this.cameraMode);
   }
 
@@ -468,59 +477,65 @@ export class WorldEngine {
     this.car.reverseMaterial.emissiveIntensity = isReversing ? 1.85 : 0.08;
   }
 
+  private getChasePreset(): {
+    backDist: number;
+    tunnelBackDist: number;
+    baseHeight: number;
+    tunnelHeight: number;
+    aheadDist: number;
+    fovBoost: number;
+  } {
+    if (this.cameraMode === 'close') {
+      return {
+        backDist: 6.8,
+        tunnelBackDist: 6.2,
+        baseHeight: 2.5,
+        tunnelHeight: 2.05,
+        aheadDist: 4.5,
+        fovBoost: 4.6,
+      };
+    }
+    if (this.cameraMode === 'far') {
+      return {
+        backDist: 13.4,
+        tunnelBackDist: 9.2,
+        baseHeight: 6.2,
+        tunnelHeight: 2.75,
+        aheadDist: 3.4,
+        fovBoost: 3.6,
+      };
+    }
+    return {
+      backDist: 9.8,
+      tunnelBackDist: 8.2,
+      baseHeight: 4.6,
+      tunnelHeight: 2.45,
+      aheadDist: 3.8,
+      fovBoost: 4.2,
+    };
+  }
+
   private computeDesiredCamera(): void {
     const carFx = -Math.sin(this.carState.heading);
     const carFz = -Math.cos(this.carState.heading);
 
-    if (this.cameraMode === 'chase') {
-      const inOrEnteringTunnel =
-        this.carState.surface === 'tunnel' ||
-        (Math.abs(this.carState.z - TUNNEL_Z) < 6.0 &&
-          Math.abs(this.carState.x) < TUNNEL_PORTAL_HALF_X + 10);
-
-      const speedPullback = Math.min(2.8, Math.abs(this.carState.speed) * 0.041);
-      const backDist =
-        (inOrEnteringTunnel ? 8.2 : 10.2) + speedPullback * (inOrEnteringTunnel ? 0.5 : 1);
-      const baseHeight =
-        (inOrEnteringTunnel ? 2.45 : 5.1) + speedPullback * (inOrEnteringTunnel ? 0.1 : 0.3);
-      const baseRadius = Math.hypot(backDist, baseHeight);
-      const radius = Math.max(5.5, baseRadius + this.orbitDistanceOffset);
-      const basePitch = Math.atan2(baseHeight, backDist);
-      const maxPitch = inOrEnteringTunnel ? 0.42 : 1.25;
-      const pitch = Math.max(0.08, Math.min(maxPitch, basePitch + this.orbitPitch));
-
-      const yaw = this.carState.heading + this.orbitYaw;
-      const horizDist = radius * Math.cos(pitch);
-      const vertOffset = radius * Math.sin(pitch);
-
-      const camX = this.carState.x + Math.sin(yaw) * horizDist;
-      let camZ = this.carState.z + Math.cos(yaw) * horizDist;
-
-      const camInTunnelBore =
-        Math.abs(camX) < TUNNEL_PORTAL_HALF_X + 1.5 &&
-        (this.carState.surface === 'tunnel' || Math.abs(camZ - TUNNEL_Z) < 6.5);
-
-      let camY: number;
-      if (camInTunnelBore) {
-        camZ = Math.max(TUNNEL_Z - 3.6, Math.min(TUNNEL_Z + 3.6, camZ));
-        camY = Math.min(
-          TUNNEL_FLOOR_Y + 3.4,
-          Math.max(TUNNEL_FLOOR_Y + 1.2, this.carState.y + vertOffset),
-        );
-      } else {
-        const floorY = Math.max(getTerrainHeight(camX, camZ), WATER_LEVEL) + 1.2;
-        camY = Math.max(floorY, this.carState.y + vertOffset);
-      }
-
-      this.desiredCamPos.set(camX, camY, camZ);
-
-      const aheadWeight = Math.max(0, Math.cos(this.orbitYaw));
+    if (this.cameraMode === 'hood') {
+      const cowlX = this.carState.x + carFx * 0.92;
+      const cowlZ = this.carState.z + carFz * 0.92;
+      const cowlY = this.carState.y + 1.3 + this.carState.suspensionY * 0.5;
+      const lookYaw = this.carState.heading + this.orbitYaw;
+      const lookFx = -Math.sin(lookYaw);
+      const lookFz = -Math.cos(lookYaw);
+      this.desiredCamPos.set(cowlX, cowlY, cowlZ);
       this.desiredLookAt.set(
-        this.carState.x + carFx * 3.8 * aheadWeight,
-        this.carState.y + 1.3,
-        this.carState.z + carFz * 3.8 * aheadWeight,
+        cowlX + lookFx * 18,
+        cowlY - 0.16 - this.orbitPitch * 6,
+        cowlZ + lookFz * 18,
       );
-    } else {
+      return;
+    }
+
+    if (this.cameraMode === 'overhead') {
       const zoomScale = Math.max(0.55, 1 + this.orbitDistanceOffset * 0.05);
       const baseX = -carFx * 7 * zoomScale;
       const baseZ = 18 * zoomScale;
@@ -535,7 +550,60 @@ export class WorldEngine {
         this.carState.z + rotZ,
       );
       this.desiredLookAt.set(this.carState.x, this.carState.y + 0.5, this.carState.z);
+      return;
     }
+
+    const preset = this.getChasePreset();
+    const inOrEnteringTunnel =
+      this.carState.surface === 'tunnel' ||
+      (Math.abs(this.carState.z - TUNNEL_Z) < 6.0 &&
+        Math.abs(this.carState.x) < TUNNEL_PORTAL_HALF_X + 10);
+
+    // Subtle speed pullback (reduced by ~60% so speeding cars stay nicely framed)
+    const speedPullback = Math.min(1.1, Math.abs(this.carState.speed) * 0.018);
+    const backDist =
+      (inOrEnteringTunnel ? preset.tunnelBackDist : preset.backDist) +
+      speedPullback * (inOrEnteringTunnel ? 0.35 : 1);
+    const baseHeight =
+      (inOrEnteringTunnel ? preset.tunnelHeight : preset.baseHeight) +
+      speedPullback * (inOrEnteringTunnel ? 0.08 : 0.2);
+    const baseRadius = Math.hypot(backDist, baseHeight);
+    const radius = Math.max(4.8, baseRadius + this.orbitDistanceOffset);
+    const basePitch = Math.atan2(baseHeight, backDist);
+    const maxPitch = inOrEnteringTunnel ? 0.42 : 1.25;
+    const pitch = Math.max(0.08, Math.min(maxPitch, basePitch + this.orbitPitch));
+
+    const yaw = this.carState.heading + this.orbitYaw;
+    const horizDist = radius * Math.cos(pitch);
+    const vertOffset = radius * Math.sin(pitch);
+
+    const camX = this.carState.x + Math.sin(yaw) * horizDist;
+    let camZ = this.carState.z + Math.cos(yaw) * horizDist;
+
+    const camInTunnelBore =
+      Math.abs(camX) < TUNNEL_PORTAL_HALF_X + 1.5 &&
+      (this.carState.surface === 'tunnel' || Math.abs(camZ - TUNNEL_Z) < 6.5);
+
+    let camY: number;
+    if (camInTunnelBore) {
+      camZ = Math.max(TUNNEL_Z - 3.6, Math.min(TUNNEL_Z + 3.6, camZ));
+      camY = Math.min(
+        TUNNEL_FLOOR_Y + 3.4,
+        Math.max(TUNNEL_FLOOR_Y + 1.2, this.carState.y + vertOffset),
+      );
+    } else {
+      const floorY = Math.max(getTerrainHeight(camX, camZ), WATER_LEVEL) + 1.2;
+      camY = Math.max(floorY, this.carState.y + vertOffset);
+    }
+
+    this.desiredCamPos.set(camX, camY, camZ);
+
+    const aheadWeight = Math.max(0, Math.cos(this.orbitYaw));
+    this.desiredLookAt.set(
+      this.carState.x + carFx * preset.aheadDist * aheadWeight,
+      this.carState.y + 1.3,
+      this.carState.z + carFz * preset.aheadDist * aheadWeight,
+    );
   }
 
   private snapCamera(): void {
@@ -596,15 +664,22 @@ export class WorldEngine {
 
     this.computeDesiredCamera();
     const followRate = this.isDraggingCamera ? 24 : 7.5;
-    const camFollow = reducedMotion ? 1 : 1 - Math.exp(-followRate * dt);
+    const camFollow =
+      reducedMotion || this.cameraMode === 'hood' ? 1 : 1 - Math.exp(-followRate * dt);
     this.camPos.lerp(this.desiredCamPos, camFollow);
     this.camLookAt.lerp(this.desiredLookAt, camFollow);
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camLookAt);
 
-    // Subtle dynamic FOV boost at high speed (chase mode only)
+    // Subtle dynamic FOV boost at high speed (chase-family & hood cameras)
     const speedRatio = Math.min(1, Math.abs(this.carState.speed) / (MAX_SPEED_KMH / 3.6));
-    const targetFov = !reducedMotion && this.cameraMode === 'chase' ? 54 + speedRatio * 9.5 : 54;
+    const fovBoost =
+      this.cameraMode === 'overhead'
+        ? 0
+        : this.cameraMode === 'hood'
+          ? 3.8
+          : this.getChasePreset().fovBoost;
+    const targetFov = !reducedMotion ? 54 + speedRatio * fovBoost : 54;
     if (Math.abs(targetFov - this.camera.fov) > 0.02) {
       this.camera.fov += (targetFov - this.camera.fov) * (1 - Math.exp(-6 * dt));
       this.camera.updateProjectionMatrix();

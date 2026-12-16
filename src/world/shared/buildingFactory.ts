@@ -39,9 +39,14 @@ export function buildVillageBuildings(
   const chimneyGeos: THREE.BufferGeometry[] = [];
 
   const unitBox = new THREE.BoxGeometry(1, 1, 1);
-  const unitGable = new THREE.CylinderGeometry(1 / Math.SQRT2, 1 / Math.SQRT2, 1, 4, 1);
-  unitGable.rotateY(Math.PI / 4);
-  unitGable.rotateX(Math.PI / 2);
+  const gableShape = new THREE.Shape();
+  gableShape.moveTo(-0.5, 0);
+  gableShape.lineTo(0.5, 0);
+  gableShape.lineTo(0, 1);
+  gableShape.closePath();
+  const unitGable = new THREE.ExtrudeGeometry(gableShape, { depth: 1, bevelEnabled: false });
+  unitGable.translate(0, 0, -0.5);
+  unitGable.computeVertexNormals();
 
   const rootMatrix = new THREE.Matrix4();
   const localMatrix = new THREE.Matrix4();
@@ -74,7 +79,17 @@ export function buildVillageBuildings(
 
     const { width, depth, wallHeight, roofHeight } = spec;
     const plinthH = 0.28;
-    pushPart(plinthGeos, unitBox, 0, plinthH * 0.5, 0, width + 0.36, plinthH, depth + 0.36);
+    const plinthDepth = 0.92;
+    pushPart(
+      plinthGeos,
+      unitBox,
+      0,
+      plinthH - plinthDepth * 0.5,
+      0,
+      width + 0.36,
+      plinthDepth,
+      depth + 0.36,
+    );
 
     const wallBucket = wallGeosByColor.get(spec.wallColor) ?? [];
     pushPart(wallBucket, unitBox, 0, plinthH + wallHeight * 0.5, 0, width, wallHeight, depth);
@@ -85,10 +100,10 @@ export function buildVillageBuildings(
       roofBucket,
       unitGable,
       0,
-      plinthH + wallHeight,
+      plinthH + wallHeight - 0.04,
       0,
       width + 0.55,
-      roofHeight * 2,
+      roofHeight + 0.04,
       depth + 0.5,
     );
     roofGeosByColor.set(spec.roofColor, roofBucket);

@@ -4,7 +4,21 @@ export type RegionId =
 export type SurfaceType =
   'road' | 'highway' | 'bridge' | 'cobblestone' | 'meadow' | 'shore' | 'sand' | 'snow' | 'tunnel';
 
-export type CameraMode = 'chase' | 'overhead';
+export type CameraMode = 'chase' | 'close' | 'hood' | 'far' | 'overhead';
+
+export interface CameraModeOption {
+  id: CameraMode;
+  label: string;
+  tagline: string;
+}
+
+export const CAMERA_MODES: readonly CameraModeOption[] = [
+  { id: 'chase', label: 'Chase', tagline: 'Balanced follow cam' },
+  { id: 'close', label: 'Close', tagline: 'Tight sport bumper' },
+  { id: 'hood', label: 'Hood', tagline: 'Bonnet view over road' },
+  { id: 'far', label: 'Far', tagline: 'Wide scenic chase' },
+  { id: 'overhead', label: 'Overhead', tagline: 'High top-down angle' },
+];
 
 export type CarModelId = 'sport-coupe' | 'rally-hatch' | 'roadster' | 'offroad-4x4';
 
@@ -88,6 +102,7 @@ export interface WallCollider {
 export interface WorldControlsApi {
   resetCar: () => void;
   toggleCamera: () => void;
+  setCameraMode: (mode: CameraMode) => void;
   toggleMute: () => void;
   setCarModel: (model: CarModelId) => void;
   setTouchControl: (control: keyof Omit<DriveInput, 'steerAxis'>, active: boolean) => void;

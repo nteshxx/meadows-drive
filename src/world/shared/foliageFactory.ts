@@ -76,39 +76,40 @@ export function buildPalmTrees(
     let curZ = p.z;
     const leanDirX = Math.cos(p.yaw);
     const leanDirZ = Math.sin(p.yaw);
+    const leanRotY = Math.atan2(leanDirX, leanDirZ);
 
     for (let s = 0; s < segments; s++) {
-      const t = (s + 0.5) / segments;
       const tilt = lean * (s + 0.6);
+      const tiltAngle = tilt * 0.35;
+      const axisX = leanDirX * Math.sin(tiltAngle);
+      const axisY = Math.cos(tiltAngle);
+      const axisZ = leanDirZ * Math.sin(tiltAngle);
       const radiusScale = (0.28 - s * 0.035) * p.scale;
+
       dummy.position.set(
-        curX + leanDirX * tilt * 0.6,
-        curY + segH * 0.5,
-        curZ + leanDirZ * tilt * 0.6,
+        curX + axisX * segH * 0.5,
+        curY + axisY * segH * 0.5,
+        curZ + axisZ * segH * 0.5,
       );
-      dummy.rotation.set(leanDirZ * tilt * 0.35, p.yaw, -leanDirX * tilt * 0.35, 'YXZ');
-      dummy.scale.set(radiusScale, segH * 1.05, radiusScale);
+      dummy.rotation.set(tiltAngle, leanRotY, 0, 'YXZ');
+      dummy.scale.set(radiusScale, segH * 1.06, radiusScale);
       dummy.updateMatrix();
       trunkMatrices.push(dummy.matrix.clone());
       if (trunkColor) trunkColors.push(trunkColor);
 
-      curX += leanDirX * tilt * t * 0.7;
-      curY += segH * 0.94;
-      curZ += leanDirZ * tilt * t * 0.7;
+      curX += axisX * segH * 0.94;
+      curY += axisY * segH * 0.94;
+      curZ += axisZ * segH * 0.94;
     }
 
-    // Crown of 6 arched palm fronds
+    // Crown of 6 arched palm fronds pivoting directly from trunk apex
     const frondCount = 6;
     for (let f = 0; f < frondCount; f++) {
       const fYaw = p.yaw + (f / frondCount) * Math.PI * 2 + (rand() - 0.5) * 0.25;
       const frondColor = frondPalette[Math.floor(rand() * frondPalette.length)] ?? frondPalette[0];
       const fLen = (1.9 + rand() * 0.45) * p.scale;
-      dummy.position.set(
-        curX + Math.sin(fYaw) * fLen * 0.45,
-        curY + 0.15 * p.scale,
-        curZ + Math.cos(fYaw) * fLen * 0.45,
-      );
-      dummy.rotation.set(0.42 + rand() * 0.18, fYaw, 0, 'YXZ');
+      dummy.position.set(curX, curY - 0.04 * p.scale, curZ);
+      dummy.rotation.set(0.32 + rand() * 0.2, fYaw, 0, 'YXZ');
       dummy.scale.set(0.52 * p.scale, 0.12 * p.scale, fLen);
       dummy.updateMatrix();
       frondMatrices.push(dummy.matrix.clone());
@@ -136,7 +137,7 @@ export function buildPalmTrees(
     trunkColors,
   );
   const frondMesh = buildInstancedMesh(
-    new THREE.ConeGeometry(0.85, 1, 4).rotateX(Math.PI * 0.5),
+    new THREE.ConeGeometry(0.85, 1, 4).rotateX(Math.PI * 0.5).translate(0, 0, 0.5),
     frondMat,
     frondMatrices,
     frondColors,
@@ -244,9 +245,9 @@ export function buildPineTrees(
 
   for (const p of placements) {
     const trunkH = 1.85 * p.scale;
-    dummy.position.set(p.x, p.y + trunkH * 0.48, p.z);
+    dummy.position.set(p.x, p.y + trunkH * 0.36, p.z);
     dummy.rotation.set(0, p.yaw, 0);
-    dummy.scale.set(0.28 * p.scale, trunkH, 0.28 * p.scale);
+    dummy.scale.set(0.28 * p.scale, trunkH * 1.25, 0.28 * p.scale);
     dummy.updateMatrix();
     trunkMatrices.push(dummy.matrix.clone());
 

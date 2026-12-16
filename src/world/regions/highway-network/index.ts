@@ -22,7 +22,6 @@ import {
   HIGHWAY_RING_SAMPLES,
   isNearPoint,
   MOUNTAIN_BRIDGE_SAMPLES,
-  MOUNTAIN_SWITCHBACK_SAMPLES,
   NORTH_EAST_CONNECTOR_SAMPLES,
   NORTH_WEST_CONNECTOR_SAMPLES,
   PINE_FOREST_LOOP_SAMPLES,
@@ -122,7 +121,7 @@ export const highwayNetworkRegion: RegionDefinition = {
     const yellowDashMatrices: THREE.Matrix4[] = [];
     const postMatrices: THREE.Matrix4[] = [];
 
-    // 4-Lane Grand Highway Ring
+    // 4-Lane Grand Highway Ring (4 cross-strips keep lane lines & center divider free of diagonal twist on sloped curves)
     highwayGeos.push(
       createRibbonGeometry(
         HIGHWAY_RING_SAMPLES,
@@ -130,25 +129,26 @@ export const highwayNetworkRegion: RegionDefinition = {
         -HIGHWAY_HALF_WIDTH,
         HIGHWAY_HALF_WIDTH,
         0.034,
+        4,
       ),
     );
 
     // Double yellow solid center divider
     yellowLineGeos.push(
-      createSolidStripeGeometry(HIGHWAY_RING_SAMPLES, true, -0.22, 0.085, 0.052),
-      createSolidStripeGeometry(HIGHWAY_RING_SAMPLES, true, 0.22, 0.085, 0.052),
+      createSolidStripeGeometry(HIGHWAY_RING_SAMPLES, true, -0.22, 0.085, 0.06),
+      createSolidStripeGeometry(HIGHWAY_RING_SAMPLES, true, 0.22, 0.085, 0.06),
     );
 
     // White dashed lane dividers (2 lanes per direction)
     collectDashedLineMatrices(whiteDashMatrices, HIGHWAY_RING_SAMPLES, true, {
       lateralOffset: -4.2,
       spacing: 4.8,
-      yOffset: 0.052,
+      yOffset: 0.06,
     });
     collectDashedLineMatrices(whiteDashMatrices, HIGHWAY_RING_SAMPLES, true, {
       lateralOffset: 4.2,
       spacing: 4.8,
-      yOffset: 0.052,
+      yOffset: 0.06,
     });
 
     const innerJunctions: [number, number][] = [
@@ -255,11 +255,8 @@ export const highwayNetworkRegion: RegionDefinition = {
       },
       {
         samples: NORTH_EAST_CONNECTOR_SAMPLES,
-        insideJunction: (x, z) =>
-          minDistSqToSamples(HIGHWAY_RING_SAMPLES, x, z) < hwyEdgeDistSq ||
-          minDistSqToSamples(MOUNTAIN_SWITCHBACK_SAMPLES, x, z) < roadEdgeDistSq,
+        insideJunction: (x, z) => minDistSqToSamples(HIGHWAY_RING_SAMPLES, x, z) < hwyEdgeDistSq,
         clipCurbByHighway: true,
-        targetSamples: MOUNTAIN_SWITCHBACK_SAMPLES,
       },
       {
         samples: NORTH_WEST_CONNECTOR_SAMPLES,

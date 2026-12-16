@@ -60,6 +60,7 @@ export function WorldCanvas({
       callbacksRef.current.onReady({
         resetCar: () => engine?.resetCar(),
         toggleCamera: () => engine?.toggleCameraMode(),
+        setCameraMode: (mode) => engine?.setCameraMode(mode),
         toggleMute: () => engine?.toggleMute(),
         setCarModel: (model) => engine?.setCarModel(model),
         setTouchControl: (control, active) => engine?.setTouchControl(control, active),

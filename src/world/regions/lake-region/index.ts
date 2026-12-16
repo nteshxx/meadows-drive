@@ -335,7 +335,11 @@ export const lakeRegion: RegionDefinition = {
         0.01,
         undefined,
         undefined,
-        (a, b) => (a.x < 175 && b.x < 175 ? clipRoadSegmentAtZ(a, b, flareZ) : [a, b]),
+        (a, b) => {
+          if (a.x < 175 && b.x < 175) return clipRoadSegmentAtZ(a, b, flareZ);
+          if (a.x > 188 && b.x > 188) return clipRoadSegmentAtZ(a, b, ROAD_HALF_WIDTH + 0.35);
+          return [a, b];
+        },
       ),
       createCurbGeometry(
         LAKE_VILLAGE_LOOP_SAMPLES,

@@ -3,6 +3,7 @@ import type { CircleCollider } from '../../../types/world';
 import {
   getTerrainHeight,
   MOUNTAIN_OVERLOOK,
+  ROAD_BASE_Y,
   TUNNEL_CEILING_CLEARANCE,
   TUNNEL_FLOOR_Y,
   TUNNEL_PORTAL_HALF_X,
@@ -176,8 +177,8 @@ export function createMountainLandmarks(scene: THREE.Scene): CircleCollider[] {
     group.add(portalGroup);
   }
 
-  // Solid faceted mountain ridge cap bridging over the tunnel vault and burying into the flanking hills & portals
-  const capW = TUNNEL_PORTAL_HALF_X * 2 + 0.2;
+  // Solid faceted mountain ridge cap tucked cleanly inside the thick stone portal facades
+  const capW = TUNNEL_PORTAL_HALF_X * 2 - 0.8;
   const capD = 26;
   const capBase = new THREE.PlaneGeometry(capW, capD, 20, 14);
   capBase.rotateX(-Math.PI / 2);
@@ -191,11 +192,16 @@ export function createMountainLandmarks(scene: THREE.Scene): CircleCollider[] {
       const zNorm = Math.min(1, Math.abs(lz) / (capD * 0.5));
       const terrainY = getTerrainHeight(lx, TUNNEL_Z + lz);
 
-      const archLift = (1 - xNorm * xNorm * 0.88) * (1 - zNorm * zNorm * 0.38);
+      const archLift = (1 - xNorm * xNorm * 0.92) * (1 - zNorm * zNorm * 0.38);
       const ridgeNoise = Math.sin(lx * 0.28 + lz * 0.21) * 0.75 + Math.cos(lx * 0.19) * 0.45;
-      const ridgeY = portalTopY - 0.6 + archLift * 9.6 + ridgeNoise * (1 - xNorm * 0.7);
+      let ridgeY = portalTopY - 0.55 + archLift * 9.6 + ridgeNoise * (1 - xNorm * 0.85);
+      // Keep ends neatly tucked below the stone coping stone & behind portal walls
+      if (xNorm > 0.75) {
+        const endT = smoothstep(0.75, 1.0, xNorm);
+        ridgeY = Math.min(ridgeY, portalTopY - 0.35 + (1 - endT) * 2.2);
+      }
 
-      const zBlend = 1 - smoothstep(5.0, 12.2, Math.abs(lz));
+      const zBlend = 1 - smoothstep(8.2, 13.0, Math.abs(lz));
       const worldY = Math.max(ridgeY, terrainY) * zBlend + (terrainY - 0.25) * (1 - zBlend);
       const minVaultClearY =
         Math.abs(lz) < 5.2 ? TUNNEL_FLOOR_Y + vaultBaseOffset + vaultRadius + 0.85 : -Infinity;
@@ -238,9 +244,13 @@ export function createMountainLandmarks(scene: THREE.Scene): CircleCollider[] {
   capMesh.receiveShadow = true;
   group.add(capMesh);
 
-  // Mountain Overlook stone cairn / monument on the summit loop
+  // Mountain Overlook stone cairn / monument anchored cleanly on the summit plateau
   const overlookGroup = new THREE.Group();
-  overlookGroup.position.set(MOUNTAIN_OVERLOOK.x, MOUNTAIN_OVERLOOK.y, MOUNTAIN_OVERLOOK.z);
+  overlookGroup.position.set(
+    MOUNTAIN_OVERLOOK.x,
+    MOUNTAIN_OVERLOOK.y - ROAD_BASE_Y - 0.08,
+    MOUNTAIN_OVERLOOK.z,
+  );
 
   const plinth = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.7, 0.7, 8), stoneMat);
   plinth.position.y = 0.35;

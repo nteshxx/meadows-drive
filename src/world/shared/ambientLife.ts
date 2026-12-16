@@ -181,7 +181,7 @@ export function createAmbientLife(scene: THREE.Scene): AmbientLifeRig {
         wingDummy.updateMatrix();
         birdRightWings.setMatrixAt(i, wingDummy.matrix);
 
-        wingDummy.rotation.set(0, yaw + Math.PI, -flap, 'YXZ');
+        wingDummy.rotation.set(0, yaw + Math.PI, flap, 'YXZ');
         wingDummy.updateMatrix();
         birdLeftWings.setMatrixAt(i, wingDummy.matrix);
       }

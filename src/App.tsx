@@ -38,8 +38,8 @@ export function App() {
     setShowLoader(false);
   }, []);
 
-  const handleToggleCamera = useCallback(() => {
-    controlsRef.current?.toggleCamera();
+  const handleSelectCamera = useCallback((mode: CameraMode) => {
+    controlsRef.current?.setCameraMode(mode);
   }, []);
 
   const handleToggleMute = useCallback(() => {
@@ -85,7 +85,7 @@ export function App() {
           cameraMode={cameraMode}
           carModel={carModel}
           audioMuted={audioMuted}
-          onToggleCamera={handleToggleCamera}
+          onSelectCamera={handleSelectCamera}
           onToggleMute={handleToggleMute}
           onResetCar={handleResetCar}
           onSelectCar={handleSelectCar}

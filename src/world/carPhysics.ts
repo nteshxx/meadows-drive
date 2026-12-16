@@ -158,10 +158,10 @@ export function createInitialCarState(): CarState {
 }
 
 const SURFACE_DRAG: Partial<Record<CarState['surface'], number>> = {
-  meadow: 0.65,
-  sand: 1.35,
-  snow: 0.95,
-  shore: 2.6,
+  meadow: 0.18,
+  sand: 0.34,
+  snow: 0.22,
+  shore: 1.4,
 };
 
 const SURFACE_GRIP: Partial<Record<CarState['surface'], number>> = {

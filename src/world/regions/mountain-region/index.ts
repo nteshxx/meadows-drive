@@ -29,7 +29,6 @@ import {
   MOUNTAIN_BRIDGE_SAMPLES,
   MOUNTAIN_OVERLOOK,
   MOUNTAIN_SWITCHBACK_SAMPLES,
-  NORTH_EAST_CONNECTOR_SAMPLES,
   PINE_FOREST_LOOP_SAMPLES,
   ROAD_HALF_WIDTH,
   TUNNEL_EAST_APPROACH_SAMPLES,
@@ -93,26 +92,18 @@ export const mountainRegion: RegionDefinition = {
     const dashMatrices: THREE.Matrix4[] = [];
     const postMatrices: THREE.Matrix4[] = [];
 
-    // Switchbacks roadbed, curbs (open at tunnel junction x=44,z=-212 & connector start), dashes, and cliffside guardrails
+    // Switchbacks roadbed, curbs (open at tunnel junction x=44,z=-212), dashes, and cliffside guardrails
     roadGeos.push(
       createRibbonGeometry(
         MOUNTAIN_SWITCHBACK_SAMPLES,
         false,
         -ROAD_HALF_WIDTH,
         ROAD_HALF_WIDTH,
-        0.03,
+        0.025,
       ),
     );
     curbGeos.push(
-      createCurbGeometry(
-        MOUNTAIN_SWITCHBACK_SAMPLES,
-        false,
-        ROAD_HALF_WIDTH,
-        1,
-        0.01,
-        (a, b) =>
-          isCurbInsideRoad(a, b, 1, ROAD_HALF_WIDTH, NORTH_EAST_CONNECTOR_SAMPLES, ROAD_HALF_WIDTH),
-      ),
+      createCurbGeometry(MOUNTAIN_SWITCHBACK_SAMPLES, false, ROAD_HALF_WIDTH, 1, 0.01),
       createCurbGeometry(
         MOUNTAIN_SWITCHBACK_SAMPLES,
         false,
@@ -120,8 +111,7 @@ export const mountainRegion: RegionDefinition = {
         -1,
         0.01,
         (a, b) =>
-          isCurbInsideRoad(a, b, -1, ROAD_HALF_WIDTH, TUNNEL_EAST_APPROACH_SAMPLES, ROAD_HALF_WIDTH) ||
-          isCurbInsideRoad(a, b, -1, ROAD_HALF_WIDTH, NORTH_EAST_CONNECTOR_SAMPLES, ROAD_HALF_WIDTH),
+          isCurbInsideRoad(a, b, -1, ROAD_HALF_WIDTH, TUNNEL_EAST_APPROACH_SAMPLES, ROAD_HALF_WIDTH),
       ),
     );
     collectDashedLineMatrices(dashMatrices, MOUNTAIN_SWITCHBACK_SAMPLES, false);
@@ -151,8 +141,6 @@ export const mountainRegion: RegionDefinition = {
     const skipBridgeCurb =
       (side: -1 | 1) =>
       (a: RoadSample, b: RoadSample): boolean =>
-        isNearPoint(a.x, a.z, 6, -262, ROAD_HALF_WIDTH + 0.35) ||
-        isNearPoint(b.x, b.z, 6, -262, ROAD_HALF_WIDTH + 0.35) ||
         isBridgeCurbInsideHighway(a, b, side);
 
     roadGeos.push(
