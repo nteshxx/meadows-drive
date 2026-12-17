@@ -6,13 +6,13 @@ This plan replaces the previous Meadows Drive expansion plan. Its goal is to **c
 
 ## 1. Master Reference Files (`assets/`)
 
-| File | Purpose |
-| :--- | :--- |
+| File                                | Purpose                                                                                                                                          |
+| :---------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `assets/techinal_details_of_map.md` | World dimensions ($4000\,\text{m} \times 4000\,\text{m}$), $350\text{K–}500\text{K}$ triangle budget, 7 zone coordinates, 3-tier road hierarchy. |
-| `assets/map_top_view.png` | Full-color low-poly isometric illustration defining color palette, architectural style, boats, props, and landmarks. |
-| `assets/blueprint.png` | Annotated $0\text{–}1000$ grid master blueprint with W–E elevation cross-section (`0m–2400m`), biome matrix, and road profiles. |
-| `assets/road_network.png` | Isolated $0\text{–}1000$ schematic of all 4-lane expressways, 2-lane roads, off-road trails, bridges, tunnels, interchanges, and roundabouts. |
-| `assets/topology_blueprint.png` | Isolated $0\text{–}1000$ topographic contour map (`50m` minor / `250m` index contours), shorelines, river/lake basins, cliffs, and peaks. |
+| `assets/map_top_view.png`           | Full-color low-poly isometric illustration defining color palette, architectural style, boats, props, and landmarks.                             |
+| `assets/blueprint.png`              | Annotated $0\text{–}1000$ grid master blueprint with W–E elevation cross-section (`0m–2400m`), biome matrix, and road profiles.                  |
+| `assets/road_network.png`           | Isolated $0\text{–}1000$ schematic of all 4-lane expressways, 2-lane roads, off-road trails, bridges, tunnels, interchanges, and roundabouts.    |
+| `assets/topology_blueprint.png`     | Isolated $0\text{–}1000$ topographic contour map (`50m` minor / `250m` index contours), shorelines, river/lake basins, cliffs, and peaks.        |
 
 ---
 
@@ -24,11 +24,12 @@ This plan replaces the previous Meadows Drive expansion plan. Its goal is to **c
   - Mapping to centered Three.js world coordinates $(x, z) \in [-2000, +2000]$:
     - $x = (X_{\text{bp}} - 500) \times 4$ (West `= -2000`, East `= +2000`)
     - $z = (500 - Y_{\text{bp}}) \times 4$ (North `Y_bp = 1000` $\rightarrow z = -2000$; South `Y_bp = 0` $\rightarrow z = +2000$)
-  - *Note*: Elevation (`0m–2400m` on the blueprint poster) should be scaled cleanly for fun, driveable grades (e.g., `~0m` sea level, `~12–30m` plateaus/mesas, `~80–160m` alpine summits) while preserving the exact contour silhouettes in `topology_blueprint.png`.
+  - _Note_: Elevation (`0m–2400m` on the blueprint poster) should be scaled cleanly for fun, driveable grades (e.g., `~0m` sea level, `~12–30m` plateaus/mesas, `~80–160m` alpine summits) while preserving the exact contour silhouettes in `topology_blueprint.png`.
 - **Visual Style**: Flat-shaded, faceted low-poly geometry (`flatShading: true`, crisp faceted terrain & water triangles, modular props, no photoreal textures).
 - **Performance Budget**: **$350\text{K–}500\text{K}$ total triangles**, instanced foliage/props/vehicles, merged static city blocks, spatial-hash colliders and road lookups.
 
 ### Visual Realism & Rendering Fidelity Standards (Matching `map_top_view.png`)
+
 1. **Lighting, Shadows & Vista Scale**:
    - Upgrade `sunLight.shadow.mapSize` to `2048×2048` (with wider shadow coverage or near+far shadow framing) so skyscrapers, bridges, and canyons cast crisp daylight shadows.
    - Strengthen warm-sun vs. cool-sky bounce split (`HemisphereLight` + PMREM `createDaylightEnvMap`) so adjacent polygon faces separate cleanly into warm sunlit and cool shaded tones.
@@ -50,6 +51,7 @@ This plan replaces the previous Meadows Drive expansion plan. Its goal is to **c
 Every element observed across `map_top_view.png`, `blueprint.png`, `road_network.png`, `topology_blueprint.png`, and `techinal_details_of_map.md`:
 
 ### A. Natural Terrain & Waterways
+
 1. **Southern Sea / Coastal Bay** (`X: 0–550, Y: 0–220`): Shallow turquoise shoreline, sandy beaches, rocky coastal reefs/islets, western lighthouse headland.
 2. **Eastern Cargo Harbor Bay** (`X: 780–1000, Y: 450–700`): Deep-water port basin with concrete quay walls and shipping channel.
 3. **Central Meandering River** (`X: 330–450, Y: 120–1000`): Flows south from the northern valley past Downtown into the Central Lake and out to the Southern Sea.
@@ -60,6 +62,7 @@ Every element observed across `map_top_view.png`, `blueprint.png`, `road_network
 8. **Castle Plateau / Highlands** (`X: 650–900, Y: 750–1000`): Elevated forested hill/plateau with terraced slopes.
 
 ### B. Road, Rail, Bridge & Tunnel Network
+
 1. **4-Lane Divided Expressways / Highways**:
    - North–South Mountain Route (`X: 550–620, Y: 700–1000`)
    - Downtown Loop & Cloverleaf / Stacked Interchanges (`X: 360–640, Y: 380–820`)
@@ -90,6 +93,7 @@ Every element observed across `map_top_view.png`, `blueprint.png`, `road_network
    - **Port Freight Rail Line** running from the cargo docks (`X: 740–950, Y: 560–700`) northeast along the industrial corridor.
 
 ### C. Buildings & Landmarks by Zone
+
 1. **Zone 01 — Central Metropolis / Downtown**:
    - Tall tapered blue-glass centerpiece skyscraper + cluster of modern glass, concrete, and stepped skyscrapers (15–25 distinct modular tower variants)
    - Mid-rise commercial blocks, apartments, and civic buildings (northern downtown loop)
@@ -123,6 +127,7 @@ Every element observed across `map_top_view.png`, `blueprint.png`, `road_network
    - **Medieval Stone Castle / Fortress Ruins** (crenellated corner towers, stone keep, curtain walls, gatehouse)
 
 ### D. Boats, Ships, Trains & Vehicles
+
 1. **Harbor & Sea Ships**:
    - **Large Container Cargo Ships** (hull, deckhouse bridge, stacked containers)
    - **Bulk Carrier / Coastal Freighter**
@@ -137,6 +142,7 @@ Every element observed across `map_top_view.png`, `blueprint.png`, `road_network
    - **Ambient Traffic Vehicles**: Low-poly sedans, hatchbacks, SUVs/trucks, city buses, cargo semi-trucks (complementing the 4 player cars in `createCar.ts`).
 
 ### E. Foliage, Rocks & Street Props
+
 - **Trees & Plants**: Snow-laden pines, alpine pines, green meadows oaks, autumn orange/gold/red deciduous trees, coastal palms, desert saguaro cacti, bushes, crop rows.
 - **Rocks**: Alpine granite boulders, coastal dark headland rocks, red sandstone mesa boulders/spires.
 - **Street & World Props**: Highway green overhead gantry signs, regional directional signs, guardrails, streetlights, traffic lights, billboards, fuel pumps, pier bollards, benches.
@@ -148,7 +154,9 @@ Every element observed across `map_top_view.png`, `blueprint.png`, `road_network
 Before writing 3D geometry code, we will use **Nano Banana** (`image-generator`) to generate clean, consistent **flat-shaded low-poly reference sheets** matching `assets/map_top_view.png`.
 
 ### Storage Structure
+
 All generated reference images will be saved inside `assets/references/`:
+
 ```text
 assets/references/
 ├── buildings/
@@ -178,9 +186,11 @@ assets/references/
 ```
 
 ### Style Directive for Every Nano Banana Prompt
-> *"Flat-shaded low-poly 3D asset reference sheet on a clean light-neutral studio background, isometric 3/4 view, crisp faceted polygons, vibrant stylized daylight colors matching `assets/map_top_view.png`, no text labels, clearly separated modular objects."*
+
+> _"Flat-shaded low-poly 3D asset reference sheet on a clean light-neutral studio background, isometric 3/4 view, crisp faceted polygons, vibrant stylized daylight colors matching `assets/map_top_view.png`, no text labels, clearly separated modular objects."_
 
 ### Generation Batches (20 Reference Sheets)
+
 - **Batch 1 — Core City & Landmarks (6 sheets — `[x]` Complete)**:
   1. `[x]` `downtown_skyscrapers_sheet.png` (centerpiece tapered blue-glass tower, 5–6 modern/stepped skyscrapers)
   2. `[x]` `downtown_midrise_civic_sheet.png` (apartments, shops, toll booth, gas station, island villa)
@@ -212,7 +222,8 @@ assets/references/
 
 Each milestone below is scoped to stay small, keep the app runnable at every step, and pass `pnpm typecheck`, `pnpm check`, and `pnpm build`.
 
-### Step 1: Coordinate System, Expanded $4000\,\text{m}$ Terrain & Biome Coloring
+### [x] Step 1: Coordinate System, Expanded $4000\,\text{m}$ Terrain & Biome Coloring
+
 - **Goal**: Replace the old `720m` radial layout in `terrainMath.ts` and `createTerrainAndWater.ts` with the exact $4000\,\text{m} \times 4000\,\text{m}$ (`[-2000, +2000]`) terrain matching `topology_blueprint.png`.
 - **Tasks**:
   - Add blueprint coordinate helper `bpToWorld(bpX, bpY)` in `src/world/terrainMath.ts`.
@@ -221,13 +232,15 @@ Each milestone below is scoped to stay small, keep the app runnable at every ste
   - Update `RegionId` in `src/types/world.ts` to the 7 new zones (`downtown`, `alpine`, `coast`, `farmland`, `canyon`, `port`, `castle`, plus `highway`).
   - Update vertex colors in `createTerrainAndWater.ts` to match all 7 biomes (snow, alpine rock, grass, autumn turf, sand, red canyon sandstone, concrete port pad).
 
-### Step 2: Unified Waterways, Dam Reservoir & Water Surfaces
+### [x] Step 2: Unified Waterways, Dam Reservoir & Water Surfaces
+
 - **Goal**: Render the Southern Sea, Eastern Harbor, Central River, Central Lake, and elevated Mountain Dam Reservoir cleanly.
 - **Tasks**:
   - Sea-level faceted low-poly water plane at `WATER_LEVEL` covering sea, harbor, river, and central lake.
   - Separate elevated water mesh for the Mountain Dam Reservoir (`Zone 02`) + animated/faceted waterfall spillway plane down the dam face.
 
-### Step 3: Complete Road, Highway, Bridge & Tunnel Skeleton
+### [x] Step 3: Complete Road, Highway, Bridge & Tunnel Skeleton
+
 - **Goal**: Driveable road network across the entire $4000\,\text{m}$ map matching `road_network.png`.
 - **Tasks**:
   - Define splines in a new `src/world/regions/road-network/` module: 4-lane expressways, downtown grid, interchanges/flyovers, 2-lane regional loops, and dirt/gravel off-road trails (`'dirt'` surface).
@@ -235,31 +248,36 @@ Each milestone below is scoped to stay small, keep the app runnable at every ste
   - Build the **Mountain Tunnels** with stone portals, interior lights, wall colliders, and tunnel-camera clearance.
   - Place readable **Highway Gantry & Directional Signboards** (`signageBuilder.ts`) at major interchanges.
 
-### Step 4: Zone 01 — Central Metropolis / Downtown
+### [x] Step 4: Zone 01 — Central Metropolis / Downtown
+
 - **Goal**: Populate the heart of the city (`X: 400–650, Y: 450–750`) using the Nano Banana building & stadium sheets.
 - **Tasks**:
   - Extend `buildingFactory.ts` with modular flat-shaded skyscrapers, stepped towers, mid-rise blocks, and merged city-block geometry for low draw calls.
   - Build landmarks: centerpiece tapered glass tower, **Sports Stadium**, **Central Park**, northern civic district, toll plaza/gas stop, and **Central Lake Island Villa**.
 
-### Step 5: Zone 02 & Zone 07 — Alpine Snow Pass & Castle Highlands
+### [x] Step 5: Zone 02 & Zone 07 — Alpine Snow Pass & Castle Highlands
+
 - **Goal**: Complete the northern mountain and highland regions.
 - **Tasks**:
   - **Zone 02 (Alpine)**: Build **Concrete Arch Dam**, **Astronomical Observatory**, **Ski Chalets**, snow pines, and cliff rocks.
   - **Zone 07 (Castle Highlands)**: Build **Medieval Fortress Ruins**, autumn foliage scatter (gold/orange/red/green instanced trees), and forest trail props.
 
-### Step 6: Zone 03 & Zone 04 — Coastal Resort, Marina & Rural Farmland
+### [x] Step 6: Zone 03 & Zone 04 — Coastal Resort, Marina & Rural Farmland
+
 - **Goal**: Complete the southern coast and central-south valley.
 - **Tasks**:
   - **Zone 03 (Coast)**: Build **Lighthouse** (rotating beam), **Marina Finger Docks & Pier**, resort hotels, beachfront cottages, palm trees, and beach umbrellas.
   - **Zone 04 (Farmland)**: Build patchwork crop fields & vineyards, **Windmills** (rotating blades), **Red Barns & Silos**, **Village Church**, and farmhouses.
 
 ### Step 7: Zone 05 & Zone 06 — Desert Badlands & Industrial Cargo Port
+
 - **Goal**: Complete the eastern desert and harbor zones.
 - **Tasks**:
   - **Zone 05 (Canyon/Desert)**: Build stepped sandstone mesas/buttes, **Roadside Motel & Gas Stop**, **Wind Farm** (rotating turbines), **Dinosaur Statues**, cacti, and billboards.
   - **Zone 06 (Port)**: Build concrete quay piers, **Gantry Cargo Cranes**, **Container Stacks** (instanced), **Factories & Warehouses**, and the **Freight Rail Spur**.
 
 ### Step 8: Boats, Ships, Freight Train & Ambient Road Traffic
+
 - **Goal**: Bring the sea, harbor, rails, and highways alive using the Nano Banana vehicle/boat sheets.
 - **Tasks**:
   - Create `src/world/shared/vesselFactory.ts` & `vehicleFactory.ts`.
@@ -267,6 +285,7 @@ Each milestone below is scoped to stay small, keep the app runnable at every ste
   - Add animated **Freight Train** along the port rail line and spline-following **Ambient Road Traffic** with distance culling.
 
 ### Step 9: HUD Minimap / Region Tuning, Audio, Performance & Final Polish
+
 - **Goal**: Ensure smooth 60 FPS driving and complete polish across the $16\,\text{km}^2$ map.
 - **Tasks**:
   - Update `HudOverlay.tsx` region badges, surface indicators (`'dirt'`, `'port'`, etc.), and fast-travel/teleport spawn selector across the 7 zones (plus optional minimap overlay).
@@ -277,10 +296,10 @@ Each milestone below is scoped to stay small, keep the app runnable at every ste
 
 ## 6. Codebase Migration Notes (Current $\rightarrow$ Target)
 
-| Current (`meadows-drive`) | Target (Complete 7-Zone City) |
-| :--- | :--- |
-| `WORLD_SIZE = 720`, `PLAYABLE_RADIUS = 310` | `WORLD_SIZE = 4000`, `[-1960, 1960]` playable bounds |
+| Current (`meadows-drive`)                                       | Target (Complete 7-Zone City)                                                                         |
+| :-------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------- |
+| `WORLD_SIZE = 720`, `PLAYABLE_RADIUS = 310`                     | `WORLD_SIZE = 4000`, `[-1960, 1960]` playable bounds                                                  |
 | 7 small radial regions (`meadows`, `pine-forest`, `snow`, etc.) | 7 blueprint zones (`downtown`, `alpine`, `coast`, `farmland`, `canyon`, `port`, `castle`) + `highway` |
-| Small cottages & stalls in `buildingFactory.ts` | Modular skyscrapers, stadiums, castles, factories, cranes, dams, observatories, barns, motels |
-| Small rowboats in `lake-region` | Container ships, tugboats, yachts, speedboats, sailboats, rowboats + freight train |
-| Manual `PLAN` single-region driving | 7-zone spawn/teleport points + full interconnected expressway, scenic, and off-road network |
+| Small cottages & stalls in `buildingFactory.ts`                 | Modular skyscrapers, stadiums, castles, factories, cranes, dams, observatories, barns, motels         |
+| Small rowboats in `lake-region`                                 | Container ships, tugboats, yachts, speedboats, sailboats, rowboats + freight train                    |
+| Manual `PLAN` single-region driving                             | 7-zone spawn/teleport points + full interconnected expressway, scenic, and off-road network           |

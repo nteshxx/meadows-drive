@@ -42,7 +42,11 @@ interface LoftStation {
   half: readonly [number, number][];
 }
 
-function createPaintMaterial(color: string, roughness = 0.24, metalness = 0.22): THREE.MeshPhysicalMaterial {
+function createPaintMaterial(
+  color: string,
+  roughness = 0.24,
+  metalness = 0.22,
+): THREE.MeshPhysicalMaterial {
   return new THREE.MeshPhysicalMaterial({
     color,
     roughness,
@@ -215,12 +219,44 @@ function addOrientedQuad(
 
     const positions = flip
       ? [
-          q0[0], q0[1], q0[2], q3[0], q3[1], q3[2], q2[0], q2[1], q2[2],
-          q0[0], q0[1], q0[2], q2[0], q2[1], q2[2], q1[0], q1[1], q1[2],
+          q0[0],
+          q0[1],
+          q0[2],
+          q3[0],
+          q3[1],
+          q3[2],
+          q2[0],
+          q2[1],
+          q2[2],
+          q0[0],
+          q0[1],
+          q0[2],
+          q2[0],
+          q2[1],
+          q2[2],
+          q1[0],
+          q1[1],
+          q1[2],
         ]
       : [
-          q0[0], q0[1], q0[2], q1[0], q1[1], q1[2], q2[0], q2[1], q2[2],
-          q0[0], q0[1], q0[2], q2[0], q2[1], q2[2], q3[0], q3[1], q3[2],
+          q0[0],
+          q0[1],
+          q0[2],
+          q1[0],
+          q1[1],
+          q1[2],
+          q2[0],
+          q2[1],
+          q2[2],
+          q0[0],
+          q0[1],
+          q0[2],
+          q2[0],
+          q2[1],
+          q2[2],
+          q3[0],
+          q3[1],
+          q3[2],
         ];
 
     const geo = new THREE.BufferGeometry();
@@ -1306,10 +1342,7 @@ function buildRoadster(bodyGroup: THREE.Group, mats: SharedCarMaterials): void {
     addBox(bodyGroup, 0.44, 0.5, 0.13, sx, 0.76, 0.42, seatMat, false, -0.2);
     addBox(bodyGroup, 0.26, 0.2, 0.11, sx, 1.06, 0.5, seatMat, false, -0.1);
 
-    const hoop = new THREE.Mesh(
-      new THREE.TorusGeometry(0.165, 0.034, 6, 10, Math.PI),
-      mats.chrome,
-    );
+    const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.034, 6, 10, Math.PI), mats.chrome);
     hoop.position.set(sx, 1.01, 0.64);
     hoop.castShadow = true;
     bodyGroup.add(hoop);
@@ -1340,7 +1373,20 @@ function buildRoadster(bodyGroup: THREE.Group, mats: SharedCarMaterials): void {
   // Silver windshield header rail and slanted A-pillars (positive X rotation tilts +Y back toward +Z)
   addBox(bodyGroup, 1.38, 0.045, 0.055, 0, 1.14, -0.25, mats.chrome, false);
   for (const sx of [-1, 1] as const) {
-    addBox(bodyGroup, 0.045, 0.42, 0.05, sx * 0.71, 0.99, -0.41, mats.chrome, false, 0.78, 0, sx * -0.22);
+    addBox(
+      bodyGroup,
+      0.045,
+      0.42,
+      0.05,
+      sx * 0.71,
+      0.99,
+      -0.41,
+      mats.chrome,
+      false,
+      0.78,
+      0,
+      sx * -0.22,
+    );
   }
 
   // Flush rear deck heat louvers, silver rear bumper accents & wheel arches
@@ -1375,7 +1421,11 @@ function buildRoadster(bodyGroup: THREE.Group, mats: SharedCarMaterials): void {
   addTwinExhausts(bodyGroup, mats.chrome, [-0.46, 0.46], 0.34, 2.01);
 }
 
-function buildOffroad4x4(bodyGroup: THREE.Group, mats: SharedCarMaterials, wheelFactory: WheelFactory): void {
+function buildOffroad4x4(
+  bodyGroup: THREE.Group,
+  mats: SharedCarMaterials,
+  wheelFactory: WheelFactory,
+): void {
   const paintMat = createPaintMaterial('#e8a838', 0.28, 0.16);
   const roofMat = createPaintMaterial('#f2f5f8', 0.38, 0.05);
 

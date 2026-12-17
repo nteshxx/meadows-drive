@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createSeededRandom, LIGHTHOUSE_HEADLAND, WINDMILL_POS } from '../terrainMath';
+import { bpToWorld, createSeededRandom, LIGHTHOUSE_HEADLAND } from '../terrainMath';
 
 interface OrbitCreature {
   cx: number;
@@ -51,59 +51,62 @@ export function createAmbientLife(scene: THREE.Scene): AmbientLifeRig {
     }
   };
 
-  // Coastal gulls near Lighthouse & Beach
+  const [bayX, bayZ] = bpToWorld(230, 145);
+  const [harborX, harborZ] = bpToWorld(880, 580);
+  const [lakeX, lakeZ] = bpToWorld(430, 330);
+  const [castleX, castleZ] = bpToWorld(735, 765);
+  const [alpineX, alpineZ] = bpToWorld(170, 740);
+
+  // Coastal gulls near Lighthouse & Bay
   addFlock(
     LIGHTHOUSE_HEADLAND.x - 16,
-    13,
+    24,
     LIGHTHOUSE_HEADLAND.z - 18,
-    9,
-    [16, 36],
+    10,
+    [24, 52],
     [new THREE.Color('#f8fafc'), new THREE.Color('#e2e8f0')],
-    1.1,
+    1.25,
   );
   addFlock(
-    -35,
-    11,
-    228,
-    6,
-    [14, 28],
+    bayX,
+    22,
+    bayZ,
+    8,
+    [28, 60],
     [new THREE.Color('#f8fafc'), new THREE.Color('#e2e8f0')],
-    1.05,
-  );
-
-  // Lake gulls & herons over Eastern Lake & Windmill
-  addFlock(222, 11, 0, 8, [18, 38], [new THREE.Color('#f8fafc'), new THREE.Color('#cbd5e1')], 1.05);
-  addFlock(WINDMILL_POS.x, 15, WINDMILL_POS.z, 4, [12, 22], [new THREE.Color('#f1f5f9')], 0.95);
-
-  // Meadows songbirds around river & covered bridge
-  addFlock(
-    0,
-    9,
-    -24,
-    7,
-    [14, 30],
-    [new THREE.Color('#4f5d73'), new THREE.Color('#7a5b47'), new THREE.Color('#d97742')],
-    0.72,
-  );
-
-  // Pine Forest & Alpine hawks
-  addFlock(
-    -90,
-    17,
-    -210,
-    6,
-    [22, 42],
-    [new THREE.Color('#5c4636'), new THREE.Color('#3e4652')],
     1.2,
   );
+
+  // Port & Central Lake gulls
   addFlock(
-    45,
-    25,
-    -250,
-    5,
-    [20, 38],
-    [new THREE.Color('#4c3d32'), new THREE.Color('#665649')],
+    harborX,
+    28,
+    harborZ,
+    10,
+    [36, 80],
+    [new THREE.Color('#f8fafc'), new THREE.Color('#cbd5e1')],
     1.25,
+  );
+  addFlock(lakeX, 24, lakeZ, 8, [26, 55], [new THREE.Color('#f1f5f9')], 1.15);
+
+  // Castle Highlands & Alpine hawks
+  addFlock(
+    castleX,
+    46,
+    castleZ,
+    7,
+    [34, 72],
+    [new THREE.Color('#5c4636'), new THREE.Color('#3e4652')],
+    1.35,
+  );
+  addFlock(
+    alpineX,
+    125,
+    alpineZ,
+    7,
+    [45, 90],
+    [new THREE.Color('#4c3d32'), new THREE.Color('#665649')],
+    1.45,
   );
 
   const birdBodyGeo = new THREE.ConeGeometry(0.14, 0.72, 5);

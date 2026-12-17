@@ -335,3 +335,78 @@ export function buildSnowMounds(parent: THREE.Group, placements: readonly RockPl
   );
   if (moundMesh) parent.add(moundMesh);
 }
+
+/** Builds instanced low-poly deciduous oak/park/autumn trees with multi-lobe icosahedron crowns. */
+export function buildDeciduousTrees(
+  parent: THREE.Group,
+  placements: readonly PropPlacement[],
+  palette: readonly THREE.Color[],
+  rand: () => number,
+): CircleCollider[] {
+  if (placements.length === 0) return [];
+  const colliders: CircleCollider[] = [];
+  const dummy = new THREE.Object3D();
+
+  const trunkMatrices: THREE.Matrix4[] = [];
+  const crownMatrices: THREE.Matrix4[] = [];
+  const crownColors: THREE.Color[] = [];
+
+  for (const p of placements) {
+    const trunkH = 2.0 * p.scale;
+    dummy.position.set(p.x, p.y + trunkH * 0.45, p.z);
+    dummy.rotation.set(0, p.yaw, 0);
+    dummy.scale.set(0.32 * p.scale, trunkH, 0.32 * p.scale);
+    dummy.updateMatrix();
+    trunkMatrices.push(dummy.matrix.clone());
+
+    const baseCol = palette[Math.floor(rand() * palette.length)] ?? palette[0];
+    const crownRadius = (1.65 + rand() * 0.35) * p.scale;
+    dummy.position.set(p.x, p.y + trunkH + crownRadius * 0.55, p.z);
+    dummy.rotation.set((rand() - 0.5) * 0.25, p.yaw, (rand() - 0.5) * 0.25);
+    dummy.scale.set(crownRadius, crownRadius * 0.92, crownRadius);
+    dummy.updateMatrix();
+    crownMatrices.push(dummy.matrix.clone());
+    if (baseCol) crownColors.push(baseCol);
+
+    // Secondary side foliage lobe for fuller organic silhouette
+    dummy.position.set(
+      p.x + Math.cos(p.yaw) * crownRadius * 0.42,
+      p.y + trunkH + crownRadius * 0.38,
+      p.z + Math.sin(p.yaw) * crownRadius * 0.42,
+    );
+    dummy.scale.set(crownRadius * 0.72, crownRadius * 0.68, crownRadius * 0.72);
+    dummy.updateMatrix();
+    crownMatrices.push(dummy.matrix.clone());
+    if (baseCol) crownColors.push(baseCol);
+
+    colliders.push({ x: p.x, z: p.z, radius: 0.65 * p.scale });
+  }
+
+  const trunkMat = new THREE.MeshStandardMaterial({
+    color: '#6d4c33',
+    roughness: 0.92,
+    metalness: 0,
+    flatShading: true,
+  });
+  const crownMat = new THREE.MeshStandardMaterial({
+    roughness: 0.85,
+    metalness: 0,
+    flatShading: true,
+  });
+
+  const trunkMesh = buildInstancedMesh(
+    new THREE.CylinderGeometry(0.7, 1.0, 1, 6),
+    trunkMat,
+    trunkMatrices,
+  );
+  const crownMesh = buildInstancedMesh(
+    new THREE.IcosahedronGeometry(1, 0),
+    crownMat,
+    crownMatrices,
+    crownColors,
+  );
+
+  if (trunkMesh) parent.add(trunkMesh);
+  if (crownMesh) parent.add(crownMesh);
+  return colliders;
+}

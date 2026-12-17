@@ -1,32 +1,31 @@
 import type * as THREE from 'three';
 import type { CircleCollider, RegionId, WallCollider } from '../../types/world';
+import { alpineRegion } from './alpine-region';
+import { castleRegion } from './castle-region';
 import { coastRegion } from './coast-region';
-import { highwayNetworkRegion } from './highway-network';
-import { lakeRegion } from './lake-region';
-import { meadowsRegion } from './meadows-region';
-import { mountainRegion } from './mountain-region';
-import { pineForestRegion } from './pine-forest-region';
-import { snowRegion } from './snow-region';
+import { downtownRegion } from './downtown-region';
+import { farmlandRegion } from './farmland-region';
+import { roadNetworkRegion } from './road-network';
 import type { RegionDefinition } from './types';
 
 export const REGION_LABELS: Record<RegionId, string> = {
-  meadows: 'Sunny Meadows',
-  highway: 'Grand Highway',
-  coast: 'Coastal Loop',
-  mountains: 'Alpine Switchbacks',
-  'pine-forest': 'Pine Forest',
-  lake: 'Lakeside Village',
-  snow: 'Frost Peak',
+  downtown: 'Central Metropolis',
+  alpine: 'Alpine Snow Pass',
+  coast: 'Coastal Resort',
+  farmland: 'Rural Valley',
+  canyon: 'Canyon Badlands',
+  port: 'Cargo Harbor',
+  castle: 'Castle Highlands',
+  highway: 'Expressway Network',
 };
 
 const REGION_DEFINITIONS: readonly RegionDefinition[] = [
-  meadowsRegion,
-  highwayNetworkRegion,
+  roadNetworkRegion,
+  downtownRegion,
+  alpineRegion,
+  castleRegion,
   coastRegion,
-  pineForestRegion,
-  mountainRegion,
-  lakeRegion,
-  snowRegion,
+  farmlandRegion,
 ];
 
 export interface WorldRegionsRig {

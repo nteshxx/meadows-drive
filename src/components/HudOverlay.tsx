@@ -40,15 +40,17 @@ type SpeedMeterStyle = CSSProperties & {
 };
 
 const SURFACE_LABELS: Record<SurfaceType, string> = {
-  road: 'Concrete Road',
-  highway: 'Main Highway',
-  bridge: 'River Bridge',
+  road: 'City Asphalt',
+  highway: 'Expressway',
+  bridge: 'Bridge Deck',
   cobblestone: 'Cobblestone',
-  meadow: 'Green Meadow',
-  shore: 'Lakeside Shore',
+  dirt: 'Off-Road Trail',
+  port: 'Harbor Quay',
+  meadow: 'Grassland',
+  shore: 'Shallow Shore',
   sand: 'Sandy Beach',
-  snow: 'Snowy Trail',
-  tunnel: 'Hill Tunnel',
+  snow: 'Snow Pass',
+  tunnel: 'Mountain Tunnel',
 };
 
 const PEDAL_CONTROLS: {
@@ -209,7 +211,16 @@ export function HudOverlay({
               setCarMenuOpen((open) => !open);
             }}
           >
-            <svg className="hud-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <svg
+              className="hud-btn-icon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
               <path d="M5 17h14v-5l-2-5H7L5 12v5z" />
               <circle cx="7.5" cy="17.5" r="1.5" />
               <circle cx="16.5" cy="17.5" r="1.5" />
@@ -256,7 +267,16 @@ export function HudOverlay({
           title={`Sound: ${audioMuted ? 'Muted' : 'On'} (M)`}
           onClick={onToggleMute}
         >
-          <svg className="hud-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <svg
+            className="hud-btn-icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
             {audioMuted ? (
               <path d="M22 9l-6 6M16 9l6 6" />
@@ -280,7 +300,16 @@ export function HudOverlay({
               setCameraMenuOpen((open) => !open);
             }}
           >
-            <svg className="hud-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <svg
+              className="hud-btn-icon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
               {cameraMode === 'overhead' ? (
                 <>
                   <circle cx="12" cy="12" r="9" />
@@ -325,7 +354,16 @@ export function HudOverlay({
           )}
         </div>
         <button type="button" className="hud-button" title="Reset Car (R)" onClick={onResetCar}>
-          <svg className="hud-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <svg
+            className="hud-btn-icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
             <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
             <path d="M3 3v5h5" />
           </svg>

@@ -1,15 +1,11 @@
 import type { CarState, CircleCollider, DriveInput, WallCollider } from '../types/world';
+import { ensureWorldRoadNetwork } from './regions/road-network/splines';
 import {
   ALL_ROAD_SPECS,
+  DOWNTOWN_SPAWN,
   getDriveableSurfaceHeight,
   getTerrainHeight,
-  MOUNTAIN_OVERLOOK,
-  PLAYABLE_RADIUS,
-  ROAD_HALF_WIDTH,
-  TUNNEL_CEILING_CLEARANCE,
-  TUNNEL_FLOOR_Y,
-  TUNNEL_PORTAL_HALF_X,
-  TUNNEL_Z,
+  PLAYABLE_HALF,
   WATER_LEVEL,
 } from './terrainMath';
 
@@ -22,9 +18,9 @@ function approachZero(value: number, step: number): number {
   return Math.abs(value) <= step ? 0 : value - Math.sign(value) * step;
 }
 
-const COLLIDER_CELL_SIZE = 12;
-const COLLIDER_GRID_MIN = -360;
-const COLLIDER_GRID_DIM = 60;
+const COLLIDER_CELL_SIZE = 40;
+const COLLIDER_GRID_MIN = -2050;
+const COLLIDER_GRID_DIM = 103;
 
 type ColliderGrid = CircleCollider[][];
 
@@ -62,10 +58,7 @@ function getWallGrid(walls: readonly WallCollider[]): WallGrid {
   const cached = wallGridCache.get(walls);
   if (cached) return cached;
 
-  const cells: number[][] = Array.from(
-    { length: COLLIDER_GRID_DIM * COLLIDER_GRID_DIM },
-    () => [],
-  );
+  const cells: number[][] = Array.from({ length: COLLIDER_GRID_DIM * COLLIDER_GRID_DIM }, () => []);
   for (let i = 0; i < walls.length; i++) {
     const w = walls[i];
     if (!w) continue;
@@ -96,41 +89,35 @@ interface RoadSpawnPoint {
   heading: number;
 }
 
-const SPAWN_ROAD_POOLS: RoadSpawnPoint[][] = ALL_ROAD_SPECS.filter(
-  (spec) =>
-    !spec.isTunnel &&
-    spec.id !== 'meadows-bridge' &&
-    spec.id !== 'lake-wooden-pier' &&
-    spec.id !== 'lake-plaza',
-)
-  .map((spec) => {
-    const pts: RoadSpawnPoint[] = [];
-    for (let i = 0; i < spec.samples.length; i++) {
-      const s = spec.samples[i];
-      if (!s || s.isBridge) continue;
-      if (!spec.closed && (i < 3 || i > spec.samples.length - 4)) continue;
-      if (Math.abs(s.z - TUNNEL_Z) < 7 && Math.abs(s.x) < TUNNEL_PORTAL_HALF_X + 6) continue;
-      if (Math.hypot(s.x - MOUNTAIN_OVERLOOK.x, s.z - MOUNTAIN_OVERLOOK.z) < 11) continue;
-      const laneOffset = spec.surface === 'highway' ? -3.8 : 0;
-      const px = s.x + -s.tz * laneOffset;
-      const pz = s.z + s.tx * laneOffset;
-      pts.push({
-        x: px,
-        z: pz,
-        heading: Math.atan2(-s.tx, -s.tz),
-      });
-    }
-    return pts;
-  })
-  .filter((pool) => pool.length > 0);
-
 function pickRandomRoadSpawn(): RoadSpawnPoint {
-  const pool = SPAWN_ROAD_POOLS[Math.floor(Math.random() * SPAWN_ROAD_POOLS.length)];
+  const pools: RoadSpawnPoint[][] = ALL_ROAD_SPECS.filter((spec) => !spec.isTunnel)
+    .map((spec) => {
+      const pts: RoadSpawnPoint[] = [];
+      for (let i = 0; i < spec.samples.length; i++) {
+        const s = spec.samples[i];
+        if (!s || s.isBridge) continue;
+        if (!spec.closed && (i < 3 || i > spec.samples.length - 4)) continue;
+        const laneOffset = spec.surface === 'highway' ? -3.8 : 0;
+        const px = s.x + -s.tz * laneOffset;
+        const pz = s.z + s.tx * laneOffset;
+        pts.push({
+          x: px,
+          z: pz,
+          heading: Math.atan2(-s.tx, -s.tz),
+        });
+      }
+      return pts;
+    })
+    .filter((pool) => pool.length > 0);
+
+  if (pools.length === 0) return DOWNTOWN_SPAWN;
+  const pool = pools[Math.floor(Math.random() * pools.length)];
   const pt = pool ? pool[Math.floor(Math.random() * pool.length)] : undefined;
-  return pt ?? { x: 18, z: 24, heading: 0 };
+  return pt ?? DOWNTOWN_SPAWN;
 }
 
 export function createInitialCarState(): CarState {
+  ensureWorldRoadNetwork();
   const spawn = pickRandomRoadSpawn();
   const surfaceInfo = getDriveableSurfaceHeight(spawn.x, spawn.z);
   return {
@@ -159,12 +146,14 @@ export function createInitialCarState(): CarState {
 
 const SURFACE_DRAG: Partial<Record<CarState['surface'], number>> = {
   meadow: 0.18,
+  dirt: 0.24,
   sand: 0.34,
   snow: 0.22,
   shore: 1.4,
 };
 
 const SURFACE_GRIP: Partial<Record<CarState['surface'], number>> = {
+  dirt: 0.88,
   sand: 0.86,
   snow: 0.78,
   shore: 0.72,
@@ -406,20 +395,6 @@ export function stepCarPhysics(
       }
     }
 
-    // Hill tunnel inner wall clamping
-    if (
-      state.y < TUNNEL_FLOOR_Y + TUNNEL_CEILING_CLEARANCE &&
-      (state.surface === 'tunnel' ||
-        (Math.abs(nextX) < TUNNEL_PORTAL_HALF_X && Math.abs(state.z - TUNNEL_Z) < 5.0))
-    ) {
-      const maxOffset = ROAD_HALF_WIDTH - 0.6;
-      if (Math.abs(nextZ - TUNNEL_Z) > maxOffset) {
-        const signZ = Math.sign(nextZ - TUNNEL_Z);
-        nextZ = TUNNEL_Z + signZ * maxOffset;
-        dampenWallVelocity(0, -signZ, 0.15, 0.88);
-      }
-    }
-
     // Resolve nearby tree trunk, boulder, house & bridge pillar collisions via spatial grid
     const carRadius = 1.28;
     for (let gz = minGz; gz <= maxGz; gz++) {
@@ -464,13 +439,16 @@ export function stepCarPhysics(
       }
     }
 
-    // Soft perimeter boundary inside outer hills
-    const radial = Math.hypot(nextX, nextZ);
-    if (radial > PLAYABLE_RADIUS) {
-      const scale = PLAYABLE_RADIUS / radial;
-      nextX *= scale;
-      nextZ *= scale;
-      dampenWallVelocity(-nextX / PLAYABLE_RADIUS, -nextZ / PLAYABLE_RADIUS, 0.1, 0.7);
+    // Square playable world perimeter boundary inside 4000m terrain edges
+    if (Math.abs(nextX) > PLAYABLE_HALF) {
+      const signX = Math.sign(nextX);
+      nextX = signX * PLAYABLE_HALF;
+      dampenWallVelocity(-signX, 0, 0.1, 0.7);
+    }
+    if (Math.abs(nextZ) > PLAYABLE_HALF) {
+      const signZ = Math.sign(nextZ);
+      nextZ = signZ * PLAYABLE_HALF;
+      dampenWallVelocity(0, -signZ, 0.1, 0.7);
     }
 
     state.x = nextX;
@@ -575,7 +553,10 @@ export function stepCarPhysics(
   // Spring-damper suspension dynamics (compresses on landing, rebounds smoothly)
   const springForce = -88 * state.suspensionY - 12 * state.suspensionVel;
   state.suspensionVel += springForce * clampedDt;
-  state.suspensionY = Math.max(-0.18, Math.min(0.1, state.suspensionY + state.suspensionVel * clampedDt));
+  state.suspensionY = Math.max(
+    -0.18,
+    Math.min(0.1, state.suspensionY + state.suspensionVel * clampedDt),
+  );
 
   const finalForward = state.vx * fx + state.vz * fz;
   const finalLateral = state.vx * rx + state.vz * rz;

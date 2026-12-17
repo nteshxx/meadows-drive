@@ -18,7 +18,7 @@ export function App() {
   const [telemetry, setTelemetry] = useState<TelemetrySnapshot>({
     speedKmh: 0,
     surface: 'road',
-    region: 'meadows',
+    region: 'downtown',
   });
   const [cameraMode, setCameraMode] = useState<CameraMode>('chase');
   const [carModel, setCarModel] = useState<CarModelId>('sport-coupe');

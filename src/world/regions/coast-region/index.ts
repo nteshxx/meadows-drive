@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { CircleCollider, WallCollider } from '../../../types/world';
+import type { CircleCollider } from '../../../types/world';
 import {
   buildDriftwoodLogs,
   buildInstancedMesh,
@@ -8,243 +8,155 @@ import {
   type PropPlacement,
   type RockPlacement,
 } from '../../shared/foliageFactory';
-import { addMergedMesh } from '../../shared/geometryMerge';
 import {
-  addGuardrailAlongSamples,
-  addSplineBridgeSupports,
-  buildInstancedDashes,
-  collectDashedLineMatrices,
-  createCurbGeometry,
-  createRibbonGeometry,
-  isCurbInsideRoad,
-} from '../../shared/roadBuilder';
-import {
-  COASTAL_LOOP_SAMPLES,
+  bpToWorld,
   createSeededRandom,
+  getCoastalSandBlend,
   getRoadProximity,
   getTerrainHeight,
-  isNearPoint,
   LIGHTHOUSE_HEADLAND,
-  ROAD_HALF_WIDTH,
-  SOUTH_CONNECTOR_SAMPLES,
   WATER_LEVEL,
 } from '../../terrainMath';
 import type { RegionDefinition } from '../types';
-import { createCoastLandmarks } from './landmarks';
+import {
+  buildCoastalBuildings,
+  buildLighthouseLandmark,
+  buildMarinaAndPier,
+  generateCoastalBuildingSpecs,
+} from './landmarks';
 
+/** Builds Zone 03: Coastal Resort & Marina (lighthouse, docks, resort hotels, palms, umbrellas). */
 export const coastRegion: RegionDefinition = {
   id: 'coast',
-  name: 'Coastal Loop',
+  name: 'Coastal Resort',
   build(scene) {
     const group = new THREE.Group();
-    group.name = 'CoastRegion';
+    group.name = 'CoastalResort';
+    const rand = createSeededRandom(3030);
     const colliders: CircleCollider[] = [];
-    const wallColliders: WallCollider[] = [];
 
-    const roadMat = new THREE.MeshStandardMaterial({
-      color: '#82878d',
-      roughness: 0.9,
-      metalness: 0.04,
-      flatShading: true,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
-    });
+    const beamPivot = buildLighthouseLandmark(group, colliders);
+    buildMarinaAndPier(group, colliders);
+    colliders.push(...buildCoastalBuildings(group, generateCoastalBuildingSpecs()));
 
-    const curbMat = new THREE.MeshStandardMaterial({
-      color: '#d4cab5',
-      roughness: 0.88,
-      metalness: 0.02,
-      flatShading: true,
-      polygonOffset: true,
-      polygonOffsetFactor: -0.5,
-      polygonOffsetUnits: -0.5,
-    });
+    // Coastal palms, headland/reef rocks, driftwood & beach umbrellas
+    const palms: PropPlacement[] = [];
+    const rocks: RockPlacement[] = [];
+    const driftwood: PropPlacement[] = [];
+    const umbrellaCanopies: THREE.Matrix4[] = [];
+    const umbrellaColors: THREE.Color[] = [];
+    const umbrellaPoles: THREE.Matrix4[] = [];
+    const dummy = new THREE.Object3D();
+    const umbrellaPalette = [
+      new THREE.Color('#e25241'),
+      new THREE.Color('#f2ba36'),
+      new THREE.Color('#38b0c4'),
+      new THREE.Color('#f28549'),
+    ];
 
-    const dashMat = new THREE.MeshStandardMaterial({
-      color: '#f5e7b2',
-      roughness: 0.75,
-      metalness: 0,
-      flatShading: true,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-    });
-
-    const railMat = new THREE.MeshStandardMaterial({
-      color: '#cfd6de',
-      roughness: 0.55,
-      metalness: 0.35,
-      flatShading: true,
-    });
-
-    const roadGeos: THREE.BufferGeometry[] = [];
-    const curbGeos: THREE.BufferGeometry[] = [];
-    const slabGeos: THREE.BufferGeometry[] = [];
-    const railGeos: THREE.BufferGeometry[] = [];
-    const dashMatrices: THREE.Matrix4[] = [];
-    const postMatrices: THREE.Matrix4[] = [];
-
-    roadGeos.push(
-      createRibbonGeometry(COASTAL_LOOP_SAMPLES, true, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, 0.03),
-    );
-
-    curbGeos.push(
-      createCurbGeometry(COASTAL_LOOP_SAMPLES, true, ROAD_HALF_WIDTH, 1, 0.01),
-      createCurbGeometry(
-        COASTAL_LOOP_SAMPLES,
-        true,
-        ROAD_HALF_WIDTH,
-        -1,
-        0.01,
-        (a, b) =>
-          isCurbInsideRoad(a, b, -1, ROAD_HALF_WIDTH, SOUTH_CONNECTOR_SAMPLES, ROAD_HALF_WIDTH) ||
-          (!a.isBridge && !b.isBridge && a.z > 218 && Math.abs(a.x) > 22),
-      ),
-    );
-
-    collectDashedLineMatrices(dashMatrices, COASTAL_LOOP_SAMPLES, true);
-    addSplineBridgeSupports(
-      COASTAL_LOOP_SAMPLES,
-      true,
-      ROAD_HALF_WIDTH,
-      slabGeos,
-      slabGeos,
-      undefined,
-      colliders,
-    );
-
-    for (const side of [-1, 1] as const) {
-      addGuardrailAlongSamples(
-        railGeos,
-        postMatrices,
-        COASTAL_LOOP_SAMPLES,
-        true,
-        side * (ROAD_HALF_WIDTH + 0.25),
-        (a, b) => a.isBridge && b.isBridge,
-        wallColliders,
-      );
-    }
-
-    addMergedMesh(group, roadGeos, roadMat, false);
-    addMergedMesh(group, curbGeos, curbMat, false);
-    addMergedMesh(group, slabGeos, curbMat, true);
-    addMergedMesh(group, railGeos, railMat, true);
-
-    const dashes = buildInstancedDashes(dashMatrices, dashMat);
-    if (dashes) group.add(dashes);
-
-    if (postMatrices.length > 0) {
-      const postGeo = new THREE.CylinderGeometry(0.07, 0.08, 0.68, 6);
-      const posts = buildInstancedMesh(postGeo, railMat, postMatrices);
-      if (posts) group.add(posts);
-    }
-
-    // Coastal palms, rocks & driftwood
-    const rand = createSeededRandom(8201);
-    const palmPlacements: PropPlacement[] = [];
-    let attempts = 0;
-
-    while (palmPlacements.length < 44 && attempts < 800) {
-      attempts++;
-      const x = (rand() - 0.5) * 260;
-      const z = 178 + rand() * 68;
-      if (isNearPoint(x, z, LIGHTHOUSE_HEADLAND.x, LIGHTHOUSE_HEADLAND.z, 18)) continue;
-
-      const road = getRoadProximity(x, z);
-      if (road.distance < road.halfWidth + 4.2) continue;
+    for (let i = 0; i < 240; i++) {
+      const bpX = 35 + rand() * 425;
+      const bpY = 95 + rand() * 210;
+      const [x, z] = bpToWorld(bpX, bpY);
+      if (getRoadProximity(x, z).distance < 12) continue;
+      if (Math.hypot(x - LIGHTHOUSE_HEADLAND.x, z - LIGHTHOUSE_HEADLAND.z) < 26) continue;
 
       const y = getTerrainHeight(x, z);
-      if (y < WATER_LEVEL + 0.7 || y > 3.2) continue;
+      const sand = getCoastalSandBlend(x, z);
 
-      let tooClose = false;
-      for (const p of palmPlacements) {
-        if ((p.x - x) ** 2 + (p.z - z) ** 2 < 28) {
-          tooClose = true;
-          break;
-        }
+      if (y < WATER_LEVEL + 0.3 && y > WATER_LEVEL - 2.2 && rand() < 0.25) {
+        // Coastal reef & islet rocks
+        rocks.push({
+          x,
+          y: Math.max(y, WATER_LEVEL - 0.6),
+          z,
+          scale: 1,
+          yaw: rand() * Math.PI * 2,
+          sx: 2.5 + rand() * 4.0,
+          sy: 1.4 + rand() * 2.2,
+          sz: 2.5 + rand() * 4.0,
+          rx: (rand() - 0.5) * 0.3,
+          rz: (rand() - 0.5) * 0.3,
+        });
+        continue;
       }
-      if (tooClose) continue;
 
-      palmPlacements.push({
-        x,
-        y,
-        z,
-        scale: 0.9 + rand() * 0.45,
-        yaw: rand() * Math.PI * 2,
-      });
+      if (y < WATER_LEVEL + 0.6) continue;
+
+      if (sand > 0.35 && y < 3.4 && rand() < 0.24) {
+        // Beach umbrellas near resort shoreline
+        dummy.position.set(x, y + 1.15, z);
+        dummy.rotation.set(0, rand() * Math.PI * 2, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        umbrellaPoles.push(dummy.matrix.clone());
+
+        dummy.position.set(x, y + 2.15, z);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        umbrellaCanopies.push(dummy.matrix.clone());
+        const uCol = umbrellaPalette[Math.floor(rand() * umbrellaPalette.length)];
+        if (uCol) umbrellaColors.push(uCol);
+      } else if (sand > 0.3 && y < 3.0 && rand() < 0.14) {
+        driftwood.push({ x, y, z, scale: 1.2 + rand() * 0.6, yaw: rand() * Math.PI * 2 });
+      } else if (rand() < 0.52) {
+        palms.push({ x, y, z, scale: 1.35 + rand() * 0.65, yaw: rand() * Math.PI * 2 });
+      }
     }
 
-    colliders.push(...buildPalmTrees(group, palmPlacements, rand));
-
-    const rockPlacements: RockPlacement[] = [];
-    for (let i = 0; i < 42; i++) {
-      const nearHeadland = i < 16;
-      const x = nearHeadland ? LIGHTHOUSE_HEADLAND.x + (rand() - 0.5) * 52 : (rand() - 0.5) * 270;
-      const z = nearHeadland ? LIGHTHOUSE_HEADLAND.z + (rand() - 0.5) * 44 : 185 + rand() * 64;
-      if (isNearPoint(x, z, LIGHTHOUSE_HEADLAND.x, LIGHTHOUSE_HEADLAND.z, 7.5)) continue;
-      if (isNearPoint(x, z, LIGHTHOUSE_HEADLAND.x - 7.5, LIGHTHOUSE_HEADLAND.z - 6, 4.8)) continue;
-
-      const road = getRoadProximity(x, z);
-      if (road.distance < road.halfWidth + 2.8) continue;
-
-      const y = getTerrainHeight(x, z);
-      if (y < WATER_LEVEL - 0.1) continue;
-
-      rockPlacements.push({
-        x,
-        y,
-        z,
+    // Extra headland rocks around lighthouse peninsula
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      const dist = 24 + rand() * 18;
+      const rx = LIGHTHOUSE_HEADLAND.x + Math.cos(a) * dist;
+      const rz = LIGHTHOUSE_HEADLAND.z + Math.sin(a) * dist;
+      rocks.push({
+        x: rx,
+        y: Math.max(WATER_LEVEL - 0.4, getTerrainHeight(rx, rz)),
+        z: rz,
         scale: 1,
-        sx: 0.65 + rand() * 0.9,
-        sy: 0.45 + rand() * 0.65,
-        sz: 0.65 + rand() * 0.9,
-        rx: rand() * Math.PI,
-        yaw: rand() * Math.PI,
-        rz: rand() * Math.PI,
+        yaw: rand() * Math.PI * 2,
+        sx: 3.0 + rand() * 3.5,
+        sy: 1.8 + rand() * 2.4,
+        sz: 3.0 + rand() * 3.5,
+        rx: (rand() - 0.5) * 0.35,
+        rz: (rand() - 0.5) * 0.35,
       });
     }
 
+    colliders.push(...buildPalmTrees(group, palms, rand));
     colliders.push(
       ...buildRocks(
         group,
-        rockPlacements,
-        [new THREE.Color('#8e897f'), new THREE.Color('#7a756c'), new THREE.Color('#a39c8e')],
+        rocks,
+        [new THREE.Color('#8f887d'), new THREE.Color('#7a7368'), new THREE.Color('#a39b8e')],
         rand,
       ),
     );
+    colliders.push(...buildDriftwoodLogs(group, driftwood));
 
-    const driftwoodPlacements: PropPlacement[] = [];
-    for (let i = 0; i < 18; i++) {
-      const x = (rand() - 0.5) * 230;
-      const z = 228 + rand() * 24;
-      if (isNearPoint(x, z, LIGHTHOUSE_HEADLAND.x, LIGHTHOUSE_HEADLAND.z, 22)) continue;
-      const road = getRoadProximity(x, z);
-      if (road.distance < road.halfWidth + 2.5) continue;
-
-      const y = getTerrainHeight(x, z);
-      if (y < WATER_LEVEL + 0.25 || y > WATER_LEVEL + 1.2) continue;
-
-      driftwoodPlacements.push({
-        x,
-        y,
-        z,
-        scale: 0.8 + rand() * 0.5,
-        yaw: rand() * Math.PI * 2,
-      });
-    }
-    colliders.push(...buildDriftwoodLogs(group, driftwoodPlacements));
+    const poleMesh = buildInstancedMesh(
+      new THREE.CylinderGeometry(0.08, 0.08, 2.3, 6),
+      new THREE.MeshStandardMaterial({ color: '#e8eaed', roughness: 0.7 }),
+      umbrellaPoles,
+    );
+    const canopyMesh = buildInstancedMesh(
+      new THREE.ConeGeometry(2.1, 0.85, 6),
+      new THREE.MeshStandardMaterial({ roughness: 0.82, flatShading: true }),
+      umbrellaCanopies,
+      umbrellaColors,
+    );
+    if (poleMesh) group.add(poleMesh);
+    if (canopyMesh) group.add(canopyMesh);
 
     scene.add(group);
 
-    const landmarks = createCoastLandmarks(scene);
-    colliders.push(...landmarks.colliders);
-
     return {
       colliders,
-      wallColliders,
       update(elapsed, _carX, _carZ, reducedMotion) {
-        landmarks.update(elapsed, reducedMotion);
+        if (!reducedMotion) {
+          beamPivot.rotation.y = elapsed * 0.65;
+        }
       },
     };
   },

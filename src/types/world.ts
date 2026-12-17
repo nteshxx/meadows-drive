@@ -1,8 +1,18 @@
 export type RegionId =
-  'meadows' | 'highway' | 'coast' | 'mountains' | 'pine-forest' | 'lake' | 'snow';
+  'downtown' | 'alpine' | 'coast' | 'farmland' | 'canyon' | 'port' | 'castle' | 'highway';
 
 export type SurfaceType =
-  'road' | 'highway' | 'bridge' | 'cobblestone' | 'meadow' | 'shore' | 'sand' | 'snow' | 'tunnel';
+  | 'road'
+  | 'highway'
+  | 'bridge'
+  | 'cobblestone'
+  | 'dirt'
+  | 'port'
+  | 'meadow'
+  | 'shore'
+  | 'sand'
+  | 'snow'
+  | 'tunnel';
 
 export type CameraMode = 'chase' | 'close' | 'hood' | 'far' | 'overhead';
 

@@ -11,6 +11,7 @@ const HARD_SKID_SURFACES: ReadonlySet<SurfaceType> = new Set([
   'bridge',
   'tunnel',
   'cobblestone',
+  'port',
 ]);
 
 function encodeWavBlobUrl(samples: Float32Array, sampleRate = SAMPLE_RATE): string {

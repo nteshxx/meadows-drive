@@ -17,16 +17,10 @@ import { createEnvironment, type EnvironmentRig } from './builders/createEnviron
 import { createTerrainAndWater, type TerrainWaterRig } from './builders/createTerrainAndWater';
 import { createInitialCarState, MAX_SPEED_KMH, stepCarPhysics } from './carPhysics';
 import { buildWorldRegions, type WorldRegionsRig } from './regions';
+import { ensureWorldRoadNetwork } from './regions/road-network/splines';
 import { type AmbientLifeRig, createAmbientLife } from './shared/ambientLife';
 import { createDriftEffects, type DriftEffectsRig } from './shared/driftEffects';
-import {
-  getRegionAt,
-  getTerrainHeight,
-  TUNNEL_FLOOR_Y,
-  TUNNEL_PORTAL_HALF_X,
-  TUNNEL_Z,
-  WATER_LEVEL,
-} from './terrainMath';
+import { getRegionAt, getTerrainHeight, WATER_LEVEL } from './terrainMath';
 
 function normalizeAngle(angle: number): number {
   let a = (angle + Math.PI) % (Math.PI * 2);
@@ -187,7 +181,7 @@ export class WorldEngine {
   private lastHudUpdate = 0;
   private lastReportedSpeed = 0;
   private lastReportedSurface: SurfaceType = 'road';
-  private lastReportedRegion: RegionId = 'meadows';
+  private lastReportedRegion: RegionId = 'downtown';
   private resizeObserver: ResizeObserver;
   private disposed = false;
 
@@ -216,12 +210,13 @@ export class WorldEngine {
     this.container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(54, width / height, 0.25, 480);
+    this.camera = new THREE.PerspectiveCamera(54, width / height, 0.25, 2200);
 
     this.envRenderTarget = createDaylightEnvMap(this.renderer);
     this.scene.environment = this.envRenderTarget.texture;
     this.scene.environmentIntensity = 0.45;
 
+    ensureWorldRoadNetwork();
     this.environment = createEnvironment(this.scene);
     this.terrainWater = createTerrainAndWater(this.scene);
     this.regions = buildWorldRegions(this.scene);
@@ -554,23 +549,19 @@ export class WorldEngine {
     }
 
     const preset = this.getChasePreset();
-    const inOrEnteringTunnel =
-      this.carState.surface === 'tunnel' ||
-      (Math.abs(this.carState.z - TUNNEL_Z) < 6.0 &&
-        Math.abs(this.carState.x) < TUNNEL_PORTAL_HALF_X + 10);
+    const inTunnel = this.carState.surface === 'tunnel';
 
     // Subtle speed pullback (reduced by 50% so speeding cars stay tightly framed)
     const speedPullback = Math.min(0.55, Math.abs(this.carState.speed) * 0.009);
     const backDist =
-      (inOrEnteringTunnel ? preset.tunnelBackDist : preset.backDist) +
-      speedPullback * (inOrEnteringTunnel ? 0.35 : 1);
+      (inTunnel ? preset.tunnelBackDist : preset.backDist) + speedPullback * (inTunnel ? 0.35 : 1);
     const baseHeight =
-      (inOrEnteringTunnel ? preset.tunnelHeight : preset.baseHeight) +
-      speedPullback * (inOrEnteringTunnel ? 0.08 : 0.2);
+      (inTunnel ? preset.tunnelHeight : preset.baseHeight) +
+      speedPullback * (inTunnel ? 0.08 : 0.2);
     const baseRadius = Math.hypot(backDist, baseHeight);
     const radius = Math.max(4.8, baseRadius + this.orbitDistanceOffset);
     const basePitch = Math.atan2(baseHeight, backDist);
-    const maxPitch = inOrEnteringTunnel ? 0.42 : 1.25;
+    const maxPitch = inTunnel ? 0.42 : 1.25;
     const pitch = Math.max(0.08, Math.min(maxPitch, basePitch + this.orbitPitch));
 
     const yaw = this.carState.heading + this.orbitYaw;
@@ -578,18 +569,13 @@ export class WorldEngine {
     const vertOffset = radius * Math.sin(pitch);
 
     const camX = this.carState.x + Math.sin(yaw) * horizDist;
-    let camZ = this.carState.z + Math.cos(yaw) * horizDist;
-
-    const camInTunnelBore =
-      Math.abs(camX) < TUNNEL_PORTAL_HALF_X + 1.5 &&
-      (this.carState.surface === 'tunnel' || Math.abs(camZ - TUNNEL_Z) < 6.5);
+    const camZ = this.carState.z + Math.cos(yaw) * horizDist;
 
     let camY: number;
-    if (camInTunnelBore) {
-      camZ = Math.max(TUNNEL_Z - 3.6, Math.min(TUNNEL_Z + 3.6, camZ));
+    if (inTunnel) {
       camY = Math.min(
-        TUNNEL_FLOOR_Y + 3.4,
-        Math.max(TUNNEL_FLOOR_Y + 1.2, this.carState.y + vertOffset),
+        this.carState.y + 3.4,
+        Math.max(this.carState.y + 1.2, this.carState.y + vertOffset),
       );
     } else {
       const floorY = Math.max(getTerrainHeight(camX, camZ), WATER_LEVEL) + 1.2;

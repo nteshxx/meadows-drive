@@ -207,8 +207,13 @@ body,
 }
 
 .surface-dot[data-surface='highway'],
-.surface-dot[data-surface='tunnel'] {
+.surface-dot[data-surface='tunnel'],
+.surface-dot[data-surface='port'] {
   background: #64748b;
+}
+
+.surface-dot[data-surface='dirt'] {
+  background: #c2804a;
 }
 
 .surface-dot[data-surface='cobblestone'] {
@@ -309,7 +314,9 @@ body,
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease;
 }
 
 .car-menu-item:hover {
@@ -454,8 +461,7 @@ kbd {
     grid-template-rows: auto auto 1fr;
     gap: 0.4rem;
     padding: max(0.55rem, env(safe-area-inset-top, 0px))
-      max(0.65rem, env(safe-area-inset-right, 0px))
-      max(0.55rem, env(safe-area-inset-bottom, 0px))
+      max(0.65rem, env(safe-area-inset-right, 0px)) max(0.55rem, env(safe-area-inset-bottom, 0px))
       max(0.65rem, env(safe-area-inset-left, 0px));
   }
 

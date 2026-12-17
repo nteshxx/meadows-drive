@@ -3,11 +3,7 @@ import type { CircleCollider, RoadSample, WallCollider } from '../../types/world
 import { CURB_WIDTH } from '../terrainMath';
 
 /** Returns the minimum squared XZ distance from `(x, z)` to any sample in `samples`. */
-export function minDistSqToSamples(
-  samples: readonly RoadSample[],
-  x: number,
-  z: number,
-): number {
+export function minDistSqToSamples(samples: readonly RoadSample[], x: number, z: number): number {
   let best = Infinity;
   for (const s of samples) {
     const dSq = (s.x - x) ** 2 + (s.z - z) ** 2;
@@ -378,12 +374,12 @@ export function addSplineBridgeSupports(
     slabGeos.push(slabGeo);
 
     bridgeDistance += horizLen;
-    if (bridgeDistance >= 10.5 && !skipPier?.(a)) {
+    if (bridgeDistance >= 22 && !skipPier?.(a)) {
       bridgeDistance = 0;
       const nx = -a.tz;
       const nz = a.tx;
       const pierOffset = halfWidth * 0.62;
-      const pierHeight = a.y + 3.0;
+      const pierHeight = Math.max(4, a.y + 5.2);
       for (const side of [-1, 1] as const) {
         const pierX = a.x + nx * pierOffset * side;
         const pierZ = a.z + nz * pierOffset * side;
@@ -399,7 +395,7 @@ export function addSplineBridgeSupports(
           x: pierX,
           z: pierZ,
           radius: 0.72,
-          minY: -3.2,
+          minY: -5.2,
           maxY: a.y - 1.35,
         });
       }
