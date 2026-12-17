@@ -13,7 +13,7 @@ import {
   WATER_LEVEL,
 } from './terrainMath';
 
-export const MAX_SPEED_KMH = 220;
+export const MAX_SPEED_KMH = 120;
 const MAX_FORWARD_SPEED_MPS = MAX_SPEED_KMH / 3.6;
 const GRAVITY = 9.8;
 const AIR_DETACH_DROP = 0.08;
@@ -183,10 +183,10 @@ export function stepCarPhysics(
 
   const maxForwardSpeed = MAX_FORWARD_SPEED_MPS;
   const maxReverseSpeed = 14;
-  const minLaunchAccel = 11;
-  const cruiseAccel = 16.5;
-  const topEndAccel = 11.5;
-  const reverseAccel = 11;
+  const minLaunchAccel = 6;
+  const cruiseAccel = 9;
+  const topEndAccel = 6.3;
+  const reverseAccel = 6;
   const brakeDecel = 78;
   const coastDrag = 9.5;
 
@@ -234,9 +234,14 @@ export function stepCarPhysics(
         forwardSpeed += brakeDecel * clampedDt;
       } else {
         // Calm launch acceleration, peaking through mid-range and tapering smoothly near top speed
-        const ramp = Math.min(1, Math.max(0, forwardSpeed) / 20);
+        const rampEnd = maxForwardSpeed * 0.33;
+        const fadeStart = maxForwardSpeed * 0.62;
+        const ramp = Math.min(1, Math.max(0, forwardSpeed) / rampEnd);
         const smoothRamp = ramp * ramp * (3 - 2 * ramp);
-        const highFade = Math.min(1, Math.max(0, forwardSpeed - 38) / (maxForwardSpeed - 38));
+        const highFade = Math.min(
+          1,
+          Math.max(0, forwardSpeed - fadeStart) / (maxForwardSpeed - fadeStart),
+        );
         const currentAccel =
           minLaunchAccel +
           (cruiseAccel - minLaunchAccel) * smoothRamp -
