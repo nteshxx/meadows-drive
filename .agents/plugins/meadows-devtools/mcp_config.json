@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "threejs-devtools": {
+      "command": "npx.cmd",
+      "args": ["-y", "threejs-devtools-mcp"]
+    },
+    "context7": {
+      "command": "npx.cmd",
+      "args": ["-y", "@upstash/context7-mcp"]
+    }
+  }
+}

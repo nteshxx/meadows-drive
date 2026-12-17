@@ -1,238 +1,286 @@
-# Meadows Drive — World Expansion Plan
+# Meadows Drive — Complete City & Open-World Conversion Plan
 
-This document outlines the architecture, modular folder structure, world coordinates, performance strategy, and step-by-step milestones to expand **Meadows Drive** into a multi-region open-world driving experience. Each milestone is designed to be implemented, type-checked, built, and manually verified independently.
+This plan replaces the previous Meadows Drive expansion plan. Its goal is to **convert the current prototype map into the full 7-zone open-world city & driving map** defined in the `assets/` blueprints, **first generating clean low-poly visual reference sheets via Nano Banana** (stored under `assets/references/`), and then **building the entire 3D world in small, independently verifiable milestones**.
 
 ---
 
-## 1. Target Folder Structure
+## 1. Master Reference Files (`assets/`)
 
-Separating shared core systems, reusable prop/mesh factories, and region-specific modules keeps the codebase maintainable as the world grows:
+| File | Purpose |
+| :--- | :--- |
+| `assets/techinal_details_of_map.md` | World dimensions ($4000\,\text{m} \times 4000\,\text{m}$), $350\text{K–}500\text{K}$ triangle budget, 7 zone coordinates, 3-tier road hierarchy. |
+| `assets/map_top_view.png` | Full-color low-poly isometric illustration defining color palette, architectural style, boats, props, and landmarks. |
+| `assets/blueprint.png` | Annotated $0\text{–}1000$ grid master blueprint with W–E elevation cross-section (`0m–2400m`), biome matrix, and road profiles. |
+| `assets/road_network.png` | Isolated $0\text{–}1000$ schematic of all 4-lane expressways, 2-lane roads, off-road trails, bridges, tunnels, interchanges, and roundabouts. |
+| `assets/topology_blueprint.png` | Isolated $0\text{–}1000$ topographic contour map (`50m` minor / `250m` index contours), shorelines, river/lake basins, cliffs, and peaks. |
 
+---
+
+## 2. World Scale, Aesthetic & Coordinate Mapping
+
+- **World Dimensions**: $4000\,\text{m} \times 4000\,\text{m}$ ($16\,\text{km}^2$ total area), expanding the current `WORLD_SIZE = 720` (`PLAYABLE_RADIUS = 310`) world.
+- **Blueprint-to-Three.js Coordinate Transform**:
+  - Blueprint coordinates use $X_{\text{bp}}, Y_{\text{bp}} \in [0, 1000]$ (where $1\text{ unit} = 4\,\text{m}$).
+  - Mapping to centered Three.js world coordinates $(x, z) \in [-2000, +2000]$:
+    - $x = (X_{\text{bp}} - 500) \times 4$ (West `= -2000`, East `= +2000`)
+    - $z = (500 - Y_{\text{bp}}) \times 4$ (North `Y_bp = 1000` $\rightarrow z = -2000$; South `Y_bp = 0` $\rightarrow z = +2000$)
+  - *Note*: Elevation (`0m–2400m` on the blueprint poster) should be scaled cleanly for fun, driveable grades (e.g., `~0m` sea level, `~12–30m` plateaus/mesas, `~80–160m` alpine summits) while preserving the exact contour silhouettes in `topology_blueprint.png`.
+- **Visual Style**: Flat-shaded, faceted low-poly geometry (`flatShading: true`, crisp faceted terrain & water triangles, modular props, no photoreal textures).
+- **Performance Budget**: **$350\text{K–}500\text{K}$ total triangles**, instanced foliage/props/vehicles, merged static city blocks, spatial-hash colliders and road lookups.
+
+### Visual Realism & Rendering Fidelity Standards (Matching `map_top_view.png`)
+1. **Lighting, Shadows & Vista Scale**:
+   - Upgrade `sunLight.shadow.mapSize` to `2048×2048` (with wider shadow coverage or near+far shadow framing) so skyscrapers, bridges, and canyons cast crisp daylight shadows.
+   - Strengthen warm-sun vs. cool-sky bounce split (`HemisphereLight` + PMREM `createDaylightEnvMap`) so adjacent polygon faces separate cleanly into warm sunlit and cool shaded tones.
+   - Expand `camera.far` (`1800–2400`) and lighten `FogExp2` (`~0.00045`) with warm horizon mist so distant alpine peaks, downtown towers, and castle plateaus stay readable across the `4000 m` vista.
+2. **Baked Vertex Ambient Occlusion (0 GPU Cost)**:
+   - Darken vertex colors slightly along wall-to-plinth bases, under roof overhangs/eaves, inside bridge arches, and around tunnel portals for a soft Blender/EEVEE contact-shadow look.
+3. **Slope-Based Terrain & Shoreline Foam**:
+   - Color steep triangle normals (`ny < 0.72`) automatically as faceted alpine granite, desert sandstone strata, or coastal headland cliffs.
+   - Paint shallow underwater terrain turquoise-sand and add a bright shoreline foam rim where water depth is `< 0.8 m` (beaches, islets, piers, dam plunge pool).
+   - Ground Downtown/Port with crisp concrete block pads and Farmland with alternating geometric crop-field triangles.
+4. **Layered Silhouettes & Material Contrast**:
+   - Build skyscrapers with ground podiums, protruding concrete/terracotta ribs, recessed reflective glass bays (`roughness: 0.15, metalness: 0.75` vs. matte `roughness: 0.9` concrete), stepped crowns, and rooftop HVAC/spires.
+   - Seat urban buildings on raised concrete sidewalks with curbs, crosswalks, planter trees, streetlamps, and instanced micro-props.
+
+---
+
+## 3. Complete Inventory of Everything on the Map
+
+Every element observed across `map_top_view.png`, `blueprint.png`, `road_network.png`, `topology_blueprint.png`, and `techinal_details_of_map.md`:
+
+### A. Natural Terrain & Waterways
+1. **Southern Sea / Coastal Bay** (`X: 0–550, Y: 0–220`): Shallow turquoise shoreline, sandy beaches, rocky coastal reefs/islets, western lighthouse headland.
+2. **Eastern Cargo Harbor Bay** (`X: 780–1000, Y: 450–700`): Deep-water port basin with concrete quay walls and shipping channel.
+3. **Central Meandering River** (`X: 330–450, Y: 120–1000`): Flows south from the northern valley past Downtown into the Central Lake and out to the Southern Sea.
+4. **Central Lake & Island** (`X: 380–460, Y: 300–370`): Widened river basin with a small rocky/forested island in the center.
+5. **Mountain Dam Reservoir** (`X: 190–260, Y: 550–640`): High-elevation alpine lake held back by a curved dam with a waterfall/spillway feeding the main river.
+6. **Alpine Peaks & Cliffs** (`X: 0–350, Y: 500–1000`): Steep snow-capped faceted peaks, rocky escarpments, ski slopes, and foothills.
+7. **Desert Canyons, Mesas & Buttes** (`X: 700–1000, Y: 0–450`): Stepped red/ochre sandstone mesas, deep gorge/canyon, flat badland basin.
+8. **Castle Plateau / Highlands** (`X: 650–900, Y: 750–1000`): Elevated forested hill/plateau with terraced slopes.
+
+### B. Road, Rail, Bridge & Tunnel Network
+1. **4-Lane Divided Expressways / Highways**:
+   - North–South Mountain Route (`X: 550–620, Y: 700–1000`)
+   - Downtown Loop & Cloverleaf / Stacked Interchanges (`X: 360–640, Y: 380–820`)
+   - Port Expressway Spur (`X: 600–800, Y: 540–600`)
+   - Coastal–Desert Southern Highway (`X: 100–960, Y: 100–300`)
+2. **2-Lane Regional & Scenic Roads**:
+   - Downtown urban grid streets & avenues
+   - Northern civic ring loop (`X: 440–540, Y: 740–810`)
+   - Alpine mountain switchbacks (`X: 60–320, Y: 400–840`)
+   - Coastal promenade & marina village streets (`X: 70–440, Y: 100–250`)
+   - Rural farmland winding country lanes (`X: 500–740, Y: 150–520`)
+   - Castle Highlands winding autumn forest road (`X: 680–880, Y: 700–900`)
+   - Desert canyon loop road (`X: 750–960, Y: 120–420`)
+3. **Off-Road / Dirt & Gravel Trails**:
+   - Alpine pass & foothill trails (`X: 100–320, Y: 320–720`)
+   - Castle highland dirt loop (`X: 720–860, Y: 740–900`)
+   - Canyon & desert badlands trails (`X: 700–920, Y: 50–360`)
+4. **Bridges & Viaducts**:
+   - **Twin-Tower Red Suspension Bridge** (`X: 320–400, Y: 680–720`) spanning the northern river gorge
+   - **Downtown River Arch & Girder Bridges** (3 crossings along `X: 310–400, Y: 500–760`)
+   - **Elevated Highway Flyovers** crossing the Central Lake neck (`Y: 380–450`)
+   - **Coastal Harbor / Bay Truss Bridge** (`X: 440–510, Y: 210–250`) & **River-Mouth Bridge** (`X: 500–560, Y: 120–160`)
+   - **Desert Canyon Steel Arch Bridge** (`X: 850–900, Y: 350–400`)
+   - **Covered Wooden Bridge** in the Rural Valley (`X: 680–740, Y: 140–180`)
+5. **Subterranean Tunnels**:
+   - 4+ **Arched Stone/Concrete Mountain Tunnels** along the alpine switchbacks and coastal-to-alpine connector (`X: 80–240, Y: 350–840`) with interior lighting and wall colliders.
+6. **Rail Infrastructure**:
+   - **Port Freight Rail Line** running from the cargo docks (`X: 740–950, Y: 560–700`) northeast along the industrial corridor.
+
+### C. Buildings & Landmarks by Zone
+1. **Zone 01 — Central Metropolis / Downtown**:
+   - Tall tapered blue-glass centerpiece skyscraper + cluster of modern glass, concrete, and stepped skyscrapers (15–25 distinct modular tower variants)
+   - Mid-rise commercial blocks, apartments, and civic buildings (northern downtown loop)
+   - **Oval Sports Stadium** (tiered bowl, roof rim, lit green pitch)
+   - **Central Urban Park** (trees, walkways, lawns)
+   - **Toll Plaza / Highway Gantries** & **Suburban Gas Station / Strip** south of downtown
+   - **Central Lake Island Villa / Shrine** (`X: 430, Y: 330`)
+2. **Zone 02 — Alpine Peaks & Snow Pass**:
+   - **High-Altitude Astronomical Observatory** (white dome + cylindrical base, `X: 290, Y: 800`)
+   - **Mountain Concrete Arch Dam** with spillway & waterfall (`X: 250, Y: 590`)
+   - **Ski Chalets & Alpine Timber Lodges** (snow-capped pitched roofs)
+3. **Zone 03 — Coastal Resort & Marina**:
+   - **Red-and-White Striped Lighthouse** with rotating beacon on western rocky headland (`X: 75, Y: 175`)
+   - **Marina Finger Docks & Wooden Fishing Pier**
+   - **Beachfront Resort Hotels, Shops, Promenade Cafes & Coastal Cottages**
+   - Beach umbrellas, palm clusters, boardwalk railings
+4. **Zone 04 — Rural Valley & Farmland**:
+   - **Traditional Windmills** (rotating sails)
+   - **Red Barns, Grain Silos & Farmhouses**
+   - **Country Village Church with Steeple** + small cluster of rural cottages
+   - **Patchwork Crop Fields & Terraced Vineyards** (wheat, green row crops, plowed plots)
+5. **Zone 05 — Canyon & Desert Badlands**:
+   - **Roadside Motel, Diner & Gas Station** with neon/roadside signage & highway billboards
+   - **Wind Farm** (row of white 3-blade wind turbines along eastern ridge)
+   - **Roadside Dinosaur Sculptures** (large green low-poly sauropod & theropod statues)
+6. **Zone 06 — Industrial Port & Cargo Harbor**:
+   - **Ship-to-Shore Gantry Cranes** (yellow & red rail-mounted harbor cranes)
+   - **Stacked Shipping Containers** (modular red, blue, orange, teal containers)
+   - **Brick Factories with Smokestacks, Warehouses & Cylindrical Storage Tanks/Silos**
+7. **Zone 07 — Castle Highlands**:
+   - **Medieval Stone Castle / Fortress Ruins** (crenellated corner towers, stone keep, curtain walls, gatehouse)
+
+### D. Boats, Ships, Trains & Vehicles
+1. **Harbor & Sea Ships**:
+   - **Large Container Cargo Ships** (hull, deckhouse bridge, stacked containers)
+   - **Bulk Carrier / Coastal Freighter**
+   - **Harbor Tugboats**
+2. **Coastal & Marina Boats**:
+   - **Luxury Motor Yacht / Cruiser**
+   - **Marina Speedboats / Runabouts** (moored in slips)
+   - **Sailboats** (white triangular sails)
+   - **Wooden Rowboats / Fishing Skiffs**
+3. **Rail & Road Traffic**:
+   - **Freight Train** (diesel locomotive + colorful boxcars/flatcars)
+   - **Ambient Traffic Vehicles**: Low-poly sedans, hatchbacks, SUVs/trucks, city buses, cargo semi-trucks (complementing the 4 player cars in `createCar.ts`).
+
+### E. Foliage, Rocks & Street Props
+- **Trees & Plants**: Snow-laden pines, alpine pines, green meadows oaks, autumn orange/gold/red deciduous trees, coastal palms, desert saguaro cacti, bushes, crop rows.
+- **Rocks**: Alpine granite boulders, coastal dark headland rocks, red sandstone mesa boulders/spires.
+- **Street & World Props**: Highway green overhead gantry signs, regional directional signs, guardrails, streetlights, traffic lights, billboards, fuel pumps, pier bollards, benches.
+
+---
+
+## 4. Phase 1 — Nano Banana Reference Image Generation Plan
+
+Before writing 3D geometry code, we will use **Nano Banana** (`image-generator`) to generate clean, consistent **flat-shaded low-poly reference sheets** matching `assets/map_top_view.png`.
+
+### Storage Structure
+All generated reference images will be saved inside `assets/references/`:
 ```text
-src/
-├── audio/
-│   └── SoundEngine.ts                # Howler.js audio manager (engine, surface loops, ambience, SFX)
-├── components/
-│   ├── HudOverlay.tsx                # HUD: speed, region/surface badge, audio mute, camera/reset
-│   ├── LoadingScreen.tsx
-│   └── WorldCanvas.tsx
-├── types/
-│   └── world.ts                      # RegionId, SurfaceType, RoadSpec, SignSpec, TelemetrySnapshot
-└── world/
-    ├── WorldEngine.ts                # Main Three.js loop, camera/mouse-look, input, orchestration
-    ├── carPhysics.ts                 # Driving physics, spatial-grid colliders, surface grip/drag
-    ├── terrainMath.ts                # World bounds, region queries, elevation, road/surface queries
-    ├── builders/
-    │   ├── createCar.ts              # Player vehicle rig
-    │   ├── createEnvironment.ts      # Sun/sky/fog/drifting fog wisps + dynamic shadow frustum
-    │   └── createTerrainAndWater.ts  # Biome-colored terrain mesh & world water rig
-    ├── shared/
-    │   ├── geometryMerge.ts          # Geometry normalization, merge & disposal helpers
-    │   ├── foliageFactory.ts         # Reusable instanced trees (pine, oak, palm, snow-pine) & rocks
-    │   ├── buildingFactory.ts        # Reusable low-poly houses, cottages, cabins, stalls
-    │   ├── roadBuilder.ts            # Reusable spline road/curb/lane/guardrail/cobblestone/tunnel meshes
-    │   ├── signageBuilder.ts         # Canvas-textured highway & wooden directional signboards
-    │   └── particles.ts              # Pre-allocated pooled surface & skid particle system
-    └── regions/
-        ├── types.ts                  # RegionDefinition, RegionBuildResult, ExclusionZone
-        ├── index.ts                  # Registry aggregating all regions, colliders, and update hooks
-        ├── meadows-region/
-        │   ├── index.ts              # Central starting meadows
-        │   ├── createMeadowsRoads.ts # Inner meadows loops & arch bridge
-        │   ├── createMeadowsHouses.ts# Meadows cottages
-        │   ├── createMeadowsFoliage.ts# Meadows trees & rocks
-        │   └── landmarks.ts          # Covered bridge spanning the north meadows creek/river
-        ├── highway-network/
-        │   ├── index.ts              # Inter-region 4-lane highway ring, bridges & 2-lane connectors
-        │   └── signs.ts              # Junction signboards pointing to all regions & highways
-        ├── coast-region/
-        │   ├── index.ts              # Southern coastal loop road + sandy beach + coastal palms/rocks
-        │   └── landmarks.ts          # Lighthouse with rotating beam on rocky headland
-        ├── mountain-region/
-        │   ├── index.ts              # Northern mountain switchbacks + drive-through hill tunnel
-        │   └── landmarks.ts          # Tunnel portals, interior lighting & mountain overlook
-        ├── lake-region/
-        │   ├── index.ts              # Eastern lakeside village + cobblestone plaza + shoreline
-        │   └── landmarks.ts          # Driveable wooden pier/dock, boats & rotating-blade windmill
-        ├── pine-forest-region/
-        │   └── index.ts              # Northern/NE/NW dense instanced pine forest & winding forest trails
-        └── snow-region/
-            ├── index.ts              # Western elevated snow plateau, frost pines & snowbanks
-            └── landmarks.ts          # Snowman cluster & alpine cabin
+assets/references/
+├── buildings/
+│   ├── downtown_skyscrapers_sheet.png
+│   ├── downtown_midrise_civic_sheet.png
+│   ├── coastal_resort_houses_sheet.png
+│   ├── rural_farm_village_sheet.png
+│   ├── alpine_chalets_sheet.png
+│   ├── desert_motel_gas_sheet.png
+│   └── port_industrial_warehouses_sheet.png
+├── landmarks/
+│   ├── stadium_and_observatory_sheet.png
+│   ├── castle_fortress_ruins_sheet.png
+│   ├── lighthouse_and_windmill_sheet.png
+│   ├── mountain_dam_and_tunnels_sheet.png
+│   ├── bridges_collection_sheet.png
+│   └── desert_dinosaurs_and_wind_turbines_sheet.png
+├── boats-and-vehicles/
+│   ├── harbor_cargo_ships_and_tugs_sheet.png
+│   ├── marina_yachts_sailboats_sheet.png
+│   ├── freight_train_and_cranes_sheet.png
+│   └── traffic_vehicles_sheet.png
+└── props-and-foliage/
+    ├── biome_trees_and_cacti_sheet.png
+    ├── containers_and_port_props_sheet.png
+    └── road_furniture_and_signage_sheet.png
 ```
 
----
+### Style Directive for Every Nano Banana Prompt
+> *"Flat-shaded low-poly 3D asset reference sheet on a clean light-neutral studio background, isometric 3/4 view, crisp faceted polygons, vibrant stylized daylight colors matching `assets/map_top_view.png`, no text labels, clearly separated modular objects."*
 
-## 2. World Map, Coordinates & Road Layout
-
-Expanding from `WORLD_SIZE = 280` (`PLAYABLE_RADIUS = 92`) to **`WORLD_SIZE = 720`** (`PLAYABLE_RADIUS = 310`):
-
-### Region Footprints & Elevation
-
-- **Center `(0, 0)` — Sunny Meadows (`meadows`)**: Radius `~100`. Existing starting valley (`x = 18, z = 24`), meandering river along `x ≈ -1.5`, east/west meadows loops, arch bridge (`z = 0`), and a **covered bridge** spanning the river near `z = -58` (or north creek branch).
-- **Connecting Highway Ring (`highway`)**: A smooth **4-lane** main highway ring around radius `~135–155` (`HIGHWAY_HALF_WIDTH = 8.4`, 2 lanes per direction with double-yellow center line, dashed white lane dividers, and outer guardrails), crossing the river via **highway bridges** at North (`z ≈ -135`) and South (`z ≈ +145`). **2-lane** regional connector roads (`ROAD_HALF_WIDTH = 4.2`) branch off from the highway at four main interchanges with **directional signboards**.
-- **South `(0, +160..+305)` — Coastal Loop & Sandy Beach (`coast`)**: Terrain slopes smoothly into the **Southern Sea** (`z > 245` below `WATER_LEVEL`). Includes a **sandy beach** (`'sand'`), scenic **coastal loop** road (`z ≈ 180..240`), coastal rocks/palms, and a **lighthouse** on a rocky headland (`x ≈ 72, z ≈ 252`) with a rotating beacon.
-- **North `(0, -145..-300)` — Pine Forest & Mountain Switchbacks (`pine-forest`, `mountains`)**:
-  - **Pine Forest (`pine-forest`)**: Dense instanced pine woods (`z ≈ -125..-220`, flanking east and west of the central mountain ridge) with a winding 2-lane forest trail.
-  - **Mountain Switchbacks & Hill Tunnel (`mountains`)**: Rises smoothly up a northern peak (`z ≈ -200..-295`, peak `y ≈ 22`). A 2-lane **mountain switchback** road climbs the slope to a scenic overlook, while a **drive-through hill tunnel** cuts straight through the mountain base (`y ≈ 4..5`) with arched stone portals, interior lights, and wall colliders.
-- **East `(+150..+300, 0)` — Lakeside Village, Cobblestone & Windmill (`lake`)**: Basin carved around `(225, 0)` forming a wide eastern lake (`WATER_LEVEL`). West shore (`x ≈ 165..195`) hosts a **cobblestone** village plaza & 2-lane cobblestone loop (`'cobblestone'`), lakeside cottages, a driveable **wooden pier & dock** extending onto the water, moored boats, and a **windmill with rotating blades** on a grassy knoll (`x ≈ 188, z ≈ -48`).
-- **West `(-150..-300, 0)` — Frost Peak / Snow Region (`snow`)**: Elevated snowy highland (`x < -150`, rising to `y ≈ 6..12`) with `'snow'` terrain & snow-dusted 2-lane roads, snow-laden instanced pines, snowbanks, localized falling snow, an alpine cabin, and **snowmen** landmarks.
-
-### River & Water Continuity
-
-- The central meandering river originates in the northern foothills (`z ≈ -155`) and flows south through Sunny Meadows into the Southern Sea (`z > 235`), while the Eastern Lake occupies its own carved basin at `(+225, 0)`.
-- Updating `createTerrainAndWater.ts` to use a world-spanning GPU-animated water plane (since all dry terrain in `getTerrainHeight` stays `>= 0.02`, above `WATER_LEVEL = -0.65`) renders the river, Southern Sea, and Eastern Lake in a single draw call.
-
----
-
-## 3. Core Architecture, Performance & Reusability Rules
-
-1. **Multi-Width & Elevated Road Registry (`terrainMath.ts`)**:
-   - Generalize road proximity queries to support variable `halfWidth` (`8.4` for 4-lane highway, `4.2` for 2-lane roads/tunnels/bridges), variable per-sample elevation `y` (for mountain switchbacks, bridges, and ramps), `surface: SurfaceType`, and `isTunnel` flags.
-   - Terrain flattening under land roads blends toward the **matched road sample's `y`** (instead of `0.0`), except inside tunnel segments (`isTunnel = true`) where the mountain hill rises _over_ the tunnel roof.
-2. **Tunnel Camera Clearance (`WorldEngine.ts`)**:
-   - When `carState.surface === 'tunnel'`, `computeDesiredCamera()` caps chase camera elevation below the tunnel ceiling and skips terrain-height push-up so the camera never snaps onto the top of the hill above the tunnel.
-3. **Instancing & Geometry Merging**:
-   - Use `THREE.InstancedMesh` for repeated trees (oak, pine, palm, snow-pine), boulders, snowbanks, guardrail posts, and sign posts.
-   - Use `mergeAndDisposeGeometries` for static regional structures (houses, piers, tunnel liners, cobblestone plazas, road ribbons).
-4. **Spatial Hash Grids**:
-   - Both `ColliderGrid` (`carPhysics.ts`) and `ROAD_GRID` (`terrainMath.ts`) cover `[-360, 360]` for $O(1)$ per-step lookups regardless of total world prop/road count.
-5. **Pooled Particles & Clean Disposal**:
-   - Pre-allocate a fixed-size `THREE.InstancedMesh` (or `THREE.Points` with `disposeObjectTree` support) for surface dust/splash/snow/smoke particles with zero per-frame allocations.
-   - Update ambient life only within active range of the car/camera.
-6. **Howler.js Procedural Audio Buffers**:
-   - Generate seamless looping WAV Blob URLs in memory for engine hum, surface tire loops, and regional ambience played via `howler` (`Howl`), avoiding external asset dependencies and ensuring clean unlock on first user interaction + full cleanup on `dispose()`.
+### Generation Batches (20 Reference Sheets)
+- **Batch 1 — Core City & Landmarks (6 sheets — `[x]` Complete)**:
+  1. `[x]` `downtown_skyscrapers_sheet.png` (centerpiece tapered blue-glass tower, 5–6 modern/stepped skyscrapers)
+  2. `[x]` `downtown_midrise_civic_sheet.png` (apartments, shops, toll booth, gas station, island villa)
+  3. `[x]` `stadium_and_observatory_sheet.png` (oval sports stadium + domed mountain observatory)
+  4. `[x]` `bridges_collection_sheet.png` (red suspension bridge, concrete arch bridge, steel canyon truss bridge, covered wooden bridge)
+  5. `[x]` `mountain_dam_and_tunnels_sheet.png` (curved concrete arch dam with spillway + stone tunnel portal)
+  6. `[x]` `castle_fortress_ruins_sheet.png` (medieval stone keep, towers, broken & intact walls)
+- **Batch 2 — Regional Buildings & Landmarks (6 sheets — 1/6 Complete, Paused on Quota)**:
+  7. `coastal_resort_houses_sheet.png` (resort hotels, beach cafes, low-rise pastel houses, wooden pier)
+  8. `lighthouse_and_windmill_sheet.png` (red-white striped lighthouse + rural stone/wood windmill)
+  9. `rural_farm_village_sheet.png` (red barn, silo, farmhouse, church with steeple, market stall)
+  10. `[x]` `alpine_chalets_sheet.png` (3–4 snow-roofed timber ski lodges & cabins)
+  11. `desert_motel_gas_sheet.png` (retro desert motel, diner, gas canopy, roadside billboard)
+  12. `desert_dinosaurs_and_wind_turbines_sheet.png` (low-poly green sauropod & T-rex statues + 3-blade wind turbine)
+- **Batch 3 — Port, Boats & Vehicles (5 sheets)**:
+  13. `port_industrial_warehouses_sheet.png` (brick factories with smokestacks, warehouses, silos)
+  14. `freight_train_and_cranes_sheet.png` (yellow/red gantry cargo cranes + diesel locomotive & freight cars)
+  15. `harbor_cargo_ships_and_tugs_sheet.png` (container ship, bulk carrier, harbor tugboat)
+  16. `marina_yachts_sailboats_sheet.png` (motor yacht, speedboats, sailboats, wooden rowboat)
+  17. `traffic_vehicles_sheet.png` (sedan, hatchback, pickup/SUV, city bus, semi-truck)
+- **Batch 4 — Foliage & Modular Props (3 sheets)**:
+  18. `biome_trees_and_cacti_sheet.png` (green pine, snow pine, oak, autumn oak, palm, saguaro cactus, rocks)
+  19. `containers_and_port_props_sheet.png` (shipping containers, cargo pallets, port bollards, fuel tanks)
+  20. `road_furniture_and_signage_sheet.png` (streetlights, highway gantries, directional signs, guardrails, beach umbrellas)
 
 ---
 
-## 4. Implementation Milestones
+## 5. Phase 2 — Small-Step 3D Build Plan (Converting Current Map $\rightarrow$ Complete City)
 
-### [x] Milestone 1: Core Refactor, Expanded World Bounds & Region Architecture
+Each milestone below is scoped to stay small, keep the app runnable at every step, and pass `pnpm typecheck`, `pnpm check`, and `pnpm build`.
 
-**Goal**: Prepare the engine and folder structure for a multi-region world without breaking existing gameplay.
-
-- **Completed Tasks**:
-  - Expanded `WORLD_SIZE` (`720`) and `PLAYABLE_RADIUS` (`310`) in `src/world/terrainMath.ts`; generalized `ROAD_GRID` and `ColliderGrid` (`src/world/carPhysics.ts`) to cover `[-360, 360]`.
-  - Added `RegionId`, expanded `SurfaceType`, and added `region` to `TelemetrySnapshot` in `src/types/world.ts`.
-  - Created `src/world/regions/types.ts`, `src/world/regions/index.ts`, and `src/world/shared/geometryMerge.ts`; migrated meadows builders into `src/world/regions/meadows-region/`.
-  - Added region badge display to `HudOverlay.tsx` and surface dot styles to `index.css`.
-- **Verification**: `pnpm typecheck`, `pnpm check`, and `pnpm build` passed.
-
----
-
-### [x] Milestone 2: Road Registry, 4-Lane Highway Network, 2-Lane Connectors & Signboards
-
-**Goal**: Build the multi-width road system, inter-region 4-lane highway ring, 2-lane connectors, and readable directional signboards.
-
+### Step 1: Coordinate System, Expanded $4000\,\text{m}$ Terrain & Biome Coloring
+- **Goal**: Replace the old `720m` radial layout in `terrainMath.ts` and `createTerrainAndWater.ts` with the exact $4000\,\text{m} \times 4000\,\text{m}$ (`[-2000, +2000]`) terrain matching `topology_blueprint.png`.
 - **Tasks**:
-  - Upgrade `terrainMath.ts` road segments to carry `{ halfWidth, surface, isBridge, isTunnel }` and support smooth per-sample elevation `y` + terrain flattening to road `y`.
-  - Extract reusable spline mesh builder into `src/world/shared/roadBuilder.ts` supporting:
-    - **4-lane highway** (`HIGHWAY_HALF_WIDTH = 8.4`): double-yellow center line, 2 dashed lane dividers, outer shoulders/curbs, and guardrails.
-    - **2-lane regional roads** (`ROAD_HALF_WIDTH = 4.2`): dashed center line and curbs.
-    - **Highway bridges** spanning the river crossings at the north and south highway intersections.
-  - Implement `src/world/regions/highway-network/index.ts` linking central Meadows to North, East, South, and West region connectors.
-  - Create `src/world/shared/signageBuilder.ts` (crisp canvas-textured highway green signs & wooden region signs with post colliders) and place junction signs in `src/world/regions/highway-network/signs.ts`.
-  - Expand water mesh in `createTerrainAndWater.ts` to cover the world water level cleanly.
-- **Manual Verification**:
-  - Drive from Sunny Meadows onto the 4-lane highway loop; verify 4-lane markings, double-yellow center line, smooth bridge transitions over the river, and 2-lane connectors.
-  - Read directional signboards at each interchange and verify signpost pole collisions.
+  - Add blueprint coordinate helper `bpToWorld(bpX, bpY)` in `src/world/terrainMath.ts`.
+  - Rebuild heightmap elevation functions: alpine northwest peaks, dam reservoir basin, central river channel, central lake & island, southern coast sea shelf, rural valley, eastern harbor bay, desert canyons/mesas, and castle highland plateau.
+  - Update `WORLD_SIZE = 4000`, `PLAYABLE_RADIUS` / rectangular bounds `[-1960, 1960]`, and expand `ROAD_GRID` & `ColliderGrid` spatial hashes cleanly.
+  - Update `RegionId` in `src/types/world.ts` to the 7 new zones (`downtown`, `alpine`, `coast`, `farmland`, `canyon`, `port`, `castle`, plus `highway`).
+  - Update vertex colors in `createTerrainAndWater.ts` to match all 7 biomes (snow, alpine rock, grass, autumn turf, sand, red canyon sandstone, concrete port pad).
+
+### Step 2: Unified Waterways, Dam Reservoir & Water Surfaces
+- **Goal**: Render the Southern Sea, Eastern Harbor, Central River, Central Lake, and elevated Mountain Dam Reservoir cleanly.
+- **Tasks**:
+  - Sea-level faceted low-poly water plane at `WATER_LEVEL` covering sea, harbor, river, and central lake.
+  - Separate elevated water mesh for the Mountain Dam Reservoir (`Zone 02`) + animated/faceted waterfall spillway plane down the dam face.
+
+### Step 3: Complete Road, Highway, Bridge & Tunnel Skeleton
+- **Goal**: Driveable road network across the entire $4000\,\text{m}$ map matching `road_network.png`.
+- **Tasks**:
+  - Define splines in a new `src/world/regions/road-network/` module: 4-lane expressways, downtown grid, interchanges/flyovers, 2-lane regional loops, and dirt/gravel off-road trails (`'dirt'` surface).
+  - Build all major bridges in `roadBuilder.ts` / landmarks: **Red Suspension Bridge**, Downtown river bridges, elevated highway flyovers, Coastal bay bridges, **Canyon Steel Arch Bridge**, and **Covered Wooden Bridge**.
+  - Build the **Mountain Tunnels** with stone portals, interior lights, wall colliders, and tunnel-camera clearance.
+  - Place readable **Highway Gantry & Directional Signboards** (`signageBuilder.ts`) at major interchanges.
+
+### Step 4: Zone 01 — Central Metropolis / Downtown
+- **Goal**: Populate the heart of the city (`X: 400–650, Y: 450–750`) using the Nano Banana building & stadium sheets.
+- **Tasks**:
+  - Extend `buildingFactory.ts` with modular flat-shaded skyscrapers, stepped towers, mid-rise blocks, and merged city-block geometry for low draw calls.
+  - Build landmarks: centerpiece tapered glass tower, **Sports Stadium**, **Central Park**, northern civic district, toll plaza/gas stop, and **Central Lake Island Villa**.
+
+### Step 5: Zone 02 & Zone 07 — Alpine Snow Pass & Castle Highlands
+- **Goal**: Complete the northern mountain and highland regions.
+- **Tasks**:
+  - **Zone 02 (Alpine)**: Build **Concrete Arch Dam**, **Astronomical Observatory**, **Ski Chalets**, snow pines, and cliff rocks.
+  - **Zone 07 (Castle Highlands)**: Build **Medieval Fortress Ruins**, autumn foliage scatter (gold/orange/red/green instanced trees), and forest trail props.
+
+### Step 6: Zone 03 & Zone 04 — Coastal Resort, Marina & Rural Farmland
+- **Goal**: Complete the southern coast and central-south valley.
+- **Tasks**:
+  - **Zone 03 (Coast)**: Build **Lighthouse** (rotating beam), **Marina Finger Docks & Pier**, resort hotels, beachfront cottages, palm trees, and beach umbrellas.
+  - **Zone 04 (Farmland)**: Build patchwork crop fields & vineyards, **Windmills** (rotating blades), **Red Barns & Silos**, **Village Church**, and farmhouses.
+
+### Step 7: Zone 05 & Zone 06 — Desert Badlands & Industrial Cargo Port
+- **Goal**: Complete the eastern desert and harbor zones.
+- **Tasks**:
+  - **Zone 05 (Canyon/Desert)**: Build stepped sandstone mesas/buttes, **Roadside Motel & Gas Stop**, **Wind Farm** (rotating turbines), **Dinosaur Statues**, cacti, and billboards.
+  - **Zone 06 (Port)**: Build concrete quay piers, **Gantry Cargo Cranes**, **Container Stacks** (instanced), **Factories & Warehouses**, and the **Freight Rail Spur**.
+
+### Step 8: Boats, Ships, Freight Train & Ambient Road Traffic
+- **Goal**: Bring the sea, harbor, rails, and highways alive using the Nano Banana vehicle/boat sheets.
+- **Tasks**:
+  - Create `src/world/shared/vesselFactory.ts` & `vehicleFactory.ts`.
+  - Place moored/patrolling **Container Ships, Tugboats, Yachts, Speedboats, Sailboats, and Rowboats**.
+  - Add animated **Freight Train** along the port rail line and spline-following **Ambient Road Traffic** with distance culling.
+
+### Step 9: HUD Minimap / Region Tuning, Audio, Performance & Final Polish
+- **Goal**: Ensure smooth 60 FPS driving and complete polish across the $16\,\text{km}^2$ map.
+- **Tasks**:
+  - Update `HudOverlay.tsx` region badges, surface indicators (`'dirt'`, `'port'`, etc.), and fast-travel/teleport spawn selector across the 7 zones (plus optional minimap overlay).
+  - Tune `carPhysics.ts` surface grip/drag for `'dirt'` trails and bridge ramps; update `SoundEngine.ts` regional ambience for port, desert wind, city hum, and alpine wind.
+  - Audit triangle count ($350\text{K–}500\text{K}$ target), draw calls, spatial-grid memory, and run full `pnpm typecheck`, `pnpm check`, `pnpm build`, and drive-test every zone.
 
 ---
 
-### [x] Milestone 3: Coastal Loop, Sandy Beach & Lighthouse Landmark
+## 6. Codebase Migration Notes (Current $\rightarrow$ Target)
 
-**Goal**: Build the Southern coastal region.
-
-- **Tasks**:
-  - Shape southern terrain in `terrainMath.ts` (`z > 145`) with a sandy shoreline sloping smoothly into the Southern Sea (`z > 245` below `WATER_LEVEL`).
-  - Update `createTerrainAndWater.ts` vertex coloring using biome/region helpers so the southern beach renders warm golden sand (`'sand'` surface).
-  - Create reusable coastal palms/shrubs in `src/world/shared/foliageFactory.ts`.
-  - Implement `src/world/regions/coast-region/index.ts` with a 2-lane **coastal loop** road, driftwood/rocks, and palm trees.
-  - Implement `src/world/regions/coast-region/landmarks.ts` featuring a **lighthouse** on a rocky headland with a rotating light beam.
-  - Tune `'sand'` surface drag and steering response in `carPhysics.ts`.
-- **Manual Verification**:
-  - Follow highway signs south to the Coast; drive the 2-lane coastal loop, drive onto the sandy beach (verify `'sand'` HUD badge and sand drag), and watch the lighthouse beacon rotate.
-
----
-
-### [x] Milestone 4: Pine Forest, Mountain Switchbacks & Hill Tunnel
-
-**Goal**: Build the Northern pine forest and alpine mountain region with elevated switchbacks and a drive-through tunnel.
-
-- **Tasks**:
-  - Add reusable instanced pine tree builders to `src/world/shared/foliageFactory.ts`.
-  - Implement `src/world/regions/pine-forest-region/index.ts` with dense instanced pine woods and winding 2-lane forest trails.
-  - Shape northern mountain terrain in `terrainMath.ts` with an elevated ridge, climbing 2-lane **mountain switchbacks** to an overlook, and a **tunnel through a hill** (skipping terrain flattening above tunnel segments and returning `'tunnel'` surface with tunnel floor `y`).
-  - Implement `src/world/regions/mountain-region/index.ts` and `landmarks.ts` (stone tunnel portals, arched tunnel interior mesh, interior warm lights, and wall colliders along the tunnel bore).
-  - Update `computeDesiredCamera()` in `WorldEngine.ts` to handle tunnel ceiling clearance without snapping above the hill.
-- **Manual Verification**:
-  - Drive north through the Pine Forest, climb the mountain switchbacks to the overlook, and drive through the hill tunnel in both directions.
-  - Verify chase camera and mouse-look stay cleanly inside the tunnel.
-
----
-
-### [x] Milestone 5: Lakeside Village, Cobblestone Plaza, Wooden Pier, Windmill & Covered Bridge
-
-**Goal**: Build the Eastern lake region and architectural landmarks.
-
-- **Tasks**:
-  - Carve the Eastern Lake basin around `(225, 0)` in `terrainMath.ts` and add `'cobblestone'` road/plaza support.
-  - Create reusable village cottages/market stalls in `src/world/shared/buildingFactory.ts`.
-  - Implement `src/world/regions/lake-region/index.ts` with a **cobblestone** village plaza and 2-lane lakeside roads, clustered cottages, and shoreline trees.
-  - Implement `src/world/regions/lake-region/landmarks.ts` with a driveable **wooden pier & dock** over the lake, moored rowboats, and a **windmill with rotating blades**.
-  - Add a **covered bridge** landmark in `src/world/regions/meadows-region/landmarks.ts` spanning the northern meadows river/creek.
-- **Manual Verification**:
-  - Drive east to Lakeside Village; drive across the cobblestone plaza and out onto the wooden pier, verify windmill blades rotate smoothly, and drive through the covered bridge in Sunny Meadows.
-
----
-
-### [x] Milestone 6: Snow Region & Snowmen
-
-**Goal**: Build the Western snow region.
-
-- **Tasks**:
-  - Shape western highland elevation and snow biome blending (`x < -150`) in `terrainMath.ts` and `createTerrainAndWater.ts` (`'snow'` surface).
-  - Add snow-laden instanced pines and snowbank mounds via `src/world/shared/foliageFactory.ts`.
-  - Implement `src/world/regions/snow-region/index.ts` with snow-dusted 2-lane roads and localized falling snow particles.
-  - Implement `src/world/regions/snow-region/landmarks.ts` with **snowmen** (stacked spheres, carrot nose, hat, scarf, stick arms, colliders) and an alpine cabin.
-  - Tune `'snow'` surface physics (slightly reduced lateral grip / gentle drift feel) in `carPhysics.ts`.
-- **Manual Verification**:
-  - Drive west into Frost Peak; verify snow biome transition, snow handling/grip, localized snowfall, snow-covered pines, and snowman landmarks.
-
----
-
-### [x] Milestone 7: Ambient Life & Surface Feedback Particles
-
-**Goal**: Make every region feel alive and give tactile visual feedback while driving.
-
-- **Tasks**:
-  - Build a pre-allocated pooled particle system (`src/world/shared/particles.ts`) integrated into `WorldEngine.ts` (and `disposeObjectTree`), emitting from rear wheels:
-    - Dust/gravel puffs on `'road'`, `'highway'`, `'cobblestone'`, `'tunnel'`
-    - Grass/petal flecks on `'meadow'`
-    - Sand spray on `'sand'`
-    - Snow spray on `'snow'`
-    - Water splashes on `'shore'`
-    - Tire smoke when braking hard (`isBraking` at speed)
-  - Add distance-culled **ambient life** per region:
-    - Circling gulls near Coast & Lake, fluttering butterflies/songbirds in Meadows & Pine Forest, and gentle lake surface ripples/fireflies near dusk/shade.
-- **Manual Verification**:
-  - Drive across all surface types and test hard braking to verify distinct particle effects and smooth frame rates.
-  - Spot ambient gulls, birds, and butterflies across regions.
-
----
-
-### [x] Milestone 8: Howler.js Audio Soundscape & Final Polish
-
-**Goal**: Add dynamic audio using `howler` and perform final performance and UX polish.
-
-- **Tasks**:
-  - Install `howler` and `@types/howler`.
-  - Implement `src/audio/SoundEngine.ts` using procedural WAV buffers loaded into `Howl` instances (unlocked on first user input, cleanly disposed on unmount):
-    - Speed- and throttle-reactive engine loop (pitch & volume modulation).
-    - Crossfaded tire/surface loops (`road`/`highway`, `cobblestone`, `meadow`, `sand`, `snow`, `shore` splash).
-    - Regional ambient soundscapes (coastal surf, pine/mountain wind, meadow/lake birdsong).
-    - Collision thud and handbrake skid SFX.
-  - Add an accessible Mute / Audio toggle button in `HudOverlay.tsx` (e.g., `M` shortcut + button).
-  - Run `pnpm typecheck`, `pnpm check`, `pnpm build` and audit draw calls / performance across all regions.
-- **Manual Verification**:
-  - Verify audio unlocks cleanly on first key/pointer interaction, test engine pitch response, surface audio transitions, regional ambience, mute toggle (`M`), and complete a full loop across all 7 regions.
+| Current (`meadows-drive`) | Target (Complete 7-Zone City) |
+| :--- | :--- |
+| `WORLD_SIZE = 720`, `PLAYABLE_RADIUS = 310` | `WORLD_SIZE = 4000`, `[-1960, 1960]` playable bounds |
+| 7 small radial regions (`meadows`, `pine-forest`, `snow`, etc.) | 7 blueprint zones (`downtown`, `alpine`, `coast`, `farmland`, `canyon`, `port`, `castle`) + `highway` |
+| Small cottages & stalls in `buildingFactory.ts` | Modular skyscrapers, stadiums, castles, factories, cranes, dams, observatories, barns, motels |
+| Small rowboats in `lake-region` | Container ships, tugboats, yachts, speedboats, sailboats, rowboats + freight train |
+| Manual `PLAN` single-region driving | 7-zone spawn/teleport points + full interconnected expressway, scenic, and off-road network |
