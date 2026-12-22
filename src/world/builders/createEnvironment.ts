@@ -31,7 +31,7 @@ function createFogTexture(): THREE.CanvasTexture {
 export function createEnvironment(scene: THREE.Scene): EnvironmentRig {
   const skyColor = new THREE.Color('#b6e0f5');
   scene.background = skyColor;
-  scene.fog = new THREE.FogExp2('#cfe7f5', 0.00684);
+  scene.fog = new THREE.FogExp2('#cfe7f5', 0.0052);
 
   const group = new THREE.Group();
   group.name = 'Environment';

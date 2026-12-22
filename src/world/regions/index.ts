@@ -1,12 +1,17 @@
 import type * as THREE from 'three';
 import type { CircleCollider, RegionId, WallCollider } from '../../types/world';
+import { canyonRegion } from './canyon-region';
 import { coastRegion } from './coast-region';
+import { deltaRegion } from './delta-region';
+import { desertRegion } from './desert-region';
 import { highwayNetworkRegion } from './highway-network';
 import { lakeRegion } from './lake-region';
 import { meadowsRegion } from './meadows-region';
 import { mountainRegion } from './mountain-region';
 import { pineForestRegion } from './pine-forest-region';
 import { snowRegion } from './snow-region';
+import { skyLiftOverlay } from './snow-region/skyLift';
+import { microLandmarksOverlay } from './microLandmarks';
 import type { RegionDefinition } from './types';
 
 export const REGION_LABELS: Record<RegionId, string> = {
@@ -17,6 +22,9 @@ export const REGION_LABELS: Record<RegionId, string> = {
   'pine-forest': 'Pine Forest',
   lake: 'Lakeside Village',
   snow: 'Frost Peak',
+  desert: 'Dune Desert',
+  delta: 'Delta Village',
+  canyon: 'Canyon Mesa',
 };
 
 const REGION_DEFINITIONS: readonly RegionDefinition[] = [
@@ -27,6 +35,11 @@ const REGION_DEFINITIONS: readonly RegionDefinition[] = [
   mountainRegion,
   lakeRegion,
   snowRegion,
+  desertRegion,
+  deltaRegion,
+  canyonRegion,
+  skyLiftOverlay,
+  microLandmarksOverlay,
 ];
 
 export interface WorldRegionsRig {

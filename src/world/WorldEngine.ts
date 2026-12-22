@@ -15,12 +15,14 @@ import {
 import { CAR_MODELS, type CarRig, createCar } from './builders/createCar';
 import { createEnvironment, type EnvironmentRig } from './builders/createEnvironment';
 import { createTerrainAndWater, type TerrainWaterRig } from './builders/createTerrainAndWater';
-import { createInitialCarState, MAX_SPEED_KMH, stepCarPhysics } from './carPhysics';
+import { createInitialCarState, stepCarPhysics } from './carPhysics';
+import { getCarProfile } from './carProfiles';
 import { buildWorldRegions, type WorldRegionsRig } from './regions';
 import { type AmbientLifeRig, createAmbientLife } from './shared/ambientLife';
 import { createDriftEffects, type DriftEffectsRig } from './shared/driftEffects';
 import {
-  getRegionAt,
+  getDriveableSurfaceHeight,
+  getRegionAtExtended,
   getTerrainHeight,
   TUNNEL_FLOOR_Y,
   TUNNEL_PORTAL_HALF_X,
@@ -164,6 +166,11 @@ export class WorldEngine {
   private readonly colliders: CircleCollider[];
   private readonly wallColliders: WallCollider[];
   private carModel: CarModelId = 'sport-coupe';
+  private carProfile = getCarProfile('sport-coupe');
+  private fpsAccum = 0;
+  private fpsSlowFrames = 0;
+  private instantaneousFps = 60;
+  private renderScaleTier = 0;
   private car: CarRig;
 
   private readonly camPos = new THREE.Vector3();
@@ -216,7 +223,7 @@ export class WorldEngine {
     this.container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(54, width / height, 0.25, 480);
+    this.camera = new THREE.PerspectiveCamera(54, width / height, 0.25, 700);
 
     this.envRenderTarget = createDaylightEnvMap(this.renderer);
     this.scene.environment = this.envRenderTarget.texture;
@@ -238,7 +245,7 @@ export class WorldEngine {
 
     this.lastReportedSpeed = 0;
     this.lastReportedSurface = this.carState.surface;
-    this.lastReportedRegion = getRegionAt(this.carState.x, this.carState.z);
+    this.lastReportedRegion = getRegionAtExtended(this.carState.x, this.carState.z);
     this.onTelemetry({
       speedKmh: 0,
       surface: this.carState.surface,
@@ -263,15 +270,48 @@ export class WorldEngine {
 
     this.lastTime = performance.now();
     this.rafId = requestAnimationFrame(this.tick);
+
+    // Dev-only QA hook: teleport + telemetry probe (stripped from production builds)
+    if (import.meta.env.DEV) {
+      (window as unknown as Record<string, unknown>).__mdDebug = {
+        teleport: (x: number, z: number, heading?: number) => {
+          this.carState.x = x;
+          this.carState.z = z;
+          this.carState.vx = 0;
+          this.carState.vz = 0;
+          this.carState.vy = 0;
+          if (heading !== undefined) this.carState.heading = heading;
+          const surf = getDriveableSurfaceHeight(x, z);
+          this.carState.y = surf.y;
+          this.carState.surface = surf.surface;
+          this.driftEffects.reset();
+          this.snapCamera();
+          return `teleported to ${x},${z} (${surf.surface})`;
+        },
+        stats: () => ({
+          fps: this.instantaneousFps,
+          renderScaleTier: this.renderScaleTier,
+          drawCalls: this.renderer.info.render.calls,
+          triangles: this.renderer.info.render.triangles,
+          region: getRegionAtExtended(this.carState.x, this.carState.z),
+          pos: { x: +this.carState.x.toFixed(1), y: +this.carState.y.toFixed(1), z: +this.carState.z.toFixed(1) },
+          surface: this.carState.surface,
+        }),
+        setModel: (m: CarModelId) => {
+          this.setCarModel(m);
+          return m;
+        },
+      };
+    }
   }
 
   public resetCar(): void {
-    Object.assign(this.carState, createInitialCarState());
+    Object.assign(this.carState, createInitialCarState({ x: this.carState.x, z: this.carState.z }));
     this.driftEffects.reset();
     this.resetCameraOrbit();
     this.syncCarTransform();
     this.snapCamera();
-    const region = getRegionAt(this.carState.x, this.carState.z);
+    const region = getRegionAtExtended(this.carState.x, this.carState.z);
     this.lastReportedSpeed = 0;
     this.lastReportedSurface = this.carState.surface;
     this.lastReportedRegion = region;
@@ -301,6 +341,7 @@ export class WorldEngine {
   public setCarModel(model: CarModelId): void {
     if (this.disposed || this.carModel === model) return;
     this.carModel = model;
+    this.carProfile = getCarProfile(model);
     this.scene.remove(this.car.root);
     disposeObjectTree(this.car.root);
     this.car = createCar(this.scene, model);
@@ -453,6 +494,14 @@ export class WorldEngine {
       this.rafId = requestAnimationFrame(this.tick);
     }
   };
+
+  private maybeDegradeRenderScale(): void {
+    if (this.renderScaleTier >= 2 || this.disposed) return;
+    this.renderScaleTier += 1;
+    const cap = this.renderScaleTier === 1 ? 1.25 : 1.0;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, cap));
+    this.renderer.shadowMap.enabled = this.renderScaleTier < 2;
+  }
 
   private syncCarTransform(): void {
     this.car.root.position.set(this.carState.x, this.carState.y, this.carState.z);
@@ -621,6 +670,21 @@ export class WorldEngine {
     this.lastTime = now;
     this.elapsed += dt;
 
+    // Adaptive quality: sustained sub-55 FPS drops the render scale (1.5 -> 1.25 -> 1.0)
+    if (dt > 0 && dt < 0.4) {
+      this.instantaneousFps = 1 / dt;
+      this.fpsAccum += dt;
+      this.fpsSlowFrames += dt < 1 / 55 ? 1 : 0;
+      if (this.fpsAccum >= 3) {
+        const slowFrac = this.fpsSlowFrames / this.fpsAccum / 55;
+        if (slowFrac > 0.08 || this.instantaneousFps < 55) {
+          this.maybeDegradeRenderScale();
+        }
+        this.fpsAccum = 0;
+        this.fpsSlowFrames = 0;
+      }
+    }
+
     const reducedMotion = this.motionQuery.matches;
 
     const impact = stepCarPhysics(
@@ -629,13 +693,14 @@ export class WorldEngine {
       this.colliders,
       this.wallColliders,
       dt,
+      this.carProfile,
     );
     if (impact > 0.12) {
       this.sound.playImpact(this.elapsed, impact);
     }
     this.syncCarTransform();
 
-    const region = getRegionAt(this.carState.x, this.carState.z);
+    const region = getRegionAtExtended(this.carState.x, this.carState.z);
     this.environment.update(this.elapsed, this.carState.x, this.carState.z, reducedMotion);
     this.terrainWater.update(this.elapsed, reducedMotion);
     this.regions.update(this.elapsed, this.carState.x, this.carState.z, reducedMotion);
@@ -649,6 +714,7 @@ export class WorldEngine {
       dt,
       this.carState.grounded,
       this.carState.driftIntensity,
+      this.carProfile.engine,
     );
 
     // Gently recenter mouse-look behind the car after driving without dragging
@@ -672,14 +738,18 @@ export class WorldEngine {
     this.camera.lookAt(this.camLookAt);
 
     // Subtle dynamic FOV boost at high speed (chase-family & hood cameras)
-    const speedRatio = Math.min(1, Math.abs(this.carState.speed) / (MAX_SPEED_KMH / 3.6));
+    const speedRatio = Math.min(1, Math.abs(this.carState.speed) / (this.carProfile.maxSpeedKmh / 3.6));
     const fovBoost =
       this.cameraMode === 'overhead'
         ? 0
         : this.cameraMode === 'hood'
           ? 1.9
           : this.getChasePreset().fovBoost;
-    const targetFov = !reducedMotion ? 54 + speedRatio * fovBoost : 54;
+    const driftPulse =
+      !reducedMotion && this.carState.driftIntensity > 0.6
+        ? Math.min(0.6, (this.carState.driftIntensity - 0.6) * 1.5)
+        : 0;
+    const targetFov = !reducedMotion ? 54 + speedRatio * fovBoost + driftPulse : 54;
     if (Math.abs(targetFov - this.camera.fov) > 0.02) {
       this.camera.fov += (targetFov - this.camera.fov) * (1 - Math.exp(-6 * dt));
       this.camera.updateProjectionMatrix();

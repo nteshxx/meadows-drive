@@ -9,10 +9,30 @@ export interface CarModelInfo {
 }
 
 export const CAR_MODELS: readonly CarModelInfo[] = [
-  { id: 'sport-coupe', name: 'Apex GT', tagline: 'Sport Coupe', swatch: '#e5563c' },
-  { id: 'rally-hatch', name: 'Alpine RS', tagline: 'Rally Hatch', swatch: '#2969d1' },
-  { id: 'roadster', name: 'Coastline Spider', tagline: 'Roadster', swatch: '#2ca89b' },
-  { id: 'offroad-4x4', name: 'Meadows Bronco', tagline: 'Off-Road 4x4', swatch: '#e8a838' },
+  {
+    id: 'sport-coupe',
+    name: 'Apex GT',
+    tagline: 'Sport Coupe · Aero downforce above 90 km/h',
+    swatch: '#e5563c',
+  },
+  {
+    id: 'rally-hatch',
+    name: 'Alpine RS',
+    tagline: 'Rally Hatch · Anti-lag keeps drift momentum',
+    swatch: '#2969d1',
+  },
+  {
+    id: 'roadster',
+    name: 'Coastline Spider',
+    tagline: 'Roadster · Feather-light open-top agility',
+    swatch: '#2ca89b',
+  },
+  {
+    id: 'offroad-4x4',
+    name: 'Meadows Bronco',
+    tagline: 'Off-Road 4x4 · Low-range crawl on any surface',
+    swatch: '#e8a838',
+  },
 ];
 
 export interface CarRig {
@@ -834,7 +854,11 @@ function buildSportCoupe(bodyGroup: THREE.Group, mats: SharedCarMaterials): void
   }
 
   // Tapered front chin splitter, grilles, rear diffuser fins & full-width blacked-out taillight fascia
+  // v2: deeper carbon splitter blades flanking the chin
   addBox(bodyGroup, 1.62, 0.055, 0.16, 0, 0.28, -2.01, mats.trim);
+  for (const sx of [-1, 1] as const) {
+    addBox(bodyGroup, 0.34, 0.04, 0.3, sx * 0.62, 0.21, -1.98, mats.trim, false);
+  }
   addBox(bodyGroup, 1.16, 0.16, 0.05, 0, 0.49, -2.05, mats.trim, false);
   addBox(bodyGroup, 1.56, 0.13, 0.1, 0, 0.36, 2.02, mats.trim);
   addBox(bodyGroup, 1.54, 0.21, 0.05, 0, 0.68, 2.03, mats.trim, false);
@@ -846,10 +870,14 @@ function buildSportCoupe(bodyGroup: THREE.Group, mats: SharedCarMaterials): void
   addWheelWellsAndArches(bodyGroup, paintMat, mats.trim, 0.91, 1.26, 0.39, 0.44, 0.14, 0.35);
 
   // Sculpted decklid wing spoiler with angled side endplates & pylons
+  // v2 aero accents: taller wing plane + swan-neck pylons for the downforce signature
   addBox(bodyGroup, 1.64, 0.05, 0.24, 0, 1.01, 1.9, paintMat);
+  addBox(bodyGroup, 1.7, 0.05, 0.34, 0, 1.24, 1.84, paintMat);
   for (const sx of [-1, 1] as const) {
     addBox(bodyGroup, 0.05, 0.16, 0.28, sx * 0.82, 0.96, 1.88, paintMat);
     addBox(bodyGroup, 0.06, 0.14, 0.14, sx * 0.46, 0.92, 1.88, mats.trim);
+    addBox(bodyGroup, 0.07, 0.28, 0.16, sx * 0.62, 1.12, 1.88, mats.trim);
+    addBox(bodyGroup, 0.36, 0.05, 0.3, sx * 0.78, 1.13, 1.82, paintMat, false);
   }
 
   // Headlights, triple angled Mustang-style LED taillight bars, reverse lights & twin exhausts
@@ -1120,6 +1148,12 @@ function buildRallyHatch(bodyGroup: THREE.Group, mats: SharedCarMaterials): void
     addBox(bodyGroup, 0.26, 0.21, 0.045, sx, 0.23, -0.84, mats.trim);
   }
 
+  // v2 rally accents: roof scoop + quad lamp pod on the nose
+  addBox(bodyGroup, 0.5, 0.14, 0.42, 0, 1.02, 0.18, mats.trim, false);
+  addBox(bodyGroup, 0.42, 0.1, 0.34, 0, 1.1, 0.18, mats.headlight, false);
+  for (const lx of [-0.66, -0.4, 0.4, 0.66]) {
+    addBox(bodyGroup, 0.2, 0.2, 0.08, lx, 0.62, -1.97, mats.headlight, false);
+  }
   // Tall bi-plane rally roof wing with angled blue side endplates
   addBox(bodyGroup, 1.48, 0.06, 0.32, 0, 1.47, 1.44, paintMat);
   addBox(bodyGroup, 1.42, 0.045, 0.18, 0, 1.38, 1.5, paintMat);
@@ -1138,6 +1172,21 @@ function buildRallyHatch(bodyGroup: THREE.Group, mats: SharedCarMaterials): void
 }
 
 function buildRoadster(bodyGroup: THREE.Group, mats: SharedCarMaterials): void {
+  // v2 open-top accents: visible interior (seats + dash) and chrome windshield frame
+  const leatherMat = new THREE.MeshStandardMaterial({
+    color: '#7a4f38',
+    roughness: 0.85,
+    flatShading: true,
+  });
+  for (const sx of [-0.42, 0.42]) {
+    addBox(bodyGroup, 0.44, 0.5, 0.5, sx, 0.52, 0.35, leatherMat, false);
+    addBox(bodyGroup, 0.44, 0.55, 0.12, sx, 0.85, 0.62, leatherMat, false, 0, 0, sx * 0.12);
+  }
+  addBox(bodyGroup, 1.5, 0.16, 0.34, 0, 0.72, -0.52, mats.trim, false);
+  addBox(bodyGroup, 1.3, 0.3, 0.06, 0, 1.06, -0.4, mats.chrome, false, 0, 0, -0.22);
+  for (const sx of [-0.74, 0.74]) {
+    addBox(bodyGroup, 0.06, 0.5, 0.06, sx, 0.86, -0.36, mats.chrome, false);
+  }
   const paintMat = createPaintMaterial('#2ca89b', 0.23, 0.24);
   const seatMat = new THREE.MeshStandardMaterial({
     color: '#c69260',

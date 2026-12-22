@@ -81,7 +81,7 @@ export function createDriftEffects(scene: THREE.Scene): DriftEffectsRig {
 
       // Spawn tire smoke puffs from rear wheels while drifting
       if (!reducedMotion && car.grounded && car.driftIntensity > 0.14) {
-        smokeTimer += dt * (0.5 + car.driftIntensity * 1.2);
+        smokeTimer += dt * (0.5 + car.driftIntensity * (car.driftIntensity > 0.6 ? 1.8 : 1.2));
         if (smokeTimer >= 0.042) {
           smokeTimer = 0;
           for (const side of [-1, 1] as const) {

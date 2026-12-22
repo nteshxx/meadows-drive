@@ -220,6 +220,7 @@ export class SoundEngine {
     dt: number,
     grounded = true,
     driftIntensity = 0,
+    engine: 'peaky' | 'gravel' | 'cruise' | 'throb' = 'cruise',
   ): void {
     if (this.disposed || !this.started) return;
 
@@ -227,8 +228,17 @@ export class SoundEngine {
     const speedNorm = Math.min(1, absSpeed / MAX_SPEED_MPS);
 
     // Engine hum pitch & volume (primary foreground sound, boosted under throttle acceleration)
-    const targetEngineRate =
-      0.72 + speedNorm * 1.15 + (throttleActive ? 0.08 : 0) + driftIntensity * 0.1;
+    // Per-car engine character: peaky holds low then surges, gravel is mid-forward,
+    // cruise is the legacy curve, throb sits low with a wide beat.
+    const charRate =
+      engine === 'peaky'
+        ? speedNorm ** 1.6 * 1.38
+        : engine === 'gravel'
+          ? 0.18 + speedNorm * 1.05
+          : engine === 'throb'
+            ? speedNorm ** 0.7 * 0.92
+            : speedNorm * 1.15;
+    const targetEngineRate = 0.72 + charRate + (throttleActive ? 0.08 : 0) + driftIntensity * 0.1;
     const targetEngineVol = 0.14 + speedNorm * 0.22 + (throttleActive ? 0.08 : 0);
     this.engineHowl.rate(targetEngineRate);
     this.engineHowl.volume(targetEngineVol);

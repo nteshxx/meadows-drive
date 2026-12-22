@@ -1,4 +1,4 @@
-import type { CarState, CircleCollider, DriveInput, WallCollider } from '../types/world';
+import type { CarProfile, CarState, CircleCollider, DriveInput, WallCollider } from '../types/world';
 import {
   ALL_ROAD_SPECS,
   getDriveableSurfaceHeight,
@@ -12,7 +12,9 @@ import {
   TUNNEL_Z,
   WATER_LEVEL,
 } from './terrainMath';
+import { BASELINE_PROFILE } from './carProfiles';
 
+/** Legacy global top speed (kept for HUD defaults when no profile is supplied). */
 export const MAX_SPEED_KMH = 120;
 const MAX_FORWARD_SPEED_MPS = MAX_SPEED_KMH / 3.6;
 const GRAVITY = 9.8;
@@ -23,8 +25,8 @@ function approachZero(value: number, step: number): number {
 }
 
 const COLLIDER_CELL_SIZE = 12;
-const COLLIDER_GRID_MIN = -360;
-const COLLIDER_GRID_DIM = 60;
+const COLLIDER_GRID_MIN = -480;
+const COLLIDER_GRID_DIM = 80;
 
 type ColliderGrid = CircleCollider[][];
 
@@ -130,8 +132,22 @@ function pickRandomRoadSpawn(): RoadSpawnPoint {
   return pt ?? { x: 18, z: 24, heading: 0 };
 }
 
-export function createInitialCarState(): CarState {
-  const spawn = pickRandomRoadSpawn();
+/** Picks a random spawn point biased toward pools near (refX, refZ). */
+function pickRegionWeightedSpawn(refX: number, refZ: number): RoadSpawnPoint {
+  const nearPools: RoadSpawnPoint[] = [];
+  for (const pool of SPAWN_ROAD_POOLS) {
+    for (const pt of pool) {
+      if (Math.hypot(pt.x - refX, pt.z - refZ) < 90) nearPools.push(pt);
+    }
+  }
+  if (nearPools.length === 0) return pickRandomRoadSpawn();
+  return nearPools[Math.floor(Math.random() * nearPools.length)] ?? { x: 18, z: 24, heading: 0 };
+}
+
+export function createInitialCarState(preferRegion?: { x: number; z: number }): CarState {
+  const spawn = preferRegion
+    ? pickRegionWeightedSpawn(preferRegion.x, preferRegion.z)
+    : pickRandomRoadSpawn();
   const surfaceInfo = getDriveableSurfaceHeight(spawn.x, spawn.z);
   return {
     x: spawn.x,
@@ -177,18 +193,19 @@ export function stepCarPhysics(
   colliders: CircleCollider[],
   wallColliders: readonly WallCollider[],
   dt: number,
+  profile: CarProfile = BASELINE_PROFILE,
 ): number {
   const clampedDt = Math.min(dt, 0.05);
   let maxImpact = 0;
 
-  const maxForwardSpeed = MAX_FORWARD_SPEED_MPS;
-  const maxReverseSpeed = 14;
-  const minLaunchAccel = 6;
-  const cruiseAccel = 9;
-  const topEndAccel = 6.3;
-  const reverseAccel = 6;
+  const maxForwardSpeed = (MAX_FORWARD_SPEED_MPS * profile.maxSpeedKmh) / MAX_SPEED_KMH;
+  const maxReverseSpeed = 14 * profile.reverseMul;
+  const minLaunchAccel = 6 * profile.accelMul;
+  const cruiseAccel = 9 * profile.accelMul;
+  const topEndAccel = 6.3 * profile.accelMul;
+  const reverseAccel = 6 * profile.accelMul;
   const brakeDecel = 78;
-  const coastDrag = 9.5;
+  const coastDrag = 8.5;
 
   const throttle = (input.forward ? 1 : 0) - (input.backward ? 1 : 0);
   const keyboardSteer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
@@ -223,7 +240,7 @@ export function stepCarPhysics(
       braking = true;
       if (isHandbrakeDrift) {
         // Handbrake drift scrubs speed gently while kicking the tail out
-        const driftScrub = throttle > 0 ? 9.5 : 16;
+        const driftScrub = (throttle > 0 ? 9.5 : 16) * (1 - profile.driftKeep);
         forwardSpeed = approachZero(forwardSpeed, driftScrub * clampedDt);
       } else {
         forwardSpeed = approachZero(forwardSpeed, brakeDecel * 1.35 * clampedDt);
@@ -259,16 +276,18 @@ export function stepCarPhysics(
       forwardSpeed = approachZero(forwardSpeed, coastDrag * clampedDt);
     }
 
-    // Off-road surface drag
+    // Off-road surface drag (per-profile multiplier)
     const surfaceDrag = SURFACE_DRAG[state.surface];
     if (surfaceDrag !== undefined) {
-      forwardSpeed *= Math.max(0, 1 - surfaceDrag * clampedDt);
+      const dragMul = profile.dragMul[state.surface] ?? 1;
+      forwardSpeed *= Math.max(0, 1 - surfaceDrag * dragMul * clampedDt);
     }
   } else {
     // Airborne: tires have no ground traction; preserve horizontal momentum with slight air drag
     braking = input.brake;
-    state.vx *= Math.max(0, 1 - 0.12 * clampedDt);
-    state.vz *= Math.max(0, 1 - 0.12 * clampedDt);
+    const airDrag = Math.max(0, 1 - 0.12 * profile.airDragMul * clampedDt);
+    state.vx *= airDrag;
+    state.vz *= airDrag;
   }
 
   state.isBraking = braking;
@@ -276,9 +295,17 @@ export function stepCarPhysics(
   // Steering yaw rate scales with speed, surface grip, and handbrake drift boost
   if (state.grounded) {
     const steerDir = forwardSpeed >= -0.2 ? 1 : -1;
-    const grip = SURFACE_GRIP[state.surface] ?? 1;
-    const yawBoost = isHandbrakeDrift ? 1.42 : isPowersliding ? 1.14 : 1;
-    const turnRate = 2.35 * grip * yawBoost;
+    const gripBase = SURFACE_GRIP[state.surface] ?? 1;
+    const grip = gripBase * (profile.gripMul[state.surface] ?? 1);
+    const yawBoost = isHandbrakeDrift ? 1.42 * profile.driftYawMul : isPowersliding ? 1.14 : 1;
+    // Aero downforce signature: extra stability once past the profile's threshold speed
+    const aero =
+      profile.aeroGripBonusSpeed !== undefined &&
+      profile.aeroGripBonus !== undefined &&
+      Math.abs(state.speed) * 3.6 > profile.aeroGripBonusSpeed
+        ? profile.aeroGripBonus
+        : 1;
+    const turnRate = 2.35 * grip * yawBoost * aero * profile.steerMul;
     state.heading += state.steerAngle * turnRate * speedNorm * steerDir * clampedDt;
   }
 
@@ -297,10 +324,11 @@ export function stepCarPhysics(
     lateralSpeed = carriedVx * rx + carriedVz * rz;
 
     // Lateral tire grip: low during handbrake/powerslide, high during normal cornering or recovery
-    const grip = SURFACE_GRIP[state.surface] ?? 1;
-    let lateralGrip = 16.0 * grip;
+    const gripBase = SURFACE_GRIP[state.surface] ?? 1;
+    const grip = gripBase * (profile.gripMul[state.surface] ?? 1);
+    let lateralGrip = 16.0 * grip * profile.lateralGripMul;
     if (isHandbrakeDrift) {
-      lateralGrip = 2.1 * grip;
+      lateralGrip = 2.1 * grip * profile.driftYawMul;
     } else if (isPowersliding) {
       lateralGrip = (throttle > 0 && Math.abs(steerInput) > 0.05 ? 3.7 : 7.2) * grip;
     }
@@ -538,7 +566,8 @@ export function stepCarPhysics(
       }
       // Scrub speed only on flat/hard slams, preserving flow on matched slopes
       if (normalImpact > 7.5) {
-        const landDamp = Math.max(0.65, 1 - (normalImpact - 7.5) * 0.022);
+        const floor = 0.65 + profile.sandLandingDamp * (state.surface === 'sand' ? 1 : 0);
+        const landDamp = Math.max(floor, 1 - (normalImpact - 7.5) * 0.022);
         state.vx *= landDamp;
         state.vz *= landDamp;
       } else if (horizSpeedPre > 1) {
@@ -575,7 +604,10 @@ export function stepCarPhysics(
   // Spring-damper suspension dynamics (compresses on landing, rebounds smoothly)
   const springForce = -88 * state.suspensionY - 12 * state.suspensionVel;
   state.suspensionVel += springForce * clampedDt;
-  state.suspensionY = Math.max(-0.18, Math.min(0.1, state.suspensionY + state.suspensionVel * clampedDt));
+  state.suspensionY = Math.max(
+    profile.suspensionTravel[0],
+    Math.min(profile.suspensionTravel[1], state.suspensionY + state.suspensionVel * clampedDt),
+  );
 
   const finalForward = state.vx * fx + state.vz * fz;
   const finalLateral = state.vx * rx + state.vz * rz;

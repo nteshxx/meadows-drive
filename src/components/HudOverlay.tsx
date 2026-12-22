@@ -16,6 +16,7 @@ import {
 } from '../types/world';
 import { CAR_MODELS } from '../world/builders/createCar';
 import { MAX_SPEED_KMH } from '../world/carPhysics';
+import { getCarProfile } from '../world/carProfiles';
 import { REGION_LABELS } from '../world/regions';
 
 interface HudOverlayProps {
@@ -49,6 +50,7 @@ const SURFACE_LABELS: Record<SurfaceType, string> = {
   sand: 'Sandy Beach',
   snow: 'Snowy Trail',
   tunnel: 'Hill Tunnel',
+  dirt: 'Dirt Trail',
 };
 
 const PEDAL_CONTROLS: {
@@ -77,7 +79,8 @@ export function HudOverlay({
   onTouchControl,
   onTouchSteer,
 }: HudOverlayProps) {
-  const speedRatio = Math.min(1, speedKmh / MAX_SPEED_KMH);
+  const redline = getCarProfile(carModel).maxSpeedKmh || MAX_SPEED_KMH;
+  const speedRatio = Math.min(1, speedKmh / redline);
   const meterStyle: SpeedMeterStyle = { '--speed-ratio': speedRatio.toFixed(3) };
 
   const [carMenuOpen, setCarMenuOpen] = useState(false);

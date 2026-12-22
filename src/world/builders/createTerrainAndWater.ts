@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import {
+  getCanyonBlend,
+  getDeltaBlend,
+  getDesertBlend,
   createSeededRandom,
   getCoastalSandBlend,
   getMountainBlend,
@@ -19,7 +22,7 @@ export function createTerrainAndWater(scene: THREE.Scene): TerrainWaterRig {
   const group = new THREE.Group();
   group.name = 'TerrainAndWater';
 
-  const segments = 184;
+  const segments = 224;
   const baseGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, segments, segments);
   baseGeo.rotateX(-Math.PI / 2);
 
@@ -54,6 +57,12 @@ export function createTerrainAndWater(scene: THREE.Scene): TerrainWaterRig {
     const mountainRock = new THREE.Color('#7f858b');
     const snowA = new THREE.Color('#edf5fc');
     const snowB = new THREE.Color('#dfeaf5');
+    const desertSandA = new THREE.Color('#e8c988');
+    const desertSandB = new THREE.Color('#dcb874');
+    const canyonRockA = new THREE.Color('#b3835a');
+    const canyonRockB = new THREE.Color('#a3744f');
+    const deltaGrassA = new THREE.Color('#69b95e');
+    const deltaGrassB = new THREE.Color('#5cad52');
     const triColor = new THREE.Color();
 
     for (let i = 0; i < tPos.count; i += 3) {
@@ -65,9 +74,25 @@ export function createTerrainAndWater(scene: THREE.Scene): TerrainWaterRig {
       const pineBlend = getPineForestBlend(avgX, avgZ);
       const mountainBlend = getMountainBlend(avgX, avgZ);
       const snowBlend = getSnowBlend(avgX, avgZ);
+      const desertBlend = getDesertBlend(avgX, avgZ);
+      const deltaBlend = getDeltaBlend(avgX, avgZ);
+      const canyonBlend = getCanyonBlend(avgX, avgZ);
 
       if (avgY < WATER_LEVEL + 0.48) {
         triColor.copy(sandColor);
+      } else if (desertBlend > 0.22) {
+        // Dune Desert: warm sand tones, rocky only on the steep dune crests
+        const crest = avgY > 4.6 ? 0.35 : 0;
+        const dune = rand() > 0.5 ? desertSandA : desertSandB;
+        triColor.copy(dune).lerp(headlandRock, crest * desertBlend);
+      } else if (canyonBlend > 0.3 && avgY > 6.4) {
+        // Canyon Mesa: warm rock strata on the terraced steps
+        const strata = rand() > 0.5 ? canyonRockA : canyonRockB;
+        triColor.copy(strata).lerp(hillGreen, 1 - canyonBlend);
+      } else if (deltaBlend > 0.3 && avgY < 3.2) {
+        // Delta Village: lush wetland greens with darker banks
+        const deltaGrass = rand() > 0.5 ? deltaGrassA : deltaGrassB;
+        triColor.copy(deltaGrass).lerp(hillGreen, 0.3);
       } else if (snowBlend > 0.15) {
         const baseGreen = rand() > 0.5 ? lushGreenA : lushGreenB;
         const snowTone = rand() > 0.5 ? snowA : snowB;
@@ -117,7 +142,7 @@ export function createTerrainAndWater(scene: THREE.Scene): TerrainWaterRig {
   group.add(terrainMesh);
 
   // Faceted low-poly water plane animated on GPU via vertex displacement + flatShading screen derivatives
-  const waterBase = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, 120, 120);
+  const waterBase = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, 144, 144);
   waterBase.rotateX(-Math.PI / 2);
   const waterGeo = waterBase.toNonIndexed();
   waterBase.dispose();

@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { RegionId, RoadSample, RoadSplineSpec, SurfaceType } from '../types/world';
 
-export const WORLD_SIZE = 720;
-export const PLAYABLE_RADIUS = 310;
+export const WORLD_SIZE = 960;
+export const PLAYABLE_RADIUS = 440;
 export const WATER_LEVEL = -0.65;
 export const ROAD_HALF_WIDTH = 4.2;
 export const HIGHWAY_HALF_WIDTH = 8.4;
@@ -506,6 +506,42 @@ export const COVERED_BRIDGE_SAMPLES: RoadSample[] = buildCoveredBridgeSamples();
 export const WINDMILL_POS = { x: 186, z: -82 } as const;
 export const WOODEN_PIER_END_X = 226;
 
+/** Dune Desert landmark anchors (pyramid, oasis, dune camp, ferry pier). */
+export const DESERT_LANDMARKS = {
+  pyramid: { x: 246, z: 214, baseY: 4.1, height: 24, halfBase: 20 } as const,
+  oasis: { x: 205, z: 248, radius: 16 } as const,
+  duneCamp: { x: 262, z: 180 } as const,
+  ferryPier: { x: 312, z: 320, length: 38, headingDeg: 96 } as const,
+  buggyWash: { x: 236, z: 196 } as const,
+} as const;
+
+/** Delta Village landmark anchors (stilt houses, docks, Sail Rock). */
+export const DELTA_LANDMARKS = {
+  sailRock: { x: -286, z: 336, baseY: 0.6 } as const,
+  stiltRowA: [-176, 286] as const,
+  stiltRowB: [-226, 306] as const,
+  dockA: { x: -186, z: 296, headingDeg: 128 } as const,
+  dockB: { x: -252, z: 240, headingDeg: 12 } as const,
+  ricePaddies: { x: -236, z: 330, w: 56, h: 44 } as const,
+} as const;
+
+/** Canyon Mesa landmark anchors (Mesa Arch, mining outpost, dry riverbed). */
+export const CANYON_LANDMARKS = {
+  mesaArch: { x: -300, z: -268, baseY: 14.6 } as const,
+  outpost: { x: -296, z: -232 } as const,
+  riverbedFrom: [-204, -268] as const,
+  riverbedTo: [-318, -236] as const,
+} as const;
+
+/** Sky Lift (snow region overlay): terminal + midpoint anchors. */
+export const SKY_LIFT = {
+  topStation: { x: -232, y: 8.4, z: -10 } as const,
+  bottomStation: { x: -168, y: 0.2, z: 84 } as const,
+  cabinCount: 8,
+} as const;
+/** Height of the cable above each terminal roofline (added to station y). */
+export const SKY_LIFT_CABLE_CLEARANCE = 7.2;
+
 export const LAKE_VILLAGE_LOOP_SAMPLES: RoadSample[] = buildRoadSamples(
   [
     [168, 0],
@@ -570,6 +606,164 @@ export const SNOW_LOOP_SAMPLES: RoadSample[] = buildRoadSamples(
   ],
   140,
   true,
+);
+
+// ---- Expansion region connectors (desert / delta / canyon) ----
+
+/** Coastal Loop SE junction → Dune Desert entry (stays on land NE of the bay shoreline). */
+export const DESERT_ENTRY_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [88, 182],
+    [122, 208],
+    [158, 238],
+    [196, 262],
+    [242, 270],
+    [246, 268],
+  ],
+  84,
+  false,
+);
+
+/** Dune Desert main loop (dirt): buggy track around the dunes, pyramid & oasis. */
+export const DESERT_LOOP_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [186, 258],
+    [214, 268],
+    [246, 268],
+    [274, 252],
+    [288, 224],
+    [282, 192],
+    [258, 168],
+    [228, 156],
+    [198, 158],
+    [172, 178],
+    [186, 258],
+  ],
+  168,
+  true,
+);
+
+/** Highway ring east branch → Dune Desert (joins the desert loop at the NW dune corner). */
+export const DESERT_HIGHWAY_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [142, 24],
+    [166, 58],
+    [184, 96],
+    [186, 140],
+    [178, 178],
+    [172, 178],
+  ],
+  72,
+  false,
+);
+
+/** Coastal Loop SW junction → Delta Village (cobblestone lane). */
+export const DELTA_ENTRY_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [-72, 218],
+    [-104, 240],
+    [-132, 258],
+    [-160, 276],
+  ],
+  52,
+  false,
+);
+
+/** Delta Village loop (cobblestone) around the west stream, crossing via footbridges. */
+function buildDeltaLoopSamples(): RoadSample[] {
+  const samples = buildRoadSamples(
+    [
+      [-160, 276],
+      [-188, 292],
+      [-222, 300],
+      [-252, 296],
+      [-276, 280],
+      [-284, 252],
+      [-272, 222],
+      [-244, 204],
+      [-212, 202],
+      [-184, 214],
+      [-160, 276],
+    ],
+    160,
+    true,
+  );
+  // Mark samples that sit over the meandering west stream as low footbridges
+  const streamCenter = (sz: number): number => -196 + 14 * Math.sin(sz * 0.026);
+  const streamHalf = (sz: number): number => 11 + 2.4 * Math.sin(sz * 0.04);
+  for (const s of samples) {
+    const dx = Math.abs(s.x - streamCenter(s.z));
+    if (dx < streamHalf(s.z) + 2) {
+      s.y = 1.02;
+      s.isBridge = true;
+    }
+  }
+  return samples;
+}
+export const DELTA_LOOP_SAMPLES: RoadSample[] = buildDeltaLoopSamples();
+
+/** Snow Loop west link → Delta Village (dirt, descends the snow plateau into the wetlands). */
+export const DELTA_SNOW_LINK_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [-226, 3.6, 62],
+    [-252, 2.6, 96],
+    [-268, 1.8, 130],
+    [-272, 1.2, 164],
+    [-276, 0.9, 200],
+    [-276, 280],
+  ],
+  84,
+  false,
+);
+
+/** Pine Forest Loop → Canyon Mesa (dirt, climbs the first mesa step). */
+export const CANYON_ENTRY_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [-108, -254],
+    [-124, -268],
+    [-142, -280],
+    [-160, 0.9, -292],
+  ],
+  56,
+  false,
+);
+
+/**
+ * Canyon Mesa loop (dirt) across the terraced plateaus. Heights track the mesa bands so the
+ * road benches into the rock instead of floating: east rim ~1m, west rim ~15m.
+ */
+export const CANYON_LOOP_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [-160, 0.9, -292],
+    [-186, 1.6, -304],
+    [-220, 5.2, -312],
+    [-254, 7.6, -314],
+    [-288, 13.8, -306],
+    [-312, 14.6, -290],
+    [-322, 14.9, -264],
+    [-312, 14.7, -236],
+    [-288, 13.9, -222],
+    [-256, 7.5, -226],
+    [-226, 4.9, -240],
+    [-204, 2.6, -262],
+    [-194, 1.5, -280],
+  ],
+  200,
+  true,
+);
+
+/** Mountain Overlook → Canyon Mesa (dirt descent ramp down the alpine west face). */
+export const CANYON_OVERLOOK_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [-42, 16.5, -278],
+    [-64, 13.8, -284],
+    [-88, 10.8, -292],
+    [-112, 7.8, -300],
+    [-136, 4.6, -304],
+    [-160, 0.9, -292],
+  ],
+  96,
+  false,
 );
 
 export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
@@ -728,6 +922,69 @@ export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
     halfWidth: ROAD_HALF_WIDTH,
     surface: 'snow',
   },
+  {
+    id: 'desert-entry',
+    samples: DESERT_ENTRY_SAMPLES,
+    closed: false,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'desert-loop',
+    samples: DESERT_LOOP_SAMPLES,
+    closed: true,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'dirt',
+  },
+  {
+    id: 'desert-highway',
+    samples: DESERT_HIGHWAY_SAMPLES,
+    closed: false,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'delta-entry',
+    samples: DELTA_ENTRY_SAMPLES,
+    closed: false,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'delta-loop',
+    samples: DELTA_LOOP_SAMPLES,
+    closed: true,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'cobblestone',
+  },
+  {
+    id: 'delta-snow-link',
+    samples: DELTA_SNOW_LINK_SAMPLES,
+    closed: false,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'dirt',
+  },
+  {
+    id: 'canyon-entry',
+    samples: CANYON_ENTRY_SAMPLES,
+    closed: false,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'dirt',
+  },
+  {
+    id: 'canyon-loop',
+    samples: CANYON_LOOP_SAMPLES,
+    closed: true,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'dirt',
+  },
+  {
+    id: 'canyon-overlook',
+    samples: CANYON_OVERLOOK_SAMPLES,
+    closed: false,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'dirt',
+  },
 ];
 
 interface Segment2D {
@@ -773,8 +1030,8 @@ const ALL_ROAD_SEGMENTS: Segment2D[] = ALL_ROAD_SPECS.flatMap(specToSegments);
 const LAND_ROAD_SEGMENTS: Segment2D[] = ALL_ROAD_SEGMENTS.filter((s) => !s.isBridge && !s.isTunnel);
 
 const ROAD_GRID_CELL = 24;
-const ROAD_GRID_MIN = -360;
-const ROAD_GRID_DIM = 30;
+const ROAD_GRID_MIN = -480;
+const ROAD_GRID_DIM = 40;
 
 interface SegmentSpatialGrid {
   segments: Segment2D[];
@@ -968,7 +1225,30 @@ export function getSnowBlend(x: number, z: number): number {
   return xFade * zFade;
 }
 
-/** Underlying natural terrain height (riverbed, lake basin, southern sea, northern mountains, snow plateau). */
+/** Dune Desert biome (southeast): sand fades in from the coast/highway edge toward the dunes. */
+export function getDesertBlend(x: number, z: number): number {
+  const xFade = smoothstep(130, 162, x);
+  const zFade = smoothstep(128, 160, z);
+  // Keep the desert off the southern shoreline shallows (beach band stays coastal sand)
+  const shoreFade = 1 - smoothstep(352, 400, z) * smoothstep(330, 380, x);
+  return xFade * zFade * shoreFade;
+}
+
+/** Delta Village biome (southwest): green riverlands blending from snow plateau & coast. */
+export function getDeltaBlend(x: number, z: number): number {
+  const xFade = 1 - smoothstep(-132, -104, x);
+  const zFade = smoothstep(148, 180, z);
+  return xFade * zFade;
+}
+
+/** Canyon Mesa biome (far northwest): terraced rock blending from pine forest. */
+export function getCanyonBlend(x: number, z: number): number {
+  const xFade = 1 - smoothstep(-190, -158, x);
+  const zFade = 1 - smoothstep(-158, -132, z);
+  return xFade * zFade;
+}
+
+/** Underlying natural terrain height (riverbed, lake basin, southern sea, northern mountains, snow plateau, desert dunes, delta stream, canyon mesas). */
 export function getTerrainHeight(x: number, z: number): number {
   const gentleRoll =
     Math.sin(x * 0.055) * Math.cos(z * 0.05) * 0.65 +
@@ -981,6 +1261,25 @@ export function getTerrainHeight(x: number, z: number): number {
   const hillFactor = smoothstep(PLAYABLE_RADIUS - 18, PLAYABLE_RADIUS + 40, radial);
   const hillNoise = 1 + 0.35 * Math.sin(x * 0.09) * Math.cos(z * 0.09);
   const hills = hillFactor * hillFactor * 16 * hillNoise * (1 - seaHorizonSuppress);
+
+  // Dune Desert rolling dunes (southeast): broad sine dune ridges rising inland
+  const desertBlend = getDesertBlend(x, z);
+  const duneRidges =
+    2.6 * Math.abs(Math.sin(x * 0.045 + Math.sin(z * 0.032) * 1.4)) +
+    1.9 * Math.abs(Math.cos(z * 0.052 + Math.sin(x * 0.028) * 1.2));
+  const desertHeight = desertBlend * (1.1 + duneRidges * 0.9);
+
+  // Delta Village (southwest): low wetlands around a meandering west stream
+  const deltaBlend = getDeltaBlend(x, z);
+  const deltaHeight = deltaBlend * (0.35 + 0.5 * Math.sin(x * 0.03 + z * 0.021));
+
+  // Canyon Mesa (northwest): three stepped plateaus rising away from the pine forest
+  const canyonBlend = getCanyonBlend(x, z);
+  const mesaBand =
+    smoothstep(-190, -240, x) * 7.5 +
+    smoothstep(-252, -296, x) * 7.0 +
+    smoothstep(-306, -368, x) * 8.0;
+  const canyonHeight = canyonBlend * mesaBand * (0.85 + 0.3 * Math.sin(z * 0.05 + x * 0.02));
 
   // Rocky lighthouse headland on the southeast coast
   const headlandDist = Math.hypot(
@@ -1011,6 +1310,9 @@ export function getTerrainHeight(x: number, z: number): number {
   let height =
     Math.max(0.02, gentleRoll * 0.6 + 0.12) +
     hills +
+    desertHeight +
+    deltaHeight +
+    canyonHeight +
     headlandBoost +
     tunnelHill +
     mountainSlope +
@@ -1031,10 +1333,10 @@ export function getTerrainHeight(x: number, z: number): number {
     height = height * (1 - overlookPlateau) + Math.max(height, plateauY) * overlookPlateau;
   }
 
-  // Flatten/grade terrain below land roads with buffer wider than the 5.5m terrain diagonal
+  // Flatten/grade terrain below land roads with buffer wider than the 6.1m terrain diagonal
   const landRoad = queryRoadGrid(x, z, LAND_ROAD_GRID);
   const edgeDist = Math.max(0, landRoad.distance - landRoad.halfWidth);
-  const flatten = 1 - smoothstep(6.0, 11.8, edgeDist);
+  const flatten = 1 - smoothstep(7.0, 13.4, edgeDist);
   const roadGroundY = Math.max(0, landRoad.y - ROAD_BASE_Y - 0.04);
   height = height * (1 - flatten) + roadGroundY * flatten;
 
@@ -1053,14 +1355,42 @@ export function getTerrainHeight(x: number, z: number): number {
   const easternLakeEllip = Math.hypot((x - 242) / 48, z / 66);
   const easternLakeCarve = 1 - smoothstep(0.68, 1.0, easternLakeEllip);
 
-  // Carve Southern Sea south of the sandy beach (preserving the rocky lighthouse headland)
+  // Carve meandering west stream through the Delta Village wetlands (x ≈ -200, z ∈ [150, 440])
+  const deltaStreamCenterX = -196 + 14 * Math.sin(z * 0.026);
+  const deltaStreamDx = Math.abs(x - deltaStreamCenterX);
+  const deltaStreamHalf = 11 + 2.4 * Math.sin(z * 0.04);
+  const deltaStreamCarve =
+    (1 - smoothstep(deltaStreamHalf - 3.4, deltaStreamHalf + 5.2, deltaStreamDx)) *
+    smoothstep(140, 168, z) *
+    getDeltaBlend(x, z);
+
+  // Carve dry canyon riverbed (no water) into the Canyon Mesa floor: handled by mesa bands above
+
+  // Carve Southern Sea bay south of the sandy beach (preserving the rocky lighthouse headland)
   const coastZ = getCoastlineZ(x);
   const seaLatMask = 1 - smoothstep(160, 212, Math.abs(x));
   const headlandProtect = 1 - Math.min(1, headlandBoost / 2.2);
   const seaCarve = smoothstep(coastZ - 12, coastZ + 14, z) * seaLatMask * headlandProtect;
 
+  // Southeast: the sea wraps the Dune Desert along a diagonal shoreline east of the bay
+  const desertCoastZ = 300 + 0.3 * Math.max(0, Math.abs(x) - 212);
+  const desertSeaCarve =
+    smoothstep(desertCoastZ - 12, desertCoastZ + 16, z) * smoothstep(212, 262, x);
+
+  // Southwest: the sea meets the Delta wetlands along the far-south shore west of the bay
+  const southwestSeaCarve =
+    smoothstep(370, 400, z) * (1 - smoothstep(-212, -150, x));
+
   // Keep solid terrain embankments underneath non-bridge ground roads beside lakes/rivers
-  const rawWaterCarve = Math.max(riverCarve, lakeCarve, easternLakeCarve, seaCarve);
+  const rawWaterCarve = Math.max(
+    riverCarve,
+    lakeCarve,
+    easternLakeCarve,
+    deltaStreamCarve,
+    seaCarve,
+    desertSeaCarve,
+    southwestSeaCarve,
+  );
   const waterCarve = rawWaterCarve * (1 - flatten);
   if (waterCarve > 0) {
     const bedHeight = seaCarve > 0.5 ? -2.4 : easternLakeCarve > 0.4 ? -2.35 : -2.25;
@@ -1097,6 +1427,18 @@ export function getRegionAt(x: number, z: number): RegionId {
   return 'meadows';
 }
 
+/**
+ * Extended region lookup including the three expansion biomes. Order matters: the new
+ * regions are tested first inside their exclusive pockets (they overwrite the legacy
+ * coarse fallbacks), then the legacy mapping decides the central world.
+ */
+export function getRegionAtExtended(x: number, z: number): RegionId {
+  if (getDesertBlend(x, z) > 0.5) return 'desert';
+  if (getDeltaBlend(x, z) > 0.5 && z > 150) return 'delta';
+  if (getCanyonBlend(x, z) > 0.5 && z < -150) return 'canyon';
+  return getRegionAt(x, z);
+}
+
 /** Driveable surface height (accounts for bridge decks, highway ramps, roads, sand, and snow). */
 export function getDriveableSurfaceHeight(
   x: number,
@@ -1124,6 +1466,9 @@ export function getDriveableSurfaceHeight(
   }
   if (getSnowBlend(x, z) > 0.42) {
     return { y: terrainY, surface: 'snow' };
+  }
+  if (getDesertBlend(x, z) > 0.45) {
+    return { y: terrainY, surface: 'sand' };
   }
   if (getCoastalSandBlend(x, z) > 0.45 && terrainY < 2.35) {
     return { y: terrainY, surface: 'sand' };
