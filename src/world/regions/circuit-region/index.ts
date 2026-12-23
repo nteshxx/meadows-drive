@@ -388,6 +388,7 @@ export const circuitRegion: RegionDefinition = {
           0.01,
           (a, b) =>
             (a.z + b.z) * 0.5 > -134 ||
+            (a.x < 168 && b.x < 168 && (a.z + b.z) * 0.5 < -244) ||
             isCurbInsideRoad(
               a,
               b,

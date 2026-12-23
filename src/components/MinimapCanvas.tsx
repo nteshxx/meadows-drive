@@ -100,7 +100,10 @@ function renderStaticMapLayer(canvasSize: number): HTMLCanvasElement {
     }
     if (spec.closed) ctx.closePath();
 
-    if (spec.surface === 'track') {
+    if (spec.id === 'highway-4l') {
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = Math.max(2.6, canvasSize * 0.015);
+    } else if (spec.surface === 'track') {
       ctx.strokeStyle = spec.id === 'circuit-pit' ? '#94a3b8' : '#e2e8f0';
       ctx.lineWidth =
         spec.id === 'circuit-pit'

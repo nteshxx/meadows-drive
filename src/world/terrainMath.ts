@@ -991,21 +991,70 @@ export const DESERT_ENTRY_SAMPLES: RoadSample[] = buildRoadSamples(
   false,
 );
 
-/** Curved East road branch → Dune Desert (starts at East Highway Roundabout S, sweeps west of Windmill & channel). */
+/** Curved East road branch → 4-Lane Expressway South Slip Ramp (starts at East Highway Roundabout S). */
 export const DESERT_HIGHWAY_SAMPLES: RoadSample[] = buildRoadSamples(
   [
     [110, 11],
-    [111, 40],
+    [109, 34],
+    [110, 54],
     [115, 74],
-    [124, 110],
-    [138, 146],
-    [162, 188],
-    [184, 226],
-    [194, 260],
   ],
-  104,
+  36,
   false,
 );
+
+/** North Slip Ramp connecting East Highway Roundabout NNW onto the 4-Lane Expressway. */
+export const HIGHWAY_NORTH_SLIP_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [105, -11],
+    [100, -28],
+    [95, -48],
+    [92, -66],
+  ],
+  36,
+  false,
+);
+
+export const HIGHWAY_4L_HALF_WIDTH = 7.8;
+
+/** Continuous 4-Lane Divided North-South Expressway (Paddock Pass → Central Flyover → Dune Desert). */
+export const HIGHWAY_4L_SAMPLES: RoadSample[] = (() => {
+  const samples = buildRoadSamples(
+    [
+      [162, ROAD_BASE_Y, -252],
+      [154, ROAD_BASE_Y, -234],
+      [144, ROAD_BASE_Y, -214],
+      [130, ROAD_BASE_Y, -192],
+      [112, ROAD_BASE_Y, -176],
+      [98, ROAD_BASE_Y, -148],
+      [94, ROAD_BASE_Y, -108],
+      [92, ROAD_BASE_Y, -66],
+      [90, ROAD_BASE_Y, -48],
+      [88.5, 1.45, -34],
+      [87.3, 4.1, -20],
+      [87.0, 5.6, -12],
+      [87.0, 5.6, 0],
+      [87.3, 5.6, 12],
+      [89.0, 4.1, 20],
+      [92.5, 1.45, 34],
+      [97.5, ROAD_BASE_Y, 48],
+      [106, ROAD_BASE_Y, 64],
+      [115, ROAD_BASE_Y, 74],
+      [124, ROAD_BASE_Y, 110],
+      [138, ROAD_BASE_Y, 146],
+      [162, ROAD_BASE_Y, 188],
+      [182, ROAD_BASE_Y, 224],
+      [190, ROAD_BASE_Y, 246],
+      [192, ROAD_BASE_Y, 259],
+    ],
+    280,
+    false,
+  );
+  for (const s of samples) {
+    s.isBridge = s.z >= -14 && s.z <= 14 && s.y >= 4.2;
+  }
+  return samples;
+})();
 
 /** Coastal Roundabout south arm → open-bay arc east of Sail Rock → around Turtle Island → Desert Roundabout SW. */
 function buildSeaBridgeSamples(): RoadSample[] {
@@ -1580,6 +1629,20 @@ export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
     samples: DESERT_HIGHWAY_SAMPLES,
     closed: false,
     halfWidth: ROAD_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'highway-north-slip',
+    samples: HIGHWAY_NORTH_SLIP_SAMPLES,
+    closed: false,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'highway-4l',
+    samples: HIGHWAY_4L_SAMPLES,
+    closed: false,
+    halfWidth: HIGHWAY_4L_HALF_WIDTH,
     surface: 'road',
   },
   {

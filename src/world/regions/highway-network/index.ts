@@ -19,6 +19,7 @@ import {
   EAST_HIGHWAY_ROUNDABOUT,
   EAST_HIGHWAY_ROUNDABOUT_SAMPLES,
   EAST_LAKE_CONNECTOR_SAMPLES,
+  HIGHWAY_NORTH_SLIP_SAMPLES,
   LAKEFRONT_LOOP_SAMPLES,
   MEADOWS_LOOP_SAMPLES,
   MOUNTAIN_BRIDGE_SAMPLES,
@@ -30,6 +31,7 @@ import {
   WEST_CONNECTOR_SAMPLES,
 } from '../../terrainMath';
 import type { RegionDefinition } from '../types';
+import { buildFourLaneHighway } from './fourLaneHighway';
 
 export const highwayNetworkRegion: RegionDefinition = {
   id: 'meadows',
@@ -214,6 +216,7 @@ export const highwayNetworkRegion: RegionDefinition = {
           isCurbInsideRoad(a, b, -1, rHW, EAST_CONNECTOR_SAMPLES, ROAD_HALF_WIDTH) ||
           isCurbInsideRoad(a, b, -1, rHW, MOUNTAIN_BRIDGE_SAMPLES, ROAD_HALF_WIDTH) ||
           isCurbInsideRoad(a, b, -1, rHW, DESERT_HIGHWAY_SAMPLES, ROAD_HALF_WIDTH) ||
+          isCurbInsideRoad(a, b, -1, rHW, HIGHWAY_NORTH_SLIP_SAMPLES, ROAD_HALF_WIDTH) ||
           isCurbInsideRoad(a, b, -1, rHW, EAST_LAKE_CONNECTOR_SAMPLES, ROAD_HALF_WIDTH),
       ),
     );
@@ -244,6 +247,10 @@ export const highwayNetworkRegion: RegionDefinition = {
 
     const yellowDashes = buildInstancedDashes(yellowDashMatrices, yellowLineMat, 1.9, 0.24);
     if (yellowDashes) group.add(yellowDashes);
+
+    const fourLane = buildFourLaneHighway(group);
+    colliders.push(...fourLane.colliders);
+    wallColliders.push(...fourLane.wallColliders);
 
     scene.add(group);
 

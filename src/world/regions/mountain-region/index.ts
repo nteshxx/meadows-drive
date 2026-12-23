@@ -27,6 +27,8 @@ import {
   EAST_HIGHWAY_ROUNDABOUT_SAMPLES,
   getRoadProximity,
   getTerrainHeight,
+  HIGHWAY_4L_HALF_WIDTH,
+  HIGHWAY_4L_SAMPLES,
   HILL_TUNNEL_SAMPLES,
   isNearPoint,
   MOUNTAIN_BRIDGE_SAMPLES,
@@ -382,7 +384,9 @@ export const mountainRegion: RegionDefinition = {
       slabGeos,
       slabGeos,
       (sample) =>
-        MOUNTAIN_SWITCHBACK_SAMPLES.some((sw) => isNearPoint(sample.x, sample.z, sw.x, sw.z, 8.8)),
+        MOUNTAIN_SWITCHBACK_SAMPLES.some((sw) => isNearPoint(sample.x, sample.z, sw.x, sw.z, 8.8)) ||
+        minDistSqToSamples(HIGHWAY_4L_SAMPLES, sample.x, sample.z) <
+          (HIGHWAY_4L_HALF_WIDTH + 3.5) ** 2,
       colliders,
     );
     for (const side of [-1, 1] as const) {

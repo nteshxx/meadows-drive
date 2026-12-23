@@ -20,20 +20,16 @@ import {
   createRibbonGeometry,
   createSandbarGeometry,
   isCurbInsideRoad,
-  minDistSqToSamples,
   trimBranchSamples,
 } from '../../shared/roadBuilder';
 import {
   createSeededRandom,
   DESERT_ENTRY_SAMPLES,
-  DESERT_HIGHWAY_SAMPLES,
   DESERT_LANDMARKS,
   DESERT_PIER_ROAD_SAMPLES,
   DESERT_PIER_TURNAROUND,
   DESERT_ROUNDABOUT,
   DESERT_ROUNDABOUT_SAMPLES,
-  EAST_HIGHWAY_ROUNDABOUT,
-  EAST_HIGHWAY_ROUNDABOUT_SAMPLES,
   getDesertBlend,
   getRoadProximity,
   getTerrainHeight,
@@ -1170,51 +1166,6 @@ export const desertRegion: RegionDefinition = {
     const entryMesh = new THREE.Mesh(desertEntryGeo, roadMat);
     entryMesh.receiveShadow = true;
     group.add(entryMesh);
-
-    const desertHighwayTrimmed = trimBranchSamples(
-      DESERT_HIGHWAY_SAMPLES,
-      ROAD_HALF_WIDTH,
-      EAST_HIGHWAY_ROUNDABOUT_SAMPLES,
-    );
-    const highwayGeo = conformBranchRibbonToParents(
-      createRibbonGeometry(desertHighwayTrimmed, false, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, 0.01, 2),
-      [
-        {
-          samples: EAST_HIGHWAY_ROUNDABOUT_SAMPLES,
-          closed: true,
-          halfWidth: EAST_HIGHWAY_ROUNDABOUT.halfWidth,
-          yOffset: 0.032,
-        },
-      ],
-      2.4,
-    );
-    const highwayMesh = new THREE.Mesh(highwayGeo, roadMat);
-    highwayMesh.receiveShadow = true;
-    group.add(highwayMesh);
-
-    const eastConnEdgeDistSq = (ROAD_HALF_WIDTH + 0.15) ** 2;
-    const dashMatrices: THREE.Matrix4[] = [];
-    collectDashedLineMatrices(dashMatrices, desertHighwayTrimmed, false, {
-      spacing: 5.4,
-      yOffset: 0.03,
-      skipSample: (mx, mz) =>
-        minDistSqToSamples(EAST_HIGHWAY_ROUNDABOUT_SAMPLES, mx, mz) < eastConnEdgeDistSq ||
-        minDistSqToSamples(DESERT_ENTRY_SAMPLES, mx, mz) < eastConnEdgeDistSq,
-    });
-    const dashes = buildInstancedDashes(
-      dashMatrices,
-      new THREE.MeshStandardMaterial({
-        color: '#f2e2b0',
-        roughness: 0.8,
-        flatShading: true,
-        polygonOffset: true,
-        polygonOffsetFactor: -2,
-        polygonOffsetUnits: -2,
-      }),
-      2.1,
-      0.3,
-    );
-    if (dashes) group.add(dashes);
 
     buildDesertRoundaboutAndPierRoad(group, colliders);
 
