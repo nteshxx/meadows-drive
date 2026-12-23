@@ -59,12 +59,27 @@ function renderStaticMapLayer(canvasSize: number): HTMLCanvasElement {
   };
 
   fillBlob(0, 355, 195, 120, '#1e4e6e'); // Southern Sea
-  fillBlob(242, 0, 52, 68, '#1e4e6e'); // Eastern Lake
+  fillBlob(173, -27, 30, 30, '#1e4e6e'); // Redesigned 1.5x Lake west lobe
+  fillBlob(222, -28, 19, 22, '#1e4e6e'); // Redesigned Lake east lobe
+  fillBlob(198, -14, 34, 20, '#1e4e6e'); // Redesigned Lake south basin
+  fillBlob(204, 127, 39, 14, '#1e4e6e'); // Southern Waterfront Cove
+  ctx.strokeStyle = '#1e4e6e';
+  ctx.lineWidth = Math.max(3, (15 / (MAP_EXTENT * 2)) * canvasSize);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(toMapCoord(192, canvasSize), toMapCoord(-2, canvasSize));
+  ctx.lineTo(toMapCoord(178, canvasSize), toMapCoord(26, canvasSize));
+  ctx.lineTo(toMapCoord(167, canvasSize), toMapCoord(52, canvasSize));
+  ctx.lineTo(toMapCoord(167, canvasSize), toMapCoord(94, canvasSize));
+  ctx.lineTo(toMapCoord(178, canvasSize), toMapCoord(122, canvasSize));
+  ctx.stroke();
   fillBlob(-235, 0, 95, 125, '#466173'); // Frost Peak
   fillBlob(260, 240, 145, 125, '#7c6438'); // Dune Desert
   fillBlob(-280, -270, 140, 130, '#6a4733'); // Canyon Mesa
   fillBlob(-210, 285, 115, 120, '#2a533c'); // Delta Village
   fillBlob(35, -245, 105, 85, '#3b4852'); // Alpine Mountains
+  fillBlob(-99, 122, 58, 44, '#363f4a'); // Skyline City
   for (const trap of CIRCUIT_GRAVEL_TRAPS) {
     fillBlob(trap.x, trap.z, trap.radius, trap.radius, '#9e885a');
   }
@@ -85,7 +100,10 @@ function renderStaticMapLayer(canvasSize: number): HTMLCanvasElement {
     }
     if (spec.closed) ctx.closePath();
 
-    if (spec.surface === 'track') {
+    if (spec.id === 'highway-4l') {
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = Math.max(2.6, canvasSize * 0.015);
+    } else if (spec.surface === 'track') {
       ctx.strokeStyle = spec.id === 'circuit-pit' ? '#94a3b8' : '#e2e8f0';
       ctx.lineWidth =
         spec.id === 'circuit-pit'

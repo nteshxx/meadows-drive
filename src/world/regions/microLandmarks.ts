@@ -1,22 +1,18 @@
 import * as THREE from 'three';
 import type { CircleCollider, WallCollider } from '../../types/world';
 import { addMergedMesh, pushTransformedGeometry } from '../shared/geometryMerge';
-import { addGuardrailAlongSamples, createRibbonGeometry } from '../shared/roadBuilder';
 import {
   createSeededRandom,
   getRoadProximity,
   getTerrainHeight,
   PINE_RANGER_TRAIL,
-  RED_FOOTBRIDGE_SAMPLES,
   WATER_LEVEL,
 } from '../terrainMath';
 import type { RegionDefinition } from './types';
 
 /**
  * Micro-landmark overlays for the central regions, drawn from the v5 world-map design:
- * meadows picnic ground + red footbridge, coast Turtle Island with a drivable sandbar,
- * mountain via ferrata + switchback shacks, pine ranger trail, lake sailboats,
- * and the rotating lighthouse beam.
+ * meadows picnic ground, pine ranger trail, and lake sailboats.
  */
 export const microLandmarksOverlay: RegionDefinition = {
   id: 'meadows',
@@ -31,45 +27,8 @@ export const microLandmarksOverlay: RegionDefinition = {
 
     const rand = createSeededRandom(9701);
 
-    // ---- Meadows: picnic ground + red footbridge over the scenic lake widening (z ≈ 40) ----
+    // ---- Meadows: picnic ground near the west meadow bank ----
     {
-      const deck = new THREE.Mesh(
-        createRibbonGeometry(RED_FOOTBRIDGE_SAMPLES, false, -2.6, 2.6, 0.02, 2),
-        new THREE.MeshStandardMaterial({
-          color: '#b5453a',
-          roughness: 0.85,
-          flatShading: true,
-          polygonOffset: true,
-          polygonOffsetFactor: -1,
-          polygonOffsetUnits: -1,
-        }),
-      );
-      deck.receiveShadow = true;
-      group.add(deck);
-      const railGeos: THREE.BufferGeometry[] = [];
-      const postMats: THREE.Matrix4[] = [];
-      for (const side of [-1, 1] as const) {
-        addGuardrailAlongSamples(
-          railGeos,
-          postMats,
-          RED_FOOTBRIDGE_SAMPLES,
-          false,
-          side * 2.85,
-          (a, b) => a.isBridge && b.isBridge,
-          wallColliders,
-        );
-      }
-      addMergedMesh(
-        group,
-        railGeos,
-        new THREE.MeshStandardMaterial({
-          color: '#d8d8d8',
-          roughness: 0.6,
-          metalness: 0.2,
-          flatShading: true,
-        }),
-        true,
-      );
       // picnic tables with bench planks + stone fire ring near the west meadow bank
       const tables: THREE.BufferGeometry[] = [];
       const fireStones: THREE.BufferGeometry[] = [];
@@ -250,7 +209,7 @@ export const microLandmarksOverlay: RegionDefinition = {
     // ---- Lake: drifting sailboats ----
     {
       const sailboats: THREE.Group[] = [];
-      for (const [bx, bz] of [[236, -34] as const, [236, 34] as const]) {
+      for (const [bx, bz] of [[168, -32] as const, [202, -18] as const]) {
         const boat = new THREE.Group();
         const hull = new THREE.Mesh(
           new THREE.CylinderGeometry(0.02, 1.8, 4.4, 5).rotateX(Math.PI / 2),

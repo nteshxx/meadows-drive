@@ -169,6 +169,7 @@ export const pineForestRegion: RegionDefinition = {
       scaleMul = 1,
     ): boolean => {
       if (Math.abs(z - TUNNEL_Z) < 10 && Math.abs(x) < 30) return false;
+      if (x >= -160 && x <= -90 && z >= -60 && z <= -2) return false;
       if (isNearCanyonLandmark(x, z)) return false;
 
       const road = getRoadProximity(x, z);
@@ -235,6 +236,22 @@ export const pineForestRegion: RegionDefinition = {
       const x = -236 + rand() * 92;
       const z = -135 + rand() * 90;
       tryAddPine(x, z, 16, snowPinePlacements);
+    }
+
+    // Pass 5: Fill the NW meadow transition band with blended snow-topped & green pines
+    let transitionPlaced = 0;
+    let transitionAttempts = 0;
+    while (transitionPlaced < 210 && transitionAttempts < 4500) {
+      transitionAttempts++;
+      const x = -185 + rand() * 173;
+      const z = -142 + rand() * 80;
+      if (Math.hypot(x, z) < 94) continue;
+      if (z > -84 && rand() < smoothstep(-84, -60, z)) continue;
+      const snowChance = 1 - smoothstep(-162, -102, x);
+      const target = rand() < snowChance ? snowPinePlacements : pinePlacements;
+      if (tryAddPine(x, z, 15, target)) {
+        transitionPlaced++;
+      }
     }
 
     colliders.push(

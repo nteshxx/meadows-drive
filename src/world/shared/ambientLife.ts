@@ -108,9 +108,9 @@ export function createAmbientLife(scene: THREE.Scene): AmbientLifeRig {
 
   // Dune Desert hawks circling the Great Pyramid & Oasis
   addFlock(
-    240,
+    322,
     26,
-    218,
+    232,
     5,
     [20, 40],
     [new THREE.Color('#7a5539'), new THREE.Color('#59402e')],

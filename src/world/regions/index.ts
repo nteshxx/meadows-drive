@@ -2,6 +2,7 @@ import type * as THREE from 'three';
 import type { CircleCollider, RegionId, WallCollider } from '../../types/world';
 import { canyonRegion } from './canyon-region';
 import { circuitRegion } from './circuit-region';
+import { cityRegion } from './city-region';
 import { coastRegion } from './coast-region';
 import { deltaRegion } from './delta-region';
 import { desertRegion } from './desert-region';
@@ -19,16 +20,18 @@ export const REGION_LABELS: Record<RegionId, string> = {
   coast: 'Coastal Loop',
   mountains: 'Alpine Switchbacks',
   'pine-forest': 'Pine Forest',
-  lake: 'Lakeside Village',
+  lake: 'Lakeshore Estates',
   snow: 'Frost Peak',
   desert: 'Dune Desert',
   delta: 'Delta Village',
   canyon: 'Canyon Mesa',
   circuit: 'Skyline Circuit',
+  city: 'Skyline City',
 };
 
 const REGION_DEFINITIONS: readonly RegionDefinition[] = [
   meadowsRegion,
+  cityRegion,
   highwayNetworkRegion,
   coastRegion,
   pineForestRegion,

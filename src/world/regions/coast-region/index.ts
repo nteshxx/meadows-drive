@@ -27,7 +27,7 @@ import {
   COASTAL_ROUNDABOUT_SAMPLES,
   createSeededRandom,
   DESERT_ENTRY_SAMPLES,
-  DESERT_LOOP_SAMPLES,
+  DESERT_ROUNDABOUT_SAMPLES,
   getRoadProximity,
   getTerrainHeight,
   isNearPoint,
@@ -171,12 +171,12 @@ export const coastRegion: RegionDefinition = {
       );
     }
 
-    // Scenic Ocean Bridge: Coastal Roundabout → open-bay arc east of Sail Rock → around Turtle Island → Desert Loop
+    // Scenic Ocean Bridge: Coastal Roundabout → open-bay arc east of Sail Rock → around Turtle Island → Desert Roundabout
     const seaBridgeSamples = trimBranchSamples(
       SEA_BRIDGE_SAMPLES,
       ROAD_HALF_WIDTH,
       COASTAL_ROUNDABOUT_SAMPLES,
-      DESERT_LOOP_SAMPLES,
+      DESERT_ROUNDABOUT_SAMPLES,
     );
     const seaBridgeGeo = createRibbonGeometry(
       seaBridgeSamples,
@@ -196,10 +196,10 @@ export const coastRegion: RegionDefinition = {
           yOffset: 0.032,
         },
         {
-          samples: DESERT_LOOP_SAMPLES,
+          samples: DESERT_ROUNDABOUT_SAMPLES,
           closed: true,
           halfWidth: ROAD_HALF_WIDTH,
-          yOffset: 0.0,
+          yOffset: 0.032,
         },
       ] satisfies BranchParentSpec[],
       2.6,
@@ -251,7 +251,14 @@ export const coastRegion: RegionDefinition = {
           0.01,
           (a, b) =>
             isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, COASTAL_ROUNDABOUT_SAMPLES, 4.8) ||
-            isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, DESERT_LOOP_SAMPLES, ROAD_HALF_WIDTH),
+            isCurbInsideRoad(
+              a,
+              b,
+              side,
+              ROAD_HALF_WIDTH,
+              DESERT_ROUNDABOUT_SAMPLES,
+              ROAD_HALF_WIDTH,
+            ),
         ),
       );
       addGuardrailAlongSamples(
@@ -268,7 +275,7 @@ export const coastRegion: RegionDefinition = {
     collectDashedLineMatrices(dashMatrices, seaBridgeSamples, false, {
       skipSample: (mx, mz) =>
         minDistSqToSamples(COASTAL_ROUNDABOUT_SAMPLES, mx, mz) < roundaboutEdgeSq ||
-        minDistSqToSamples(DESERT_LOOP_SAMPLES, mx, mz) < seaBridgeEndSq,
+        minDistSqToSamples(DESERT_ROUNDABOUT_SAMPLES, mx, mz) < seaBridgeEndSq,
     });
     addSplineBridgeSupports(
       seaBridgeSamples,

@@ -19,8 +19,10 @@ import {
   createSolidStripeGeometry,
   isCurbInsideRoad,
   minDistSqToSamples,
+  trimBranchSamples,
 } from '../../shared/roadBuilder';
 import {
+  CIRCUIT_EXIT_OVERBRIDGE_SAMPLES,
   CIRCUIT_HALF_WIDTH,
   CIRCUIT_LOOP_SAMPLES,
   CIRCUIT_PADDOCK_PASS_SAMPLES,
@@ -30,6 +32,8 @@ import {
   getCircuitGravelBlend,
   getRoadProximity,
   getTerrainHeight,
+  LAKESHORE_NE_LOOP_SAMPLES,
+  LAKESHORE_STREET_HALF_WIDTH,
   ROAD_HALF_WIDTH,
   WATER_LEVEL,
   WINDMILL_POS,
@@ -63,15 +67,25 @@ function buildApexKerbs(group: THREE.Group, samples: readonly RoadSample[]): voi
     if (
       !a.isBridge &&
       !b.isBridge &&
-      a.z > -150 &&
-      isCurbInsideRoad(
-        a,
-        b,
-        side,
-        CIRCUIT_HALF_WIDTH,
-        CIRCUIT_PADDOCK_PASS_SAMPLES,
-        ROAD_HALF_WIDTH + 0.9,
-      )
+      ((a.z > -150 &&
+        isCurbInsideRoad(
+          a,
+          b,
+          side,
+          CIRCUIT_HALF_WIDTH,
+          CIRCUIT_PADDOCK_PASS_SAMPLES,
+          ROAD_HALF_WIDTH + 0.9,
+        )) ||
+        (a.z > -205 &&
+          a.z < -165 &&
+          isCurbInsideRoad(
+            a,
+            b,
+            side,
+            CIRCUIT_HALF_WIDTH,
+            CIRCUIT_EXIT_OVERBRIDGE_SAMPLES,
+            LAKESHORE_STREET_HALF_WIDTH + 0.9,
+          )))
     ) {
       continue;
     }
@@ -214,15 +228,25 @@ export const circuitRegion: RegionDefinition = {
         (a, b) =>
           !a.isBridge &&
           !b.isBridge &&
-          a.z > -150 &&
-          isCurbInsideRoad(
-            a,
-            b,
-            -1,
-            CIRCUIT_HALF_WIDTH - 0.3,
-            CIRCUIT_PADDOCK_PASS_SAMPLES,
-            ROAD_HALF_WIDTH + 0.9,
-          ),
+          ((a.z > -150 &&
+            isCurbInsideRoad(
+              a,
+              b,
+              -1,
+              CIRCUIT_HALF_WIDTH - 0.3,
+              CIRCUIT_PADDOCK_PASS_SAMPLES,
+              ROAD_HALF_WIDTH + 0.9,
+            )) ||
+            (a.z > -205 &&
+              a.z < -165 &&
+              isCurbInsideRoad(
+                a,
+                b,
+                -1,
+                CIRCUIT_HALF_WIDTH - 0.3,
+                CIRCUIT_EXIT_OVERBRIDGE_SAMPLES,
+                LAKESHORE_STREET_HALF_WIDTH + 0.9,
+              ))),
         0.44,
       ),
       createSolidStripeGeometry(CIRCUIT_LOOP_SAMPLES, true, CIRCUIT_HALF_WIDTH - 0.3, 0.22, 0.045),
@@ -298,8 +322,61 @@ export const circuitRegion: RegionDefinition = {
       passGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     }
     const roadGeos: THREE.BufferGeometry[] = [passGeo];
+    // ---- Exit Overbridge (T1-T2 Exit → Overpass → Lakeshore Estates) ----
+    const t1ExitSpan = CIRCUIT_LOOP_SAMPLES.filter((s) => s.x > 334 && s.z > -202 && s.z < -130);
+    const exitTrimmed = trimBranchSamples(
+      CIRCUIT_EXIT_OVERBRIDGE_SAMPLES,
+      LAKESHORE_STREET_HALF_WIDTH,
+      t1ExitSpan,
+      LAKESHORE_NE_LOOP_SAMPLES,
+    );
+    const exitGeo = conformBranchRibbonToParents(
+      createRibbonGeometry(
+        exitTrimmed,
+        false,
+        -LAKESHORE_STREET_HALF_WIDTH,
+        LAKESHORE_STREET_HALF_WIDTH,
+        0.028,
+        6,
+      ),
+      [
+        {
+          samples: t1ExitSpan,
+          closed: false,
+          halfWidth: CIRCUIT_HALF_WIDTH,
+          yOffset: 0.028,
+        },
+        {
+          samples: LAKESHORE_NE_LOOP_SAMPLES,
+          closed: false,
+          halfWidth: LAKESHORE_STREET_HALF_WIDTH,
+          yOffset: 0.024,
+        },
+      ],
+      2.6,
+    );
+    const ePos = exitGeo.attributes.position;
+    if (ePos) {
+      const tarmacColor = new THREE.Color('#3c424a');
+      const roadColor = new THREE.Color('#626972');
+      const vColor = new THREE.Color();
+      const colors = new Float32Array(ePos.count * 3);
+      for (let i = 0; i < ePos.count; i++) {
+        const vx = ePos.getX(i);
+        const vz = ePos.getZ(i);
+        const blend = Math.max(smoothstep(344, 326, vx), smoothstep(-190, -155, vz));
+        vColor.copy(tarmacColor).lerp(roadColor, blend);
+        colors[i * 3] = vColor.r;
+        colors[i * 3 + 1] = vColor.g;
+        colors[i * 3 + 2] = vColor.b;
+      }
+      exitGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    }
+    roadGeos.push(exitGeo);
     addMergedMesh(group, roadGeos, roadMat, false);
 
+    const exitStartSkipSq = (CIRCUIT_HALF_WIDTH + 1.2) ** 2;
+    const lakeshoreEndSkipSq = (LAKESHORE_STREET_HALF_WIDTH + 0.9) ** 2;
     const curbGeos: THREE.BufferGeometry[] = [];
     for (const side of [-1, 1] as const) {
       curbGeos.push(
@@ -311,6 +388,7 @@ export const circuitRegion: RegionDefinition = {
           0.01,
           (a, b) =>
             (a.z + b.z) * 0.5 > -134 ||
+            (a.x < 168 && b.x < 168 && (a.z + b.z) * 0.5 < -244) ||
             isCurbInsideRoad(
               a,
               b,
@@ -318,6 +396,30 @@ export const circuitRegion: RegionDefinition = {
               ROAD_HALF_WIDTH,
               startStraightSpan,
               CIRCUIT_HALF_WIDTH + 0.6,
+            ),
+        ),
+        createCurbGeometry(
+          exitTrimmed,
+          false,
+          LAKESHORE_STREET_HALF_WIDTH,
+          side,
+          0.01,
+          (a, b) =>
+            isCurbInsideRoad(
+              a,
+              b,
+              side,
+              LAKESHORE_STREET_HALF_WIDTH,
+              t1ExitSpan,
+              CIRCUIT_HALF_WIDTH + 0.6,
+            ) ||
+            isCurbInsideRoad(
+              a,
+              b,
+              side,
+              LAKESHORE_STREET_HALF_WIDTH,
+              LAKESHORE_NE_LOOP_SAMPLES,
+              LAKESHORE_STREET_HALF_WIDTH + 0.4,
             ),
         ),
       );
@@ -329,6 +431,13 @@ export const circuitRegion: RegionDefinition = {
     collectDashedLineMatrices(dashMatrices, CIRCUIT_PADDOCK_PASS_SAMPLES, false, {
       skipSample: (mx, mz) =>
         mz > -154 || minDistSqToSamples(startStraightSpan, mx, mz) < trackSkipDistSq,
+    });
+    collectDashedLineMatrices(dashMatrices, exitTrimmed, false, {
+      spacing: 4.5,
+      yOffset: 0.048,
+      skipSample: (mx, mz) =>
+        minDistSqToSamples(t1ExitSpan, mx, mz) < exitStartSkipSq ||
+        minDistSqToSamples(LAKESHORE_NE_LOOP_SAMPLES, mx, mz) < lakeshoreEndSkipSq,
     });
     const dashMesh = buildInstancedDashes(dashMatrices, yellowLineMat);
     if (dashMesh) group.add(dashMesh);
@@ -348,8 +457,17 @@ export const circuitRegion: RegionDefinition = {
       (a) => Math.abs(a.z - -252) < 10.5,
       colliders,
     );
+    addSplineBridgeSupports(
+      exitTrimmed,
+      false,
+      LAKESHORE_STREET_HALF_WIDTH,
+      slabGeos,
+      pierGeos,
+      (a) => minDistSqToSamples(CIRCUIT_LOOP_SAMPLES, a.x, a.z) < (CIRCUIT_HALF_WIDTH + 3.5) ** 2,
+      colliders,
+    );
 
-    // Bridge parapet guardrails on both sides of the underpass overpass span only
+    // Bridge parapet guardrails on both sides of the underpass & exit overpass spans
     for (const side of [-1, 1] as const) {
       addGuardrailAlongSamples(
         railGeos,
@@ -357,6 +475,15 @@ export const circuitRegion: RegionDefinition = {
         CIRCUIT_LOOP_SAMPLES,
         true,
         side * (CIRCUIT_HALF_WIDTH + 0.25),
+        (a, b) => a.isBridge && b.isBridge,
+        wallColliders,
+      );
+      addGuardrailAlongSamples(
+        railGeos,
+        postMatrices,
+        exitTrimmed,
+        false,
+        side * (LAKESHORE_STREET_HALF_WIDTH + 0.25),
         (a, b) => a.isBridge && b.isBridge,
         wallColliders,
       );
