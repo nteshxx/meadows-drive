@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import type { CameraMode, CarModelId, TelemetrySnapshot, WorldControlsApi } from '../types/world';
 import { WorldEngine } from '../world/WorldEngine';
 
-interface WorldCanvasProps {
+export interface WorldCanvasProps {
   onTelemetry: (telemetry: TelemetrySnapshot) => void;
   onCameraModeChange: (mode: CameraMode) => void;
   onMuteChange: (muted: boolean) => void;
   onCarModelChange: (model: CarModelId) => void;
   onReady: (api: WorldControlsApi | null) => void;
+  onLoadProgress: (progress: number, statusText: string) => void;
+  onLoadError: (message: string) => void;
   onFirstFrame: () => void;
 }
 
@@ -18,6 +20,8 @@ export function WorldCanvas({
   onMuteChange,
   onCarModelChange,
   onReady,
+  onLoadProgress,
+  onLoadError,
   onFirstFrame,
 }: WorldCanvasProps) {
   const containerRef = useRef<HTMLElement | null>(null);
@@ -27,6 +31,8 @@ export function WorldCanvas({
     onMuteChange,
     onCarModelChange,
     onReady,
+    onLoadProgress,
+    onLoadError,
     onFirstFrame,
   });
   const [webglError, setWebglError] = useState<string | null>(null);
@@ -38,47 +44,80 @@ export function WorldCanvas({
       onMuteChange,
       onCarModelChange,
       onReady,
+      onLoadProgress,
+      onLoadError,
       onFirstFrame,
     };
-  }, [onTelemetry, onCameraModeChange, onMuteChange, onCarModelChange, onReady, onFirstFrame]);
+  }, [
+    onTelemetry,
+    onCameraModeChange,
+    onMuteChange,
+    onCarModelChange,
+    onReady,
+    onLoadProgress,
+    onLoadError,
+    onFirstFrame,
+  ]);
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
+    let cancelled = false;
     let engine: WorldEngine | null = null;
     let firstFrameRaf = 0;
-    try {
-      engine = new WorldEngine({
+
+    WorldEngine.createAsync(
+      {
         container,
         onTelemetry: (snapshot) => callbacksRef.current.onTelemetry(snapshot),
         onCameraModeChange: (mode) => callbacksRef.current.onCameraModeChange(mode),
         onMuteChange: (muted) => callbacksRef.current.onMuteChange(muted),
         onCarModelChange: (model) => callbacksRef.current.onCarModelChange(model),
-      });
+      },
+      (progress, statusText) => {
+        if (!cancelled) {
+          callbacksRef.current.onLoadProgress(progress, statusText);
+        }
+      },
+      () => cancelled,
+    )
+      .then((created) => {
+        if (cancelled || !created) {
+          created?.dispose();
+          return;
+        }
+        engine = created;
+        callbacksRef.current.onReady({
+          setConditions: (settings) => engine?.setConditions(settings),
+          resetCar: () => engine?.resetCar(),
+          teleportToRegion: (region) => engine?.teleportToRegion(region),
+          toggleCamera: () => engine?.toggleCameraMode(),
+          setCameraMode: (mode) => engine?.setCameraMode(mode),
+          toggleMute: () => engine?.toggleMute(),
+          setCarModel: (model) => engine?.setCarModel(model),
+          setTouchControl: (control, active) => engine?.setTouchControl(control, active),
+          setTouchSteer: (axis) => engine?.setTouchSteer(axis),
+          setPaused: (paused) => engine?.setPaused(paused),
+        });
 
-      callbacksRef.current.onReady({
-        setConditions: (settings) => engine?.setConditions(settings),
-        resetCar: () => engine?.resetCar(),
-        teleportToRegion: (region) => engine?.teleportToRegion(region),
-        toggleCamera: () => engine?.toggleCameraMode(),
-        setCameraMode: (mode) => engine?.setCameraMode(mode),
-        toggleMute: () => engine?.toggleMute(),
-        setCarModel: (model) => engine?.setCarModel(model),
-        setTouchControl: (control, active) => engine?.setTouchControl(control, active),
-        setTouchSteer: (axis) => engine?.setTouchSteer(axis),
+        firstFrameRaf = requestAnimationFrame(() => {
+          if (!cancelled) {
+            callbacksRef.current.onLoadProgress(100, 'Ready');
+            callbacksRef.current.onFirstFrame();
+          }
+        });
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        const message =
+          err instanceof Error ? err.message : 'Unable to initialize the 3D driving world.';
+        setWebglError(message);
+        callbacksRef.current.onLoadError(message);
       });
-
-      firstFrameRaf = requestAnimationFrame(() => {
-        callbacksRef.current.onFirstFrame();
-      });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unable to initialize WebGL 3D world.';
-      setWebglError(message);
-      callbacksRef.current.onFirstFrame();
-    }
 
     return () => {
+      cancelled = true;
       cancelAnimationFrame(firstFrameRaf);
       callbacksRef.current.onReady(null);
       engine?.dispose();

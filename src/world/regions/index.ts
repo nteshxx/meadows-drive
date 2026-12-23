@@ -46,6 +46,8 @@ export interface WorldRegionsRig {
   update: (elapsed: number, carX: number, carZ: number, reducedMotion: boolean) => void;
 }
 
+export const REGION_COUNT = REGION_DEFINITIONS.length;
+
 /** Builds all registered world regions and aggregates colliders and per-frame update hooks. */
 export function buildWorldRegions(scene: THREE.Scene): WorldRegionsRig {
   const colliders: CircleCollider[] = [];
@@ -61,6 +63,46 @@ export function buildWorldRegions(scene: THREE.Scene): WorldRegionsRig {
     if (result.update) {
       updaters.push(result.update);
     }
+  }
+
+  return {
+    colliders,
+    wallColliders,
+    update(elapsed, carX, carZ, reducedMotion) {
+      for (const fn of updaters) {
+        fn(elapsed, carX, carZ, reducedMotion);
+      }
+    },
+  };
+}
+
+/** Builds world regions incrementally across event-loop turns so loading UI paints real progress. */
+export async function buildWorldRegionsAsync(
+  scene: THREE.Scene,
+  onRegionBuilt: (completed: number, total: number, regionName: string) => void,
+  isCancelled: () => boolean,
+): Promise<WorldRegionsRig | null> {
+  const colliders: CircleCollider[] = [];
+  const wallColliders: WallCollider[] = [];
+  const updaters: NonNullable<ReturnType<RegionDefinition['build']>['update']>[] = [];
+
+  for (let i = 0; i < REGION_DEFINITIONS.length; i++) {
+    if (isCancelled()) return null;
+    const region = REGION_DEFINITIONS[i];
+    if (!region) continue;
+    onRegionBuilt(i, REGION_DEFINITIONS.length, region.name);
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+    if (isCancelled()) return null;
+
+    const result = region.build(scene);
+    colliders.push(...result.colliders);
+    if (result.wallColliders) {
+      wallColliders.push(...result.wallColliders);
+    }
+    if (result.update) {
+      updaters.push(result.update);
+    }
+    onRegionBuilt(i + 1, REGION_DEFINITIONS.length, region.name);
   }
 
   return {

@@ -22,7 +22,7 @@ export type SurfaceType =
   | 'tunnel'
   | 'dirt';
 
-export type CameraMode = 'chase' | 'close' | 'hood' | 'far' | 'overhead';
+export type CameraMode = 'chase' | 'close' | 'hood' | 'cockpit' | 'far' | 'overhead';
 
 export interface CameraModeOption {
   id: CameraMode;
@@ -34,14 +34,18 @@ export const CAMERA_MODES: readonly CameraModeOption[] = [
   { id: 'chase', label: 'Chase', tagline: 'Balanced follow cam' },
   { id: 'close', label: 'Close', tagline: 'Tight sport bumper' },
   { id: 'hood', label: 'Hood', tagline: 'Bonnet view over road' },
+  { id: 'cockpit', label: 'Cockpit', tagline: 'Driver eye & steering wheel' },
   { id: 'far', label: 'Far', tagline: 'Wide scenic chase' },
   { id: 'overhead', label: 'Overhead', tagline: 'High top-down angle' },
 ];
 
 export type CarModelId = 'sport-coupe' | 'rally-hatch' | 'roadster' | 'offroad-4x4';
 
+export type GearLabel = 'R' | 'N' | '1' | '2' | '3' | '4' | '5' | '6';
+
 export interface TelemetrySnapshot {
   speedKmh: number;
+  gear: GearLabel;
   surface: SurfaceType;
   region: RegionId;
   x: number;
@@ -69,6 +73,9 @@ export interface CarState {
   grounded: boolean;
   heading: number; // 0 = facing -Z
   speed: number; // m/s signed forward velocity
+  gear: GearLabel;
+  rpmRatio: number; // 0..1 normalized engine RPM within active gear
+  isShifting: boolean;
   driftIntensity: number; // 0..1 lateral slip intensity
   steerAngle: number;
   wheelSpin: number;
@@ -123,6 +130,18 @@ export interface WallCollider {
 
 export type TimeMode = 'day' | 'sunset' | 'night' | 'cycle';
 
+export interface TimeModeOption {
+  id: TimeMode;
+  label: string;
+}
+
+export const TIME_MODES: readonly TimeModeOption[] = [
+  { id: 'cycle', label: 'Cycle' },
+  { id: 'day', label: 'Day' },
+  { id: 'sunset', label: 'Sunset' },
+  { id: 'night', label: 'Night' },
+];
+
 export interface DriveConditions {
   time: TimeMode;
   weather: boolean;
@@ -154,6 +173,7 @@ export interface WorldControlsApi {
   setCarModel: (model: CarModelId) => void;
   setTouchControl: (control: keyof Omit<DriveInput, 'steerAxis'>, active: boolean) => void;
   setTouchSteer: (axis: number) => void;
+  setPaused: (paused: boolean) => void;
 }
 
 /** Per-car driving feature set (see plan.md §3). */
@@ -162,6 +182,14 @@ export interface CarProfile {
   name: string;
   /** Display top speed used for the HUD redline. */
   maxSpeedKmh: number;
+  /** Normalized forward speed thresholds (0..1 of maxSpeedKmh) for each forward gear 1..N. */
+  gearUpshiftNorms: readonly number[];
+  /** Upshift clutch-cut duration in seconds. */
+  shiftTimeSec: number;
+  /** Wheel acceleration multiplier in 1st gear. */
+  lowGearPull: number;
+  /** Wheel acceleration multiplier in top gear. */
+  topGearPull: number;
   /** Multiplier applied to surface drag per surface (road-adjacent surfaces excluded). */
   dragMul: Partial<Record<SurfaceType, number>>;
   /** Multiplier applied to surface grip per surface. */

@@ -13,9 +13,9 @@ import {
   type CircleCollider,
   type DriveConditions,
   type DriveInput,
+  type GearLabel,
   type RegionId,
   type SurfaceType,
-  type TimeMode,
   type WallCollider,
   type WorldEngineOptions,
 } from '../types/world';
@@ -25,7 +25,7 @@ import { createTerrainAndWater, type TerrainWaterRig } from './builders/createTe
 import { createInitialCarState, stepCarPhysics } from './carPhysics';
 import { getCarProfile } from './carProfiles';
 import { Conditions } from './conditions';
-import { buildWorldRegions, type WorldRegionsRig } from './regions';
+import { buildWorldRegionsAsync, type WorldRegionsRig } from './regions';
 import { type AmbientLifeRig, createAmbientLife } from './shared/ambientLife';
 import { createDriftEffects, type DriftEffectsRig } from './shared/driftEffects';
 import {
@@ -119,8 +119,6 @@ function disposeObjectTree(root: THREE.Object3D): void {
   for (const geo of geometries) geo.dispose();
 }
 
-const TIME_MODE_ORDER: readonly TimeMode[] = ['cycle', 'day', 'sunset', 'night'];
-
 type BinaryDriveControl = keyof Omit<DriveInput, 'steerAxis'>;
 
 const KEY_BINDINGS: Record<string, BinaryDriveControl> = {
@@ -202,6 +200,7 @@ export class WorldEngine {
   private readonly camLookAt = new THREE.Vector3();
   private readonly desiredCamPos = new THREE.Vector3();
   private readonly desiredLookAt = new THREE.Vector3();
+  private readonly cockpitUp = new THREE.Vector3(0, 1, 0);
   private readonly motionQuery: MediaQueryList;
   private impactPulse = 0;
 
@@ -221,15 +220,33 @@ export class WorldEngine {
   private lastPreferenceSave = 0;
   private lastSavedMarkVersion = 0;
   private lastReportedSpeed = 0;
+  private lastReportedGear: GearLabel = 'N';
   private lastReportedSurface: SurfaceType = 'road';
   private lastReportedRegion: RegionId = 'meadows';
   private lastReportedX = Number.NaN;
   private lastReportedZ = Number.NaN;
   private lastReportedHeading = Number.NaN;
   private resizeObserver: ResizeObserver;
+  private paused = false;
   private disposed = false;
 
-  constructor(options: WorldEngineOptions) {
+  private constructor(
+    options: WorldEngineOptions,
+    renderer: THREE.WebGLRenderer,
+    scene: THREE.Scene,
+    camera: THREE.PerspectiveCamera,
+    envRenderTarget: THREE.WebGLRenderTarget,
+    conditions: Conditions,
+    environment: EnvironmentRig,
+    terrainWater: TerrainWaterRig,
+    regions: WorldRegionsRig,
+    ambientLife: AmbientLifeRig,
+    driftEffects: DriftEffectsRig,
+    sound: SoundEngine,
+    car: CarRig,
+    carModel: CarModelId,
+    cameraMode: CameraMode,
+  ) {
     this.container = options.container;
     this.onTelemetry = options.onTelemetry;
     this.onCameraModeChange = options.onCameraModeChange;
@@ -237,58 +254,37 @@ export class WorldEngine {
     this.onCarModelChange = options.onCarModelChange;
     this.motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 
-    const width = Math.max(1, this.container.clientWidth);
-    const height = Math.max(1, this.container.clientHeight);
+    this.renderer = renderer;
+    this.scene = scene;
+    this.camera = camera;
+    this.envRenderTarget = envRenderTarget;
+    this.conditions = conditions;
+    this.environment = environment;
+    this.terrainWater = terrainWater;
+    this.regions = regions;
+    this.ambientLife = ambientLife;
+    this.driftEffects = driftEffects;
+    this.sound = sound;
+    this.colliders = regions.colliders;
+    this.wallColliders = regions.wallColliders;
+    this.carModel = carModel;
+    this.carProfile = getCarProfile(carModel);
+    this.sound.setEngineType(this.carProfile.engine);
+    this.cameraMode = cameraMode;
+    this.car = car;
 
-    this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      powerPreference: 'high-performance',
-      stencil: false,
-    });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
-    this.renderer.setSize(width, height);
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
-    this.renderer.domElement.className = 'world-canvas';
-    this.container.appendChild(this.renderer.domElement);
-
-    this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(54, width / height, 0.25, 700);
-
-    this.envRenderTarget = createDaylightEnvMap(this.renderer);
-    this.scene.environment = this.envRenderTarget.texture;
-    this.scene.environmentIntensity = 0.45;
-
-    const prefs = useGamePreferencesStore.getState();
-    this.carModel = prefs.carModel;
-    this.carProfile = getCarProfile(prefs.carModel);
-    this.cameraMode = prefs.cameraMode;
-    this.conditions = new Conditions(prefs.conditions, prefs.cycleSeconds);
-
-    this.environment = createEnvironment(this.scene);
-    this.terrainWater = createTerrainAndWater(this.scene, this.environment.sky);
-    this.regions = buildWorldRegions(this.scene);
-    this.ambientLife = createAmbientLife(this.scene);
-    this.driftEffects = createDriftEffects(this.scene);
-    this.driftEffects.restoreMarks(prefs.driftMarks, performance.now() / 1000);
-    this.lastSavedMarkVersion = this.driftEffects.getMarkVersion();
-    this.sound = new SoundEngine();
-    this.sound.setMuted(prefs.audioMuted);
-    this.colliders = this.regions.colliders;
-    this.wallColliders = this.regions.wallColliders;
-    this.car = createCar(this.scene, this.carModel);
     this.onCarModelChange?.(this.carModel);
     this.onCameraModeChange(this.cameraMode);
-    this.onMuteChange(prefs.audioMuted);
+    this.onMuteChange(useGamePreferencesStore.getState().audioMuted);
 
     this.carState = createInitialCarState();
+    this.applyCameraProjectionDefaults();
     this.syncCarTransform();
     this.snapCamera();
     this.renderer.compile(this.scene, this.camera);
 
     this.lastReportedSpeed = 0;
+    this.lastReportedGear = this.carState.gear;
     this.lastReportedSurface = this.carState.surface;
     this.lastReportedRegion = getRegionAtExtended(this.carState.x, this.carState.z);
     this.lastReportedX = Math.round(this.carState.x);
@@ -296,6 +292,7 @@ export class WorldEngine {
     this.lastReportedHeading = Math.round(this.carState.heading * 20) / 20;
     this.onTelemetry({
       speedKmh: 0,
+      gear: this.carState.gear,
       surface: this.carState.surface,
       region: this.lastReportedRegion,
       x: this.carState.x,
@@ -361,6 +358,144 @@ export class WorldEngine {
     }
   }
 
+  public static async createAsync(
+    options: WorldEngineOptions,
+    onProgress: (progress: number, statusText: string) => void,
+    isCancelled: () => boolean,
+  ): Promise<WorldEngine | null> {
+    const yieldTurn = () => new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+
+    onProgress(16, 'Initializing 3D renderer...');
+    await yieldTurn();
+    if (isCancelled()) return null;
+
+    const width = Math.max(1, options.container.clientWidth);
+    const height = Math.max(1, options.container.clientHeight);
+
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance',
+      stencil: false,
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    renderer.setSize(width, height);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    renderer.domElement.className = 'world-canvas';
+    options.container.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(54, width / height, 0.25, 700);
+
+    let envRenderTarget: THREE.WebGLRenderTarget | null = null;
+    let sound: SoundEngine | null = null;
+
+    const cleanupEarly = () => {
+      sound?.dispose();
+      disposeObjectTree(scene);
+      envRenderTarget?.dispose();
+      renderer.dispose();
+      if (renderer.domElement.parentElement === options.container) {
+        options.container.removeChild(renderer.domElement);
+      }
+    };
+
+    try {
+      onProgress(22, 'Preparing sky & lighting...');
+      await yieldTurn();
+      if (isCancelled()) {
+        cleanupEarly();
+        return null;
+      }
+
+      envRenderTarget = createDaylightEnvMap(renderer);
+      scene.environment = envRenderTarget.texture;
+      scene.environmentIntensity = 0.45;
+
+      const prefs = useGamePreferencesStore.getState();
+      const conditions = new Conditions(prefs.conditions, prefs.cycleSeconds);
+      const environment = createEnvironment(scene);
+
+      onProgress(32, 'Generating terrain & water...');
+      await yieldTurn();
+      if (isCancelled()) {
+        cleanupEarly();
+        return null;
+      }
+
+      const terrainWater = createTerrainAndWater(scene, environment.sky);
+      const regions = await buildWorldRegionsAsync(
+        scene,
+        (completed, total, regionName) => {
+          const pct = 36 + Math.round((completed / Math.max(1, total)) * 44);
+          onProgress(pct, `Building ${regionName}...`);
+        },
+        isCancelled,
+      );
+
+      if (!regions || isCancelled()) {
+        cleanupEarly();
+        return null;
+      }
+
+      onProgress(84, 'Adding wildlife & tire effects...');
+      await yieldTurn();
+      if (isCancelled()) {
+        cleanupEarly();
+        return null;
+      }
+
+      const ambientLife = createAmbientLife(scene);
+      const driftEffects = createDriftEffects(scene);
+      driftEffects.restoreMarks(prefs.driftMarks, performance.now() / 1000);
+      sound = new SoundEngine();
+      sound.setMuted(prefs.audioMuted);
+
+      const carSpec = CAR_MODELS.find((m) => m.id === prefs.carModel) ?? CAR_MODELS[0];
+      onProgress(90, `Preparing ${carSpec?.name ?? 'vehicle'}...`);
+      await yieldTurn();
+      if (isCancelled()) {
+        cleanupEarly();
+        return null;
+      }
+
+      const car = createCar(scene, prefs.carModel);
+
+      onProgress(95, 'Compiling shaders...');
+      await yieldTurn();
+      if (isCancelled()) {
+        cleanupEarly();
+        return null;
+      }
+
+      const engine = new WorldEngine(
+        options,
+        renderer,
+        scene,
+        camera,
+        envRenderTarget,
+        conditions,
+        environment,
+        terrainWater,
+        regions,
+        ambientLife,
+        driftEffects,
+        sound,
+        car,
+        prefs.carModel,
+        prefs.cameraMode,
+      );
+      engine.lastSavedMarkVersion = driftEffects.getMarkVersion();
+      onProgress(99, 'Rendering first frame...');
+      return engine;
+    } catch (err) {
+      cleanupEarly();
+      throw err;
+    }
+  }
+
   public setConditions(settings: DriveConditions): void {
     this.conditions.select(settings);
     const store = useGamePreferencesStore.getState();
@@ -391,6 +526,7 @@ export class WorldEngine {
     this.snapCamera();
     const region = getRegionAtExtended(this.carState.x, this.carState.z);
     this.lastReportedSpeed = 0;
+    this.lastReportedGear = this.carState.gear;
     this.lastReportedSurface = this.carState.surface;
     this.lastReportedRegion = region;
     this.lastReportedX = Math.round(this.carState.x);
@@ -398,6 +534,7 @@ export class WorldEngine {
     this.lastReportedHeading = Math.round(this.carState.heading * 20) / 20;
     this.onTelemetry({
       speedKmh: 0,
+      gear: this.carState.gear,
       surface: this.carState.surface,
       region,
       x: this.carState.x,
@@ -424,6 +561,7 @@ export class WorldEngine {
     this.snapCamera();
     const region = getRegionAtExtended(this.carState.x, this.carState.z);
     this.lastReportedSpeed = 0;
+    this.lastReportedGear = this.carState.gear;
     this.lastReportedSurface = this.carState.surface;
     this.lastReportedRegion = region;
     this.lastReportedX = Math.round(this.carState.x);
@@ -431,6 +569,7 @@ export class WorldEngine {
     this.lastReportedHeading = Math.round(this.carState.heading * 20) / 20;
     this.onTelemetry({
       speedKmh: 0,
+      gear: this.carState.gear,
       surface: this.carState.surface,
       region,
       x: this.carState.x,
@@ -445,13 +584,41 @@ export class WorldEngine {
     if (next) this.setCameraMode(next.id);
   }
 
+  private applyCameraProjectionDefaults(): void {
+    const isCockpit = this.cameraMode === 'cockpit';
+    this.camera.near = isCockpit ? 0.1 : 0.25;
+    this.camera.fov = isCockpit ? 72 : 54;
+    this.camera.updateProjectionMatrix();
+    if (!isCockpit) {
+      this.camera.up.set(0, 1, 0);
+    }
+  }
+
   public setCameraMode(mode: CameraMode): void {
     if (this.disposed || this.cameraMode === mode) return;
     this.cameraMode = mode;
     useGamePreferencesStore.getState().setCameraMode(mode);
     this.resetCameraOrbit();
+    this.applyCameraProjectionDefaults();
+    this.car.setCockpitView(mode === 'cockpit');
     this.snapCamera();
     this.onCameraModeChange(this.cameraMode);
+  }
+
+  public setPaused(paused: boolean): void {
+    if (this.disposed || this.paused === paused) return;
+    this.paused = paused;
+    this.sound.setHidden(paused || document.hidden);
+    if (paused) {
+      this.resetInputs();
+      if (this.rafId !== 0) {
+        cancelAnimationFrame(this.rafId);
+        this.rafId = 0;
+      }
+    } else if (!document.hidden && this.rafId === 0) {
+      this.lastTime = performance.now();
+      this.rafId = requestAnimationFrame(this.tick);
+    }
   }
 
   public toggleMute(): void {
@@ -465,6 +632,7 @@ export class WorldEngine {
     if (this.disposed || this.carModel === model) return;
     this.carModel = model;
     this.carProfile = getCarProfile(model);
+    this.sound.setEngineType(this.carProfile.engine);
     useGamePreferencesStore.getState().setCarModel(model);
     this.scene.remove(this.car.root);
     disposeObjectTree(this.car.root);
@@ -515,50 +683,14 @@ export class WorldEngine {
     if (isEditableElement(event.target)) return;
     this.sound.unlock();
 
-    if (event.ctrlKey && !event.altKey && !event.metaKey && !event.repeat) {
-      if (event.code === 'KeyZ') {
-        event.preventDefault();
-        const cur = this.conditions.settings.time;
-        const nextIdx = (TIME_MODE_ORDER.indexOf(cur) + 1) % TIME_MODE_ORDER.length;
-        const nextTime = TIME_MODE_ORDER[nextIdx] ?? 'cycle';
-        this.setConditions({ ...this.conditions.settings, time: nextTime });
-        return;
-      }
-      if (event.code === 'KeyX') {
-        event.preventDefault();
-        this.setConditions({
-          ...this.conditions.settings,
-          weather: !this.conditions.settings.weather,
-        });
-        return;
-      }
-    }
-
     if (!event.ctrlKey && !event.altKey && !event.metaKey) {
-      if (event.code === 'KeyR' && !event.repeat) {
-        this.resetCar();
-        return;
+      if (
+        this.updateKey(event.code, true) &&
+        (event.code === 'Space' || event.code.startsWith('Arrow'))
+      ) {
+        // Prevent Space from activating a focused HUD button and Arrows from scrolling
+        event.preventDefault();
       }
-      if (event.code === 'KeyC' && !event.repeat) {
-        this.toggleCameraMode();
-        return;
-      }
-      if (event.code === 'KeyM' && !event.repeat) {
-        this.toggleMute();
-        return;
-      }
-      if (event.code === 'KeyV' && !event.repeat) {
-        this.cycleCarModel();
-        return;
-      }
-    }
-
-    if (
-      this.updateKey(event.code, true) &&
-      (event.code === 'Space' || event.code.startsWith('Arrow'))
-    ) {
-      // Prevent Space from activating a focused HUD button and Arrows from scrolling
-      event.preventDefault();
     }
   };
 
@@ -627,14 +759,14 @@ export class WorldEngine {
 
   private readonly handleVisibilityChange = (): void => {
     if (this.disposed) return;
-    this.sound.setHidden(document.hidden);
+    this.sound.setHidden(this.paused || document.hidden);
     if (document.hidden) {
       this.resetInputs();
       if (this.rafId !== 0) {
         cancelAnimationFrame(this.rafId);
         this.rafId = 0;
       }
-    } else if (this.rafId === 0) {
+    } else if (!this.paused && this.rafId === 0) {
       this.lastTime = performance.now();
       this.rafId = requestAnimationFrame(this.tick);
     }
@@ -662,6 +794,17 @@ export class WorldEngine {
     this.car.frontLeftPivot.rotation.y = this.carState.steerAngle;
     this.car.frontRightPivot.rotation.y = this.carState.steerAngle;
     this.car.steerDriver(this.carState.steerAngle);
+    this.car.setCockpitView(this.cameraMode === 'cockpit');
+
+    const dashSpeedRatio = Math.min(
+      1,
+      (Math.abs(this.carState.speed) * 3.6) / (this.carProfile.maxSpeedKmh || 120),
+    );
+    const nightStrength = Math.max(0, this.conditions.light - 1);
+    this.car.setDashboardSpeed(dashSpeedRatio, nightStrength);
+
+    const headlightStrength = THREE.MathUtils.smoothstep(this.conditions.light, 0.78, 1.85);
+    this.car.setHeadlights(headlightStrength, this.carState.steerAngle);
     this.car.contactShadow.visible = this.carState.grounded;
 
     for (const wheel of this.car.wheels) {
@@ -714,6 +857,28 @@ export class WorldEngine {
   private computeDesiredCamera(): void {
     const carFx = -Math.sin(this.carState.heading);
     const carFz = -Math.cos(this.carState.heading);
+
+    if (this.cameraMode === 'cockpit') {
+      this.car.root.updateMatrixWorld();
+      const eyeX = -0.367;
+      const eyeY = this.car.cockpitEyeY + this.carState.suspensionY * 0.28;
+      const eyeZ = 0.08;
+      this.desiredCamPos.set(eyeX, eyeY, eyeZ).applyMatrix4(this.car.root.matrixWorld);
+
+      const yaw = THREE.MathUtils.clamp(this.orbitYaw, -1.15, 1.15);
+      const pitch =
+        -0.165 -
+        THREE.MathUtils.clamp(this.orbitPitch, -0.32, 0.36) +
+        this.carState.bodyPitch * 0.22;
+      const lx = -Math.sin(yaw) * Math.cos(pitch);
+      const ly = Math.sin(pitch);
+      const lz = -Math.cos(yaw) * Math.cos(pitch);
+      this.desiredLookAt
+        .set(eyeX + lx * 20, eyeY + ly * 20, eyeZ + lz * 20)
+        .applyMatrix4(this.car.root.matrixWorld);
+      this.cockpitUp.set(0, 1, 0).transformDirection(this.car.root.matrixWorld);
+      return;
+    }
 
     if (this.cameraMode === 'hood') {
       const cowlX = this.carState.x + carFx * 0.92;
@@ -807,17 +972,23 @@ export class WorldEngine {
     this.camPos.copy(this.desiredCamPos);
     this.camLookAt.copy(this.desiredLookAt);
     this.camera.position.copy(this.camPos);
+    if (this.cameraMode === 'cockpit') {
+      this.camera.up.copy(this.cockpitUp);
+    } else {
+      this.camera.up.set(0, 1, 0);
+    }
     this.camera.lookAt(this.camLookAt);
     // Apply a short, non-oscillating jolt after camera follow so it cannot
     // accumulate in the orbit or pull the camera through a tunnel wall.
     if (this.impactPulse > 0.001 && this.cameraMode !== 'overhead') {
-      this.camera.rotateX(-0.021 * this.impactPulse);
-      this.camera.rotateZ(this.carState.bodyRoll * this.impactPulse * 0.2);
+      const joltScale = this.cameraMode === 'cockpit' ? 0.22 : 1;
+      this.camera.rotateX(-0.021 * this.impactPulse * joltScale);
+      this.camera.rotateZ(this.carState.bodyRoll * this.impactPulse * 0.2 * joltScale);
     }
   }
 
   private readonly tick = (now: number): void => {
-    if (this.disposed) return;
+    if (this.disposed || this.paused) return;
 
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
     this.lastTime = now;
@@ -898,6 +1069,8 @@ export class WorldEngine {
         this.conditions.rain,
       ),
       this.carProfile.maxSpeedKmh,
+      this.carState.rpmRatio,
+      this.carState.isShifting,
     );
 
     // Gently recenter mouse-look behind the car after driving without dragging
@@ -914,34 +1087,45 @@ export class WorldEngine {
     this.computeDesiredCamera();
     const followRate = this.isDraggingCamera ? 24 : 10.5;
     const camFollow =
-      reducedMotion || this.cameraMode === 'hood' ? 1 : 1 - Math.exp(-followRate * dt);
+      reducedMotion || this.cameraMode === 'hood' || this.cameraMode === 'cockpit'
+        ? 1
+        : 1 - Math.exp(-followRate * dt);
     this.camPos.lerp(this.desiredCamPos, camFollow);
     this.camLookAt.lerp(this.desiredLookAt, camFollow);
     this.camera.position.copy(this.camPos);
+    if (this.cameraMode === 'cockpit') {
+      this.camera.up.copy(this.cockpitUp);
+    } else {
+      this.camera.up.set(0, 1, 0);
+    }
     this.camera.lookAt(this.camLookAt);
     // Apply a short, non-oscillating jolt after camera follow so it cannot
     // accumulate in the orbit or pull the camera through a tunnel wall.
     if (this.impactPulse > 0.001 && this.cameraMode !== 'overhead') {
-      this.camera.rotateX(-0.021 * this.impactPulse);
-      this.camera.rotateZ(this.carState.bodyRoll * this.impactPulse * 0.2);
+      const joltScale = this.cameraMode === 'cockpit' ? 0.22 : 1;
+      this.camera.rotateX(-0.021 * this.impactPulse * joltScale);
+      this.camera.rotateZ(this.carState.bodyRoll * this.impactPulse * 0.2 * joltScale);
     }
 
-    // Subtle dynamic FOV boost at high speed (chase-family & hood cameras)
+    // Subtle dynamic FOV boost at high speed (chase-family, hood & cockpit cameras)
     const speedRatio = Math.min(
       1,
       Math.abs(this.carState.speed) / (this.carProfile.maxSpeedKmh / 3.6),
     );
+    const baseFov = this.cameraMode === 'cockpit' ? 72 : 54;
     const fovBoost =
       this.cameraMode === 'overhead'
         ? 0
         : this.cameraMode === 'hood'
           ? 1.9
-          : this.getChasePreset().fovBoost;
+          : this.cameraMode === 'cockpit'
+            ? 2.2
+            : this.getChasePreset().fovBoost;
     const driftPulse =
       !reducedMotion && this.carState.driftIntensity > 0.6
         ? Math.min(0.6, (this.carState.driftIntensity - 0.6) * 1.5)
         : 0;
-    const targetFov = !reducedMotion ? 54 + speedRatio * fovBoost + driftPulse : 54;
+    const targetFov = !reducedMotion ? baseFov + speedRatio * fovBoost + driftPulse : baseFov;
     if (Math.abs(targetFov - this.camera.fov) > 0.02) {
       this.camera.fov += (targetFov - this.camera.fov) * (1 - Math.exp(-6 * dt));
       this.camera.updateProjectionMatrix();
@@ -957,6 +1141,7 @@ export class WorldEngine {
       const qh = Math.round(this.carState.heading * 20) / 20;
       if (
         speedKmh !== this.lastReportedSpeed ||
+        this.carState.gear !== this.lastReportedGear ||
         this.carState.surface !== this.lastReportedSurface ||
         region !== this.lastReportedRegion ||
         qx !== this.lastReportedX ||
@@ -964,6 +1149,7 @@ export class WorldEngine {
         qh !== this.lastReportedHeading
       ) {
         this.lastReportedSpeed = speedKmh;
+        this.lastReportedGear = this.carState.gear;
         this.lastReportedSurface = this.carState.surface;
         this.lastReportedRegion = region;
         this.lastReportedX = qx;
@@ -971,6 +1157,7 @@ export class WorldEngine {
         this.lastReportedHeading = qh;
         this.onTelemetry({
           speedKmh,
+          gear: this.carState.gear,
           surface: this.carState.surface,
           region,
           x: this.carState.x,

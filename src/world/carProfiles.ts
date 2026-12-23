@@ -8,6 +8,10 @@ export const BASELINE_PROFILE: CarProfile = {
   id: 'sport-coupe', // placeholder id; never matched directly
   name: 'Baseline',
   maxSpeedKmh: 120,
+  gearUpshiftNorms: [0.2, 0.42, 0.66, 0.86, 1.0],
+  shiftTimeSec: 0.09,
+  lowGearPull: 1.28,
+  topGearPull: 0.66,
   dragMul: {},
   gripMul: {},
   accelMul: 1,
@@ -27,6 +31,11 @@ export const CAR_PROFILES: Record<CarModelId, CarProfile> = {
     id: 'sport-coupe',
     name: 'Apex GT',
     maxSpeedKmh: 155,
+    // 6-speed close-ratio sport DCT
+    gearUpshiftNorms: [0.15, 0.3, 0.47, 0.65, 0.83, 1.0],
+    shiftTimeSec: 0.065,
+    lowGearPull: 1.38,
+    topGearPull: 0.56,
     // Tarmac king: aero downforce above 90 km/h; punishes leaving the road
     dragMul: { sand: 1.4, snow: 1.4, meadow: 1.15, shore: 1.1 },
     gripMul: { sand: 0.75, snow: 0.75, dirt: 0.9, meadow: 0.92 },
@@ -48,6 +57,11 @@ export const CAR_PROFILES: Record<CarModelId, CarProfile> = {
     id: 'rally-hatch',
     name: 'Alpine RS',
     maxSpeedKmh: 132,
+    // 5-speed short-ratio sequential rally box
+    gearUpshiftNorms: [0.17, 0.35, 0.56, 0.78, 1.0],
+    shiftTimeSec: 0.075,
+    lowGearPull: 1.42,
+    topGearPull: 0.64,
     // Rally anti-lag: keeps momentum through handbrake drifts, thrives on loose surfaces
     dragMul: { sand: 0.8, snow: 0.85, meadow: 0.8, shore: 1.0 },
     gripMul: { sand: 1.15, snow: 1.15, dirt: 1.2, cobblestone: 0.95 },
@@ -67,6 +81,11 @@ export const CAR_PROFILES: Record<CarModelId, CarProfile> = {
     id: 'roadster',
     name: 'Coastline Spider',
     maxSpeedKmh: 138,
+    // 5-speed grand touring manual
+    gearUpshiftNorms: [0.2, 0.41, 0.63, 0.83, 1.0],
+    shiftTimeSec: 0.11,
+    lowGearPull: 1.24,
+    topGearPull: 0.68,
     // Open-top agility: zero penalty on road surfaces, light body floats slightly
     dragMul: { meadow: 1.3, shore: 1.15 },
     gripMul: { road: 1.06, highway: 1.06, bridge: 1.06, cobblestone: 1.04, tunnel: 1.06 },
@@ -86,6 +105,11 @@ export const CAR_PROFILES: Record<CarModelId, CarProfile> = {
     id: 'offroad-4x4',
     name: 'Meadows Bronco',
     maxSpeedKmh: 108,
+    // 4-speed heavy-duty low-range crawler box
+    gearUpshiftNorms: [0.21, 0.46, 0.74, 1.0],
+    shiftTimeSec: 0.14,
+    lowGearPull: 1.52,
+    topGearPull: 0.72,
     // Low-range crawl: eats sand/snow/shore, climbs what others can't
     dragMul: { sand: 0.35, snow: 0.35, shore: 0.5, meadow: 0.7, dirt: 0.6 },
     gripMul: { sand: 1.25, snow: 1.25, shore: 1.2, dirt: 1.25, meadow: 1.1 },

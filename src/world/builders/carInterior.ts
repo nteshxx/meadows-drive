@@ -60,6 +60,7 @@ class Parts {
 function makeHead(parent: THREE.Group, mat: THREE.Material) {
   const p = new Parts();
   const shades = '#050506';
+  p.rod(skin, [0, -0.155, 0.018], [0, -0.027, 0], 0.067);
   p.shape(new THREE.SphereGeometry(1, 12, 10).scale(0.112, 0.145, 0.124), skin, [0, 0, -0.008]);
   p.oval(hair, [0, 0.048, 0.036], [0.12, 0.111, 0.105]);
   p.oval(hair, [0, 0.102, -0.022], [0.124, 0.064, 0.116], 0.1, 0, 0.13);
@@ -156,7 +157,48 @@ function arm(parent: THREE.Group, mat: THREE.Material, wheel: THREE.Mesh, side: 
   };
 }
 
-export function addInterior(body: THREE.Group, model: CarModelId) {
+export interface InteriorRig {
+  rise: number;
+  steer: (angle: number) => void;
+  setSpeedRatio: (ratio: number, nightStrength: number) => void;
+  setCockpitView: (enabled: boolean) => void;
+}
+
+function makeGaugeDial(
+  parent: THREE.Group,
+  x: number,
+  y: number,
+  z: number,
+  needleMat: THREE.MeshStandardMaterial,
+  tickMat: THREE.MeshStandardMaterial,
+  redTickMat: THREE.MeshStandardMaterial,
+): THREE.Group {
+  for (let i = 0; i <= 8; i++) {
+    const angle = ((120 - i * 30) * Math.PI) / 180;
+    const isMajor = i % 2 === 0;
+    const isRed = i >= 7;
+    const tick = new THREE.Mesh(
+      new THREE.BoxGeometry(isMajor ? 0.0034 : 0.0022, isMajor ? 0.01 : 0.0065, 0.002),
+      isRed ? redTickMat : tickMat,
+    );
+    const r = 0.039;
+    tick.position.set(x - Math.sin(angle) * r, y + Math.cos(angle) * r, z);
+    tick.rotation.z = angle;
+    parent.add(tick);
+  }
+
+  const pivot = new THREE.Group();
+  pivot.position.set(x, y, z + 0.0025);
+  const needle = new THREE.Mesh(new THREE.BoxGeometry(0.0042, 0.036, 0.0022), needleMat);
+  needle.position.set(0, 0.015, 0);
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.003, 10), tickMat);
+  cap.rotation.x = Math.PI / 2;
+  pivot.add(needle, cap);
+  parent.add(pivot);
+  return pivot;
+}
+
+export function addInterior(body: THREE.Group, model: CarModelId): InteriorRig {
   const roadster = model === 'roadster',
     suv = model === 'offroad-4x4',
     rally = model === 'rally-hatch';
@@ -210,11 +252,10 @@ export function addInterior(body: THREE.Group, model: CarModelId) {
   p.block('#46596a', [0, 0.718, -0.219], [0.172, 0.094, 0.012], 0.2);
   p.rod('#b4bec4', [0, 0.568, -0.02], [0, 0.712, -0.036], 0.013);
   p.oval(dark, [0, 0.723, -0.036], [0.032, 0.035, 0.036]);
-  p.oval(dark, [-0.367, 0.83, -0.392], [0.216, 0.094, 0.116]);
-  for (const x of [-0.442, -0.292]) {
-    p.rod('#98a9b0', [x, 0.835, -0.338], [x, 0.835, -0.299], 0.059);
-    p.rod('#132230', [x, 0.835, -0.301], [x, 0.835, -0.293], 0.051);
-    p.rod('#ff8154', [x, 0.835, -0.292], [x - 0.025, 0.858, -0.292], 0.004);
+  p.oval(dark, [-0.367, 0.85, -0.392], [0.216, 0.094, 0.116]);
+  for (const gx of [-0.442, -0.292]) {
+    p.rod('#98a9b0', [gx, 0.855, -0.338], [gx, 0.855, -0.299], 0.059);
+    p.rod('#132230', [gx, 0.855, -0.301], [gx, 0.855, -0.293], 0.051);
   }
   p.rod(dark, [-0.367, 0.759, -0.47], [-0.367, 0.843, -0.205], 0.04);
 
@@ -229,10 +270,47 @@ export function addInterior(body: THREE.Group, model: CarModelId) {
   p.oval(shirt, [x, 0.737, 0.167], [0.191, 0.266, 0.126], 0.16);
   p.oval(shirt, [x, 0.898, 0.192], [0.225, 0.087, 0.119]);
   p.rod('#113f50', [x, 0.943, 0.168], [x, 0.986, 0.154], 0.101, 0.084);
-  p.rod(skin, [x, 0.952, 0.157], [x, 1.08, 0.139], 0.067);
   p.block('#e6d8ae', [x, 0.812, 0.046], [0.02, 0.278, 0.014], 0.19);
   p.block('#242631', [x - 0.012, 0.783, 0.027], [0.047, 0.51, 0.022], 0.17, 0, 0.71);
   p.finish(interior, mat, 'Seats, dashboard and driver');
+
+  const dialTickMat = new THREE.MeshStandardMaterial({
+    color: '#dce8ef',
+    emissive: '#9bd8ff',
+    emissiveIntensity: 0.25,
+    roughness: 0.4,
+  });
+  const dialRedTickMat = new THREE.MeshStandardMaterial({
+    color: '#ff6b4a',
+    emissive: '#ff4f33',
+    emissiveIntensity: 0.35,
+    roughness: 0.4,
+  });
+  const dialNeedleMat = new THREE.MeshStandardMaterial({
+    color: '#ff7a4d',
+    emissive: '#ff6230',
+    emissiveIntensity: 0.45,
+    roughness: 0.3,
+  });
+  const tachNeedle = makeGaugeDial(
+    interior,
+    -0.442,
+    0.855,
+    -0.291,
+    dialNeedleMat,
+    dialTickMat,
+    dialRedTickMat,
+  );
+  const speedNeedle = makeGaugeDial(
+    interior,
+    -0.292,
+    0.855,
+    -0.291,
+    dialNeedleMat,
+    dialTickMat,
+    dialRedTickMat,
+  );
+
   const head = makeHead(interior, mat);
   head.position.set(x, 1.107, 0.139);
   const wheel = makeWheel(interior, mat);
@@ -244,6 +322,19 @@ export function addInterior(body: THREE.Group, model: CarModelId) {
     left();
     right();
   }
+  function setSpeedRatio(ratio: number, nightStrength: number) {
+    const clamped = Math.max(0, Math.min(1, ratio));
+    speedNeedle.rotation.z = ((120 - clamped * 240) * Math.PI) / 180;
+    const tachRatio = Math.min(1, 0.12 + clamped * 0.82);
+    tachNeedle.rotation.z = ((120 - tachRatio * 240) * Math.PI) / 180;
+    dialTickMat.emissiveIntensity = 0.22 + nightStrength * 0.75;
+    dialRedTickMat.emissiveIntensity = 0.32 + nightStrength * 0.85;
+    dialNeedleMat.emissiveIntensity = 0.42 + nightStrength * 0.95;
+  }
+  function setCockpitView(enabled: boolean) {
+    head.visible = !enabled;
+  }
   steer(0);
-  return steer;
+  setSpeedRatio(0, 0);
+  return { rise, steer, setSpeedRatio, setCockpitView };
 }
