@@ -8,6 +8,7 @@ import type {
   CarModelId,
   DriveConditions,
   DriveInput,
+  RaceTelemetry,
   RegionId,
   TelemetrySnapshot,
   WorldControlsApi,
@@ -75,6 +76,17 @@ export function App() {
     x: 18,
     z: 24,
     heading: 0,
+  });
+  const [raceTelemetry, setRaceTelemetry] = useState<RaceTelemetry>({
+    active: false,
+    lap: 0,
+    currentLapMs: 0,
+    lastLapMs: null,
+    bestLapMs: null,
+    lastSectorsMs: [null, null, null],
+    bestSectorsMs: [null, null, null],
+    currentSector: 1,
+    offTrack: false,
   });
 
   const cameraMode = useGamePreferencesStore((s) => s.cameraMode);
@@ -235,6 +247,7 @@ export function App() {
         <WorldCanvasComp
           key={retryCount}
           onTelemetry={setTelemetry}
+          onRaceTelemetry={setRaceTelemetry}
           onCameraModeChange={setCameraMode}
           onMuteChange={setAudioMuted}
           onCarModelChange={setCarModel}
@@ -251,6 +264,7 @@ export function App() {
           gear={telemetry.gear}
           surface={telemetry.surface}
           region={telemetry.region}
+          race={raceTelemetry}
           carX={telemetry.x}
           carZ={telemetry.z}
           carHeading={telemetry.heading}

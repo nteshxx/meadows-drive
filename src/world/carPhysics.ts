@@ -117,7 +117,9 @@ const SPAWN_ROAD_POOLS: RoadSpawnPoint[][] = ALL_ROAD_SPECS.filter(
     spec.id !== 'lake-wooden-pier' &&
     spec.id !== 'lake-plaza' &&
     spec.id !== 'desert-pyramid-ramp' &&
-    spec.id !== 'canyon-mesa-arch-ramp',
+    spec.id !== 'canyon-mesa-arch-ramp' &&
+    spec.id !== 'circuit-pit' &&
+    spec.id !== 'circuit-paddock-pass',
 )
   .map((spec) => {
     const pts: RoadSpawnPoint[] = [];
@@ -200,6 +202,7 @@ const SURFACE_DRAG: Partial<Record<CarState['surface'], number>> = {
 };
 
 const SURFACE_GRIP: Partial<Record<CarState['surface'], number>> = {
+  track: 1.09,
   sand: 0.86,
   snow: 0.78,
   shore: 0.72,

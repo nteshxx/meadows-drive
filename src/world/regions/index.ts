@@ -1,6 +1,7 @@
 import type * as THREE from 'three';
 import type { CircleCollider, RegionId, WallCollider } from '../../types/world';
 import { canyonRegion } from './canyon-region';
+import { circuitRegion } from './circuit-region';
 import { coastRegion } from './coast-region';
 import { deltaRegion } from './delta-region';
 import { desertRegion } from './desert-region';
@@ -24,6 +25,7 @@ export const REGION_LABELS: Record<RegionId, string> = {
   desert: 'Dune Desert',
   delta: 'Delta Village',
   canyon: 'Canyon Mesa',
+  circuit: 'Skyline Circuit',
 };
 
 const REGION_DEFINITIONS: readonly RegionDefinition[] = [
@@ -37,13 +39,20 @@ const REGION_DEFINITIONS: readonly RegionDefinition[] = [
   desertRegion,
   deltaRegion,
   canyonRegion,
+  circuitRegion,
   microLandmarksOverlay,
 ];
 
 export interface WorldRegionsRig {
   colliders: CircleCollider[];
   wallColliders: WallCollider[];
-  update: (elapsed: number, carX: number, carZ: number, reducedMotion: boolean) => void;
+  update: (
+    elapsed: number,
+    carX: number,
+    carZ: number,
+    reducedMotion: boolean,
+    nightStrength?: number,
+  ) => void;
 }
 
 export const REGION_COUNT = REGION_DEFINITIONS.length;
@@ -68,9 +77,9 @@ export function buildWorldRegions(scene: THREE.Scene): WorldRegionsRig {
   return {
     colliders,
     wallColliders,
-    update(elapsed, carX, carZ, reducedMotion) {
+    update(elapsed, carX, carZ, reducedMotion, nightStrength) {
       for (const fn of updaters) {
-        fn(elapsed, carX, carZ, reducedMotion);
+        fn(elapsed, carX, carZ, reducedMotion, nightStrength);
       }
     },
   };
@@ -108,9 +117,9 @@ export async function buildWorldRegionsAsync(
   return {
     colliders,
     wallColliders,
-    update(elapsed, carX, carZ, reducedMotion) {
+    update(elapsed, carX, carZ, reducedMotion, nightStrength) {
       for (const fn of updaters) {
-        fn(elapsed, carX, carZ, reducedMotion);
+        fn(elapsed, carX, carZ, reducedMotion, nightStrength);
       }
     },
   };

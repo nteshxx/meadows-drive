@@ -90,6 +90,7 @@ export interface GamePreferencesState {
   cycleSeconds: number;
   driftMarks: DriftMarkTuple[];
   desktopHelpVisible: boolean;
+  bestLapTimes: Partial<Record<CarModelId, number>>;
   setCarModel: (carModel: CarModelId) => void;
   setCameraMode: (cameraMode: CameraMode) => void;
   setAudioMuted: (audioMuted: boolean) => void;
@@ -98,6 +99,7 @@ export interface GamePreferencesState {
   setDriftMarks: (driftMarks: DriftMarkTuple[]) => void;
   clearDriftMarks: () => void;
   setDesktopHelpVisible: (visible: boolean) => void;
+  setBestLapTime: (carModel: CarModelId, lapMs: number) => void;
 }
 
 const urlOverrides = getUrlPreferenceOverrides();
@@ -115,6 +117,7 @@ export const useGamePreferencesStore = create<GamePreferencesState>()(
       cycleSeconds: 0,
       driftMarks: [],
       desktopHelpVisible: false,
+      bestLapTimes: {},
       setCarModel: (carModel) =>
         set(() => ({
           carModel: VALID_CARS.has(carModel) ? carModel : 'sport-coupe',
@@ -138,6 +141,12 @@ export const useGamePreferencesStore = create<GamePreferencesState>()(
         })),
       clearDriftMarks: () => set(() => ({ driftMarks: [] })),
       setDesktopHelpVisible: (desktopHelpVisible) => set(() => ({ desktopHelpVisible })),
+      setBestLapTime: (carModel, lapMs) =>
+        set((state) => {
+          const prev = state.bestLapTimes[carModel];
+          if (typeof prev === 'number' && prev <= lapMs) return state;
+          return { bestLapTimes: { ...state.bestLapTimes, [carModel]: lapMs } };
+        }),
     }),
     {
       name: 'meadows-drive-preferences-v1',
@@ -188,6 +197,15 @@ export const useGamePreferencesStore = create<GamePreferencesState>()(
               (item): item is DriftMarkTuple => Array.isArray(item) && item.length === 12,
             )
           : [];
+        const rawBestLaps: Partial<Record<CarModelId, number>> = {};
+        if (persisted.bestLapTimes && typeof persisted.bestLapTimes === 'object') {
+          for (const key of VALID_CARS) {
+            const val = (persisted.bestLapTimes as Record<string, unknown>)[key];
+            if (typeof val === 'number' && Number.isFinite(val) && val > 1000) {
+              rawBestLaps[key] = val;
+            }
+          }
+        }
         return {
           ...currentState,
           carModel: nextCar,
@@ -203,6 +221,7 @@ export const useGamePreferencesStore = create<GamePreferencesState>()(
             typeof persisted.desktopHelpVisible === 'boolean'
               ? persisted.desktopHelpVisible
               : currentState.desktopHelpVisible,
+          bestLapTimes: rawBestLaps,
         };
       },
     },

@@ -55,7 +55,7 @@ export function createEnvironment(scene: THREE.Scene): EnvironmentRig {
   sunLight.shadow.autoUpdate = false;
   sunLight.shadow.camera.near = 10;
   sunLight.shadow.camera.far = 185;
-  const shadowSpan = 52;
+  const shadowSpan = 42;
   const shadowTexelSize = (shadowSpan * 2) / 1024;
   sunLight.shadow.camera.left = -shadowSpan;
   sunLight.shadow.camera.right = shadowSpan;
@@ -189,12 +189,14 @@ export function createEnvironment(scene: THREE.Scene): EnvironmentRig {
         lastShadowX = Number.NaN;
       }
 
-      // Snap shadow frustum center to shadow texels to prevent shimmer and redundant redraws
-      const snappedX = Math.round(carX / shadowTexelSize) * shadowTexelSize;
-      const snappedZ = Math.round(carZ / shadowTexelSize) * shadowTexelSize;
+      // Snap shadow frustum center and throttle shadow-map redraws (~24 Hz while moving) to keep 60 FPS
+      const snapStep = shadowTexelSize * 4;
+      const snappedX = Math.round(carX / snapStep) * snapStep;
+      const snappedZ = Math.round(carZ / snapStep) * snapStep;
       const moved = snappedX !== lastShadowX || snappedZ !== lastShadowZ;
-      const shadowInterval = car.vx ** 2 + car.vz ** 2 > 0.04 ? 1 / 12 : 0.25;
-      if (moved || elapsed - lastShadowTime >= shadowInterval) {
+      const moving = car.vx * car.vx + car.vz * car.vz > 0.04;
+      const shadowInterval = moving ? 1 / 24 : 0.25;
+      if (elapsed - lastShadowTime >= shadowInterval) {
         sunLight.shadow.needsUpdate = true;
         lastShadowTime = elapsed;
       }

@@ -4,7 +4,13 @@ import type { CircleCollider, RegionId, WallCollider } from '../../types/world';
 interface RegionBuildResult {
   colliders: CircleCollider[];
   wallColliders?: WallCollider[];
-  update?: (elapsed: number, carX: number, carZ: number, reducedMotion: boolean) => void;
+  update?: (
+    elapsed: number,
+    carX: number,
+    carZ: number,
+    reducedMotion: boolean,
+    nightStrength?: number,
+  ) => void;
 }
 
 export interface RegionDefinition {

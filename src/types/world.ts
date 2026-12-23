@@ -8,11 +8,13 @@ export type RegionId =
   | 'snow'
   | 'desert'
   | 'delta'
-  | 'canyon';
+  | 'canyon'
+  | 'circuit';
 
 export type SurfaceType =
   | 'road'
   | 'highway'
+  | 'track'
   | 'bridge'
   | 'cobblestone'
   | 'meadow'
@@ -51,6 +53,18 @@ export interface TelemetrySnapshot {
   x: number;
   z: number;
   heading: number;
+}
+
+export interface RaceTelemetry {
+  active: boolean;
+  lap: number;
+  currentLapMs: number;
+  lastLapMs: number | null;
+  bestLapMs: number | null;
+  lastSectorsMs: readonly [number | null, number | null, number | null];
+  bestSectorsMs: readonly [number | null, number | null, number | null];
+  currentSector: 1 | 2 | 3;
+  offTrack: boolean;
 }
 
 export interface DriveInput {
@@ -222,6 +236,7 @@ export interface CarProfile {
 export interface WorldEngineOptions {
   container: HTMLElement;
   onTelemetry: (telemetry: TelemetrySnapshot) => void;
+  onRaceTelemetry?: (race: RaceTelemetry) => void;
   onCameraModeChange: (mode: CameraMode) => void;
   onMuteChange: (muted: boolean) => void;
   onCarModelChange?: (model: CarModelId) => void;

@@ -1,5 +1,10 @@
 import { useEffect, useRef } from 'react';
-import { ALL_ROAD_SPECS, PLAYABLE_RADIUS } from '../world/terrainMath';
+import {
+  ALL_ROAD_SPECS,
+  CIRCUIT_GRAVEL_TRAPS,
+  CIRCUIT_START_LINE,
+  PLAYABLE_RADIUS,
+} from '../world/terrainMath';
 
 interface MinimapCanvasProps {
   carX: number;
@@ -60,6 +65,9 @@ function renderStaticMapLayer(canvasSize: number): HTMLCanvasElement {
   fillBlob(-280, -270, 140, 130, '#6a4733'); // Canyon Mesa
   fillBlob(-210, 285, 115, 120, '#2a533c'); // Delta Village
   fillBlob(35, -245, 105, 85, '#3b4852'); // Alpine Mountains
+  for (const trap of CIRCUIT_GRAVEL_TRAPS) {
+    fillBlob(trap.x, trap.z, trap.radius, trap.radius, '#9e885a');
+  }
 
   // Road network splines
   ctx.lineCap = 'round';
@@ -80,6 +88,12 @@ function renderStaticMapLayer(canvasSize: number): HTMLCanvasElement {
     if (spec.surface === 'highway') {
       ctx.strokeStyle = '#cbd5e1';
       ctx.lineWidth = Math.max(2.5, canvasSize * 0.015);
+    } else if (spec.surface === 'track') {
+      ctx.strokeStyle = spec.id === 'circuit-pit' ? '#94a3b8' : '#e2e8f0';
+      ctx.lineWidth =
+        spec.id === 'circuit-pit'
+          ? Math.max(1.4, canvasSize * 0.008)
+          : Math.max(2.3, canvasSize * 0.013);
     } else if (spec.surface === 'dirt') {
       ctx.strokeStyle = '#e0b878';
       ctx.lineWidth = Math.max(1.4, canvasSize * 0.009);
@@ -95,6 +109,16 @@ function renderStaticMapLayer(canvasSize: number): HTMLCanvasElement {
     }
     ctx.stroke();
   }
+
+  // Skyline Circuit Start/Finish line marker
+  const sfX = toMapCoord(CIRCUIT_START_LINE.x, canvasSize);
+  const sfZ = toMapCoord(CIRCUIT_START_LINE.z, canvasSize);
+  ctx.strokeStyle = '#f5b942';
+  ctx.lineWidth = Math.max(2.0, canvasSize * 0.008);
+  ctx.beginPath();
+  ctx.moveTo(sfX, sfZ - canvasSize * 0.014);
+  ctx.lineTo(sfX, sfZ + canvasSize * 0.014);
+  ctx.stroke();
 
   ctx.restore();
 
@@ -118,20 +142,32 @@ export function MinimapCanvas({
 }: MinimapCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const bgRef = useRef<HTMLCanvasElement | null>(null);
+  const lastDrawPoseRef = useRef<{ x: number; z: number; h: number } | null>(null);
   const backingSize = size * 2;
   const zoom = followCar ? 2.5 : 1;
   const offscreenSize = Math.round(backingSize * zoom);
 
   useEffect(() => {
     bgRef.current = renderStaticMapLayer(offscreenSize);
+    lastDrawPoseRef.current = null;
   }, [offscreenSize]);
 
   useEffect(() => {
+    const prev = lastDrawPoseRef.current;
+    if (
+      prev &&
+      Math.abs(carX - prev.x) < 0.35 &&
+      Math.abs(carZ - prev.z) < 0.35 &&
+      Math.abs(carHeading - prev.h) < 0.01
+    ) {
+      return;
+    }
     const canvas = canvasRef.current;
     if (!canvas) return;
     if (!bgRef.current || bgRef.current.width !== offscreenSize) {
       bgRef.current = renderStaticMapLayer(offscreenSize);
     }
+    lastDrawPoseRef.current = { x: carX, z: carZ, h: carHeading };
     const bg = bgRef.current;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
