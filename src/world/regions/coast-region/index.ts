@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { CircleCollider, WallCollider } from '../../../types/world';
+import type { CircleCollider, RoadSample, WallCollider } from '../../../types/world';
 import {
   buildDriftwoodLogs,
   buildInstancedMesh,
@@ -12,26 +12,33 @@ import { addMergedMesh } from '../../shared/geometryMerge';
 import {
   addGuardrailAlongSamples,
   addSplineBridgeSupports,
+  type BranchParentSpec,
   buildInstancedDashes,
   collectDashedLineMatrices,
+  conformBranchRibbonToParents,
   createCurbGeometry,
   createRibbonGeometry,
   isCurbInsideRoad,
+  minDistSqToSamples,
+  trimBranchSamples,
 } from '../../shared/roadBuilder';
 import {
   COASTAL_LOOP_SAMPLES,
+  COASTAL_ROUNDABOUT_SAMPLES,
   createSeededRandom,
-  DELTA_ENTRY_SAMPLES,
   DESERT_ENTRY_SAMPLES,
+  DESERT_LOOP_SAMPLES,
   getRoadProximity,
   getTerrainHeight,
   isNearPoint,
   LIGHTHOUSE_HEADLAND,
   ROAD_HALF_WIDTH,
+  SEA_BRIDGE_SAMPLES,
   SOUTH_CONNECTOR_SAMPLES,
   WATER_LEVEL,
 } from '../../terrainMath';
 import type { RegionDefinition } from '../types';
+import { buildCoastalRoundabout } from './coastalRoundabout';
 import { createCoastLandmarks } from './landmarks';
 import { buildTurtleIsland } from './turtleIsland';
 
@@ -88,30 +95,63 @@ export const coastRegion: RegionDefinition = {
     const dashMatrices: THREE.Matrix4[] = [];
     const postMatrices: THREE.Matrix4[] = [];
 
-    roadGeos.push(
-      createRibbonGeometry(COASTAL_LOOP_SAMPLES, true, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, 0.03),
+    const coastalTrimmed = trimBranchSamples(
+      COASTAL_LOOP_SAMPLES,
+      ROAD_HALF_WIDTH,
+      undefined,
+      COASTAL_ROUNDABOUT_SAMPLES,
     );
+    const coastalGeo = createRibbonGeometry(
+      coastalTrimmed,
+      false,
+      -ROAD_HALF_WIDTH,
+      ROAD_HALF_WIDTH,
+      0.03,
+      6,
+    );
+    conformBranchRibbonToParents(
+      coastalGeo,
+      [
+        {
+          samples: COASTAL_ROUNDABOUT_SAMPLES,
+          closed: true,
+          halfWidth: 4.8,
+          yOffset: 0.032,
+        },
+      ] satisfies BranchParentSpec[],
+      2.6,
+    );
+    roadGeos.push(coastalGeo);
+
+    const roundaboutEdgeSq = (4.8 + 0.6) ** 2;
+    const skipInnerCurb = (a: RoadSample, b: RoadSample): boolean =>
+      isCurbInsideRoad(a, b, 1, ROAD_HALF_WIDTH, DESERT_ENTRY_SAMPLES, ROAD_HALF_WIDTH) ||
+      isCurbInsideRoad(a, b, 1, ROAD_HALF_WIDTH, SOUTH_CONNECTOR_SAMPLES, ROAD_HALF_WIDTH) ||
+      isCurbInsideRoad(a, b, 1, ROAD_HALF_WIDTH, COASTAL_ROUNDABOUT_SAMPLES, 4.8);
 
     curbGeos.push(
-      createCurbGeometry(COASTAL_LOOP_SAMPLES, true, ROAD_HALF_WIDTH, 1, 0.01),
+      createCurbGeometry(coastalTrimmed, false, ROAD_HALF_WIDTH, 1, 0.01, skipInnerCurb),
       createCurbGeometry(
-        COASTAL_LOOP_SAMPLES,
-        true,
+        coastalTrimmed,
+        false,
         ROAD_HALF_WIDTH,
         -1,
         0.01,
         (a, b) =>
           isCurbInsideRoad(a, b, -1, ROAD_HALF_WIDTH, DESERT_ENTRY_SAMPLES, ROAD_HALF_WIDTH) ||
-          isCurbInsideRoad(a, b, -1, ROAD_HALF_WIDTH, DELTA_ENTRY_SAMPLES, ROAD_HALF_WIDTH) ||
+          isCurbInsideRoad(a, b, -1, ROAD_HALF_WIDTH, COASTAL_ROUNDABOUT_SAMPLES, 4.8) ||
           isCurbInsideRoad(a, b, -1, ROAD_HALF_WIDTH, SOUTH_CONNECTOR_SAMPLES, ROAD_HALF_WIDTH) ||
           (!a.isBridge && !b.isBridge && a.z > 218 && Math.abs(a.x) > 22),
       ),
     );
 
-    collectDashedLineMatrices(dashMatrices, COASTAL_LOOP_SAMPLES, true);
+    collectDashedLineMatrices(dashMatrices, coastalTrimmed, false, {
+      skipSample: (mx, mz) =>
+        minDistSqToSamples(COASTAL_ROUNDABOUT_SAMPLES, mx, mz) < roundaboutEdgeSq,
+    });
     addSplineBridgeSupports(
       COASTAL_LOOP_SAMPLES,
-      true,
+      false,
       ROAD_HALF_WIDTH,
       slabGeos,
       slabGeos,
@@ -124,12 +164,123 @@ export const coastRegion: RegionDefinition = {
         railGeos,
         postMatrices,
         COASTAL_LOOP_SAMPLES,
-        true,
+        false,
         side * (ROAD_HALF_WIDTH + 0.25),
         (a, b) => a.isBridge && b.isBridge,
         wallColliders,
       );
     }
+
+    // Scenic Ocean Bridge: Coastal Roundabout → open-bay arc east of Sail Rock → around Turtle Island → Desert Loop
+    const seaBridgeSamples = trimBranchSamples(
+      SEA_BRIDGE_SAMPLES,
+      ROAD_HALF_WIDTH,
+      COASTAL_ROUNDABOUT_SAMPLES,
+      DESERT_LOOP_SAMPLES,
+    );
+    const seaBridgeGeo = createRibbonGeometry(
+      seaBridgeSamples,
+      false,
+      -ROAD_HALF_WIDTH,
+      ROAD_HALF_WIDTH,
+      0.03,
+      6,
+    );
+    conformBranchRibbonToParents(
+      seaBridgeGeo,
+      [
+        {
+          samples: COASTAL_ROUNDABOUT_SAMPLES,
+          closed: true,
+          halfWidth: 4.8,
+          yOffset: 0.032,
+        },
+        {
+          samples: DESERT_LOOP_SAMPLES,
+          closed: true,
+          halfWidth: ROAD_HALF_WIDTH,
+          yOffset: 0.0,
+        },
+      ] satisfies BranchParentSpec[],
+      2.6,
+    );
+    const seaBridgePos = seaBridgeGeo.attributes.position;
+    if (seaBridgePos) {
+      const coastalColor = new THREE.Color('#82878d');
+      const deckColor = new THREE.Color('#7f868d');
+      const desertDirt = new THREE.Color('#c9a265');
+      const mixed = new THREE.Color();
+      const colors = new Float32Array(seaBridgePos.count * 3);
+      for (let i = 0; i < seaBridgePos.count; i++) {
+        const vx = seaBridgePos.getX(i);
+        const vz = seaBridgePos.getZ(i);
+        const westBlend = THREE.MathUtils.smoothstep(vz, 234, 260);
+        const eastBlend = vx > 165 ? 1 - THREE.MathUtils.smoothstep(vz, 272, 304) : 0;
+        mixed.lerpColors(coastalColor, deckColor, westBlend);
+        mixed.lerp(desertDirt, eastBlend);
+        colors[i * 3] = mixed.r;
+        colors[i * 3 + 1] = mixed.g;
+        colors[i * 3 + 2] = mixed.b;
+      }
+      seaBridgeGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    }
+    const seaBridgeMesh = new THREE.Mesh(
+      seaBridgeGeo,
+      new THREE.MeshStandardMaterial({
+        color: '#ffffff',
+        vertexColors: true,
+        roughness: 0.9,
+        metalness: 0.04,
+        flatShading: true,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      }),
+    );
+    seaBridgeMesh.receiveShadow = true;
+    group.add(seaBridgeMesh);
+
+    const seaBridgeEndSq = (ROAD_HALF_WIDTH + 0.6) ** 2;
+    for (const side of [-1, 1] as const) {
+      curbGeos.push(
+        createCurbGeometry(
+          seaBridgeSamples,
+          false,
+          ROAD_HALF_WIDTH,
+          side,
+          0.01,
+          (a, b) =>
+            isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, COASTAL_ROUNDABOUT_SAMPLES, 4.8) ||
+            isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, DESERT_LOOP_SAMPLES, ROAD_HALF_WIDTH),
+        ),
+      );
+      addGuardrailAlongSamples(
+        railGeos,
+        postMatrices,
+        seaBridgeSamples,
+        false,
+        side * (ROAD_HALF_WIDTH + 0.25),
+        (a, b) => a.isBridge && b.isBridge,
+        wallColliders,
+      );
+    }
+
+    collectDashedLineMatrices(dashMatrices, seaBridgeSamples, false, {
+      skipSample: (mx, mz) =>
+        minDistSqToSamples(COASTAL_ROUNDABOUT_SAMPLES, mx, mz) < roundaboutEdgeSq ||
+        minDistSqToSamples(DESERT_LOOP_SAMPLES, mx, mz) < seaBridgeEndSq,
+    });
+    addSplineBridgeSupports(
+      seaBridgeSamples,
+      false,
+      ROAD_HALF_WIDTH,
+      slabGeos,
+      slabGeos,
+      undefined,
+      colliders,
+    );
+
+    buildCoastalRoundabout(group, colliders, roadMat, curbMat, dashMat, COASTAL_ROUNDABOUT_SAMPLES);
 
     addMergedMesh(group, roadGeos, roadMat, false);
     addMergedMesh(group, curbGeos, curbMat, false);

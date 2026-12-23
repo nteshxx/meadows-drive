@@ -90,7 +90,6 @@ export const CAR_PROFILES: Record<CarModelId, CarProfile> = {
     dragMul: { meadow: 1.3, shore: 1.15 },
     gripMul: {
       road: 1.06,
-      highway: 1.06,
       track: 1.06,
       bridge: 1.06,
       cobblestone: 1.04,

@@ -7,7 +7,7 @@ import {
   type PropPlacement,
   type RockPlacement,
 } from '../../shared/foliageFactory';
-import { addMergedMesh } from '../../shared/geometryMerge';
+import { addMergedMesh, pushTransformedGeometry } from '../../shared/geometryMerge';
 import {
   addGuardrailAlongSamples,
   addSplineBridgeSupports,
@@ -15,30 +15,172 @@ import {
   collectDashedLineMatrices,
   createCurbGeometry,
   createRibbonGeometry,
-  isCurbInsideRoad,
   minDistSqToSamples,
 } from '../../shared/roadBuilder';
 import {
-  CANYON_OVERLOOK_SAMPLES,
+  COLOSSAL_HILL_ROAD_SAMPLES,
   createSeededRandom,
+  EAST_CONNECTOR_SAMPLES,
   getRoadProximity,
   getTerrainHeight,
-  HIGHWAY_HALF_WIDTH,
-  HIGHWAY_RING_SAMPLES,
   HILL_TUNNEL_SAMPLES,
   isNearPoint,
   MOUNTAIN_BRIDGE_SAMPLES,
   MOUNTAIN_OVERLOOK,
   MOUNTAIN_SWITCHBACK_SAMPLES,
-  PINE_FOREST_LOOP_SAMPLES,
   ROAD_HALF_WIDTH,
-  TUNNEL_EAST_APPROACH_SAMPLES,
-  TUNNEL_WEST_APPROACH_SAMPLES,
   TUNNEL_Z,
   WATER_LEVEL,
 } from '../../terrainMath';
 import type { RegionDefinition } from '../types';
 import { createMountainLandmarks } from './landmarks';
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+/** Builds a wooden truss bridge along the elevated bridge segments of a spline. */
+function addWoodenTrussBridge(
+  group: THREE.Group,
+  samples: readonly RoadSample[],
+  halfWidth: number,
+  wallColliders: WallCollider[],
+): void {
+  const bridgeSamples = samples.filter((s) => s.isBridge);
+  if (bridgeSamples.length < 2) return;
+
+  const timberDarkMat = new THREE.MeshStandardMaterial({
+    color: '#634328',
+    roughness: 0.92,
+    flatShading: true,
+  });
+  const timberLightMat = new THREE.MeshStandardMaterial({
+    color: '#8a5d38',
+    roughness: 0.88,
+    flatShading: true,
+  });
+
+  const deckGeos: THREE.BufferGeometry[] = [];
+  const trussGeos: THREE.BufferGeometry[] = [];
+  const sideOffset = halfWidth + 0.35;
+  const trussHeight = 2.25;
+  const up = new THREE.Vector3(0, 1, 0);
+
+  const pushBeam = (
+    target: THREE.BufferGeometry[],
+    ax: number,
+    ay: number,
+    az: number,
+    bx: number,
+    by: number,
+    bz: number,
+    w: number,
+    h: number,
+  ) => {
+    const start = new THREE.Vector3(ax, ay, az);
+    const end = new THREE.Vector3(bx, by, bz);
+    const dir = end.clone().sub(start);
+    const len = dir.length();
+    if (len < 0.05) return;
+    const mid = start.clone().add(end).multiplyScalar(0.5);
+    const quat = new THREE.Quaternion().setFromUnitVectors(up, dir.normalize());
+    const mat = new THREE.Matrix4().compose(mid, quat, new THREE.Vector3(1, 1, 1));
+    pushTransformedGeometry(target, new THREE.BoxGeometry(w, len + 0.06, h), mat);
+  };
+
+  for (let i = 0; i < bridgeSamples.length - 1; i++) {
+    const a = bridgeSamples[i];
+    const b = bridgeSamples[i + 1];
+    if (!a || !b) continue;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const dz = b.z - a.z;
+    const hLen = Math.hypot(dx, dz) || 1;
+    const len3D = Math.hypot(hLen, dy);
+    const yaw = Math.atan2(dx, dz);
+    const pitch = -Math.atan2(dy, hLen);
+
+    // Timber underside deck & crossbeams
+    pushTransformedGeometry(
+      deckGeos,
+      new THREE.BoxGeometry(halfWidth * 2 + 1.1, 0.56, len3D + 0.14),
+      new THREE.Matrix4()
+        .makeTranslation((a.x + b.x) * 0.5, (a.y + b.y) * 0.5 - 0.3, (a.z + b.z) * 0.5)
+        .multiply(new THREE.Matrix4().makeRotationY(yaw))
+        .multiply(new THREE.Matrix4().makeRotationX(pitch)),
+    );
+
+    // Left & right top/bottom chords + diagonal Warren braces + wall colliders
+    for (const side of [-1, 1] as const) {
+      const ax = a.x + -a.tz * side * sideOffset;
+      const az = a.z + a.tx * side * sideOffset;
+      const bx = b.x + -b.tz * side * sideOffset;
+      const bz = b.z + b.tx * side * sideOffset;
+      pushBeam(trussGeos, ax, a.y + 0.18, az, bx, b.y + 0.18, bz, 0.24, 0.24);
+      pushBeam(trussGeos, ax, a.y + trussHeight, az, bx, b.y + trussHeight, bz, 0.26, 0.26);
+      wallColliders.push({
+        ax,
+        ay: a.y,
+        az,
+        bx,
+        by: b.y,
+        bz,
+        halfThickness: 0.22,
+        minYOffset: -0.4,
+        maxYOffset: trussHeight + 0.3,
+      });
+    }
+  }
+
+  // Vertical posts, diagonal cross-braces, and timber support bents every ~6m
+  let distAccum = 0;
+  let prevPost = bridgeSamples[0];
+  const placeBentAt = (s: RoadSample, isEnd: boolean) => {
+    for (const side of [-1, 1] as const) {
+      const px = s.x + -s.tz * side * sideOffset;
+      const pz = s.z + s.tx * side * sideOffset;
+      pushBeam(trussGeos, px, s.y + 0.08, pz, px, s.y + trussHeight + 0.1, pz, 0.24, 0.24);
+      const groundY = getTerrainHeight(px, pz);
+      if (s.y - groundY > 1.2) {
+        const legX = s.x + -s.tz * side * (halfWidth - 0.55);
+        const legZ = s.z + s.tx * side * (halfWidth - 0.55);
+        const legGroundY = getTerrainHeight(legX, legZ);
+        pushBeam(deckGeos, legX, legGroundY - 0.5, legZ, legX, s.y - 0.3, legZ, 0.48, 0.48);
+      }
+      if (prevPost && !isEnd) {
+        const qx = prevPost.x + -prevPost.tz * side * sideOffset;
+        const qz = prevPost.z + prevPost.tx * side * sideOffset;
+        pushBeam(trussGeos, qx, prevPost.y + 0.2, qz, px, s.y + trussHeight - 0.05, pz, 0.18, 0.18);
+        pushBeam(trussGeos, qx, prevPost.y + trussHeight - 0.05, qz, px, s.y + 0.2, pz, 0.18, 0.18);
+      }
+    }
+    if (prevPost && !isEnd) {
+      // Overhead timber portal tie beam at ends and mid-span
+      const lx = s.x + -s.tz * -sideOffset;
+      const lz = s.z + s.tx * -sideOffset;
+      const rx = s.x + -s.tz * sideOffset;
+      const rz = s.z + s.tx * sideOffset;
+      pushBeam(trussGeos, lx, s.y + trussHeight, lz, rx, s.y + trussHeight, rz, 0.22, 0.22);
+    }
+  };
+
+  if (prevPost) placeBentAt(prevPost, true);
+  for (let i = 1; i < bridgeSamples.length; i++) {
+    const curr = bridgeSamples[i];
+    const prev = bridgeSamples[i - 1];
+    if (!curr || !prev) continue;
+    distAccum += Math.hypot(curr.x - prev.x, curr.z - prev.z);
+    if (distAccum >= 6.0 || i === bridgeSamples.length - 1) {
+      distAccum = 0;
+      placeBentAt(curr, false);
+      prevPost = curr;
+    }
+  }
+
+  addMergedMesh(group, deckGeos, timberDarkMat, true, true);
+  addMergedMesh(group, trussGeos, timberLightMat, true, true);
+}
 
 export const mountainRegion: RegionDefinition = {
   id: 'mountains',
@@ -93,7 +235,7 @@ export const mountainRegion: RegionDefinition = {
     const dashMatrices: THREE.Matrix4[] = [];
     const postMatrices: THREE.Matrix4[] = [];
 
-    // Switchbacks roadbed, curbs (open at tunnel junction x=44,z=-212), dashes, and cliffside guardrails
+    // Switchbacks roadbed, curbs (curving continuously from the East tunnel portal), dashes, and cliffside guardrails
     roadGeos.push(
       createRibbonGeometry(
         MOUNTAIN_SWITCHBACK_SAMPLES,
@@ -104,12 +246,8 @@ export const mountainRegion: RegionDefinition = {
       ),
     );
     curbGeos.push(
-      createCurbGeometry(MOUNTAIN_SWITCHBACK_SAMPLES, false, ROAD_HALF_WIDTH, 1, 0.01, (a, b) =>
-        isCurbInsideRoad(a, b, 1, ROAD_HALF_WIDTH, CANYON_OVERLOOK_SAMPLES, ROAD_HALF_WIDTH),
-      ),
-      createCurbGeometry(MOUNTAIN_SWITCHBACK_SAMPLES, false, ROAD_HALF_WIDTH, -1, 0.01, (a, b) =>
-        isCurbInsideRoad(a, b, -1, ROAD_HALF_WIDTH, TUNNEL_EAST_APPROACH_SAMPLES, ROAD_HALF_WIDTH),
-      ),
+      createCurbGeometry(MOUNTAIN_SWITCHBACK_SAMPLES, false, ROAD_HALF_WIDTH, 1, 0.01),
+      createCurbGeometry(MOUNTAIN_SWITCHBACK_SAMPLES, false, ROAD_HALF_WIDTH, -1, 0.01),
     );
     collectDashedLineMatrices(dashMatrices, MOUNTAIN_SWITCHBACK_SAMPLES, false);
 
@@ -125,20 +263,81 @@ export const mountainRegion: RegionDefinition = {
       );
     }
 
-    // Elevated Mountain Overpass Bridge curving smoothly into the Grand Highway southbound outer lane
-    const hwyEdgeDistSq = (HIGHWAY_HALF_WIDTH + 0.15) ** 2;
-    const isBridgeCurbInsideHighway = (a: RoadSample, b: RoadSample, side: -1 | 1): boolean => {
+    // Paddock Pass Alpine Switchback → Colossal Northern Hill → Wooden Truss Bridge → Canyon Mesa Dirt Trail
+    const colossalHillSamples = COLOSSAL_HILL_ROAD_SAMPLES;
+    const colossalGeo = createRibbonGeometry(
+      colossalHillSamples,
+      false,
+      -ROAD_HALF_WIDTH,
+      ROAD_HALF_WIDTH,
+      0.03,
+      6,
+    );
+    const cPos = colossalGeo.attributes.position;
+    if (cPos) {
+      const roadColor = new THREE.Color('#767d85');
+      const woodDeckColor = new THREE.Color('#6f5034');
+      const vColor = new THREE.Color();
+      const colors = new Float32Array(cPos.count * 3);
+      for (let i = 0; i < cPos.count; i++) {
+        const vx = cPos.getX(i);
+        const bridgeBlend = smoothstep(-132, -137, vx) * (1 - smoothstep(-191, -196, vx));
+        vColor.copy(roadColor).lerp(woodDeckColor, bridgeBlend);
+        colors[i * 3] = vColor.r;
+        colors[i * 3 + 1] = vColor.g;
+        colors[i * 3 + 2] = vColor.b;
+      }
+      colossalGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    }
+    const colossalRoadMesh = new THREE.Mesh(
+      colossalGeo,
+      new THREE.MeshStandardMaterial({
+        color: '#ffffff',
+        vertexColors: true,
+        roughness: 0.9,
+        metalness: 0.03,
+        flatShading: true,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      }),
+    );
+    colossalRoadMesh.receiveShadow = true;
+    group.add(colossalRoadMesh);
+
+    const skipColossalCurb = (a: RoadSample, b: RoadSample): boolean => a.isBridge || b.isBridge;
+    curbGeos.push(
+      createCurbGeometry(colossalHillSamples, false, ROAD_HALF_WIDTH, 1, 0.01, skipColossalCurb),
+      createCurbGeometry(colossalHillSamples, false, ROAD_HALF_WIDTH, -1, 0.01, skipColossalCurb),
+    );
+    collectDashedLineMatrices(dashMatrices, colossalHillSamples, false);
+    for (const side of [-1, 1] as const) {
+      addGuardrailAlongSamples(
+        railGeos,
+        postMatrices,
+        colossalHillSamples,
+        false,
+        side * (ROAD_HALF_WIDTH + 0.25),
+        (a, b) => !a.isBridge && !b.isBridge && a.x > -134 && b.x > -134 && a.y > 2.2 && b.y > 2.2,
+        wallColliders,
+      );
+    }
+    addWoodenTrussBridge(group, colossalHillSamples, ROAD_HALF_WIDTH, wallColliders);
+
+    // Elevated Mountain Overpass Bridge curving smoothly into the East Connector road
+    const eastConnEdgeDistSq = (ROAD_HALF_WIDTH + 0.15) ** 2;
+    const isBridgeCurbInsideConnector = (a: RoadSample, b: RoadSample, side: -1 | 1): boolean => {
       const check = (s: RoadSample): boolean => {
         const cx = s.x + -s.tz * side * ROAD_HALF_WIDTH;
         const cz = s.z + s.tx * side * ROAD_HALF_WIDTH;
-        return minDistSqToSamples(HIGHWAY_RING_SAMPLES, cx, cz) < hwyEdgeDistSq;
+        return minDistSqToSamples(EAST_CONNECTOR_SAMPLES, cx, cz) < eastConnEdgeDistSq;
       };
       return check(a) || check(b);
     };
     const skipBridgeCurb =
       (side: -1 | 1) =>
       (a: RoadSample, b: RoadSample): boolean =>
-        isBridgeCurbInsideHighway(a, b, side);
+        isBridgeCurbInsideConnector(a, b, side);
 
     roadGeos.push(
       createRibbonGeometry(
@@ -168,7 +367,8 @@ export const mountainRegion: RegionDefinition = {
       ),
     );
     collectDashedLineMatrices(dashMatrices, MOUNTAIN_BRIDGE_SAMPLES, false, {
-      skipSample: (mx, mz) => minDistSqToSamples(HIGHWAY_RING_SAMPLES, mx, mz) < hwyEdgeDistSq,
+      skipSample: (mx, mz) =>
+        minDistSqToSamples(EAST_CONNECTOR_SAMPLES, mx, mz) < eastConnEdgeDistSq,
     });
     addSplineBridgeSupports(
       MOUNTAIN_BRIDGE_SAMPLES,
@@ -192,41 +392,20 @@ export const mountainRegion: RegionDefinition = {
       );
     }
 
-    // Tunnel approach ramps and interior tunnel roadbed (curbs & dashes clipped cleanly at loops)
-    const loopEdgeDistSq = (ROAD_HALF_WIDTH + 0.35) ** 2;
+    // Interior tunnel roadbed (curbs & dashes clipped cleanly)
     const tunnelParts: {
       samples: readonly RoadSample[];
       yOffset: number;
-      targetLoop?: readonly RoadSample[];
-    }[] = [
-      {
-        samples: TUNNEL_WEST_APPROACH_SAMPLES,
-        yOffset: 0.024,
-        targetLoop: PINE_FOREST_LOOP_SAMPLES,
-      },
-      { samples: HILL_TUNNEL_SAMPLES, yOffset: 0.028 },
-      {
-        samples: TUNNEL_EAST_APPROACH_SAMPLES,
-        yOffset: 0.024,
-        targetLoop: MOUNTAIN_SWITCHBACK_SAMPLES,
-      },
-    ];
+    }[] = [{ samples: HILL_TUNNEL_SAMPLES, yOffset: 0.028 }];
     for (const part of tunnelParts) {
       roadGeos.push(
         createRibbonGeometry(part.samples, false, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, part.yOffset),
       );
-      const skipCurb = (side: -1 | 1) => (a: RoadSample, b: RoadSample) =>
-        part.targetLoop
-          ? isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, part.targetLoop, ROAD_HALF_WIDTH)
-          : false;
       curbGeos.push(
-        createCurbGeometry(part.samples, false, ROAD_HALF_WIDTH, -1, 0.01, skipCurb(-1)),
-        createCurbGeometry(part.samples, false, ROAD_HALF_WIDTH, 1, 0.01, skipCurb(1)),
+        createCurbGeometry(part.samples, false, ROAD_HALF_WIDTH, -1, 0.01),
+        createCurbGeometry(part.samples, false, ROAD_HALF_WIDTH, 1, 0.01),
       );
-      collectDashedLineMatrices(dashMatrices, part.samples, false, {
-        skipSample: (mx, mz) =>
-          part.targetLoop ? minDistSqToSamples(part.targetLoop, mx, mz) < loopEdgeDistSq : false,
-      });
+      collectDashedLineMatrices(dashMatrices, part.samples, false);
     }
 
     addMergedMesh(group, roadGeos, roadMat, false);
@@ -248,10 +427,10 @@ export const mountainRegion: RegionDefinition = {
     const pinePlacements: PropPlacement[] = [];
     let attempts = 0;
 
-    while (pinePlacements.length < 75 && attempts < 1400) {
+    while (pinePlacements.length < 130 && attempts < 2600) {
       attempts++;
-      const x = -28 + rand() * 155;
-      const z = -302 + rand() * 140;
+      const x = -125 + rand() * 255;
+      const z = -420 + rand() * 258;
 
       // Keep tunnel portals and bore crest uncluttered near the entrance mouths
       if (Math.abs(z - TUNNEL_Z) < 11 && Math.abs(x) < 32) continue;
@@ -261,7 +440,7 @@ export const mountainRegion: RegionDefinition = {
       if (road.distance < road.halfWidth + 4.2) continue;
 
       const y = getTerrainHeight(x, z);
-      if (y < WATER_LEVEL + 0.6 || y > 13.5) continue;
+      if (y < WATER_LEVEL + 0.6 || y > 27) continue;
 
       let tooClose = false;
       for (const p of pinePlacements) {
@@ -337,6 +516,7 @@ export const mountainRegion: RegionDefinition = {
     // Landmarks (Hill Tunnel + Mountain Overlook)
     const landmarks = createMountainLandmarks(scene);
     colliders.push(...landmarks.colliders);
+    wallColliders.push(...landmarks.wallColliders);
 
     return {
       colliders,

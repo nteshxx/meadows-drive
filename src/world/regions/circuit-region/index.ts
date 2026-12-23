@@ -21,7 +21,6 @@ import {
   minDistSqToSamples,
 } from '../../shared/roadBuilder';
 import {
-  CIRCUIT_CONNECTOR_SAMPLES,
   CIRCUIT_HALF_WIDTH,
   CIRCUIT_LOOP_SAMPLES,
   CIRCUIT_PADDOCK_PASS_SAMPLES,
@@ -31,14 +30,17 @@ import {
   getCircuitGravelBlend,
   getRoadProximity,
   getTerrainHeight,
-  HIGHWAY_HALF_WIDTH,
-  HIGHWAY_RING_SAMPLES,
   ROAD_HALF_WIDTH,
   WATER_LEVEL,
   WINDMILL_POS,
 } from '../../terrainMath';
 import type { RegionDefinition } from '../types';
 import { createCircuitLandmarks } from './landmarks';
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
 
 /** Builds alternating red and white FIA apex kerbs along curved track sections. */
 function buildApexKerbs(group: THREE.Group, samples: readonly RoadSample[]): void {
@@ -58,6 +60,21 @@ function buildApexKerbs(group: THREE.Group, samples: readonly RoadSample[]): voi
     if (Math.abs(cross) < 0.011) continue;
 
     const side = cross > 0 ? 1 : -1;
+    if (
+      !a.isBridge &&
+      !b.isBridge &&
+      a.z > -150 &&
+      isCurbInsideRoad(
+        a,
+        b,
+        side,
+        CIRCUIT_HALF_WIDTH,
+        CIRCUIT_PADDOCK_PASS_SAMPLES,
+        ROAD_HALF_WIDTH + 0.9,
+      )
+    ) {
+      continue;
+    }
     const nx = -a.tz;
     const nz = a.tx;
     const segLen = Math.hypot(b.x - a.x, b.z - a.z);
@@ -126,8 +143,9 @@ export const circuitRegion: RegionDefinition = {
       polygonOffsetUnits: -1.1,
     });
     const roadMat = new THREE.MeshStandardMaterial({
-      color: '#7f868e',
-      roughness: 0.9,
+      color: '#ffffff',
+      vertexColors: true,
+      roughness: 0.88,
       metalness: 0.04,
       flatShading: true,
       polygonOffset: true,
@@ -187,12 +205,25 @@ export const circuitRegion: RegionDefinition = {
     group.add(trackMesh);
 
     const trackLines: THREE.BufferGeometry[] = [
-      createSolidStripeGeometry(
+      createCurbGeometry(
         CIRCUIT_LOOP_SAMPLES,
         true,
-        -(CIRCUIT_HALF_WIDTH - 0.3),
-        0.22,
+        CIRCUIT_HALF_WIDTH - 0.52,
+        -1,
         0.045,
+        (a, b) =>
+          !a.isBridge &&
+          !b.isBridge &&
+          a.z > -150 &&
+          isCurbInsideRoad(
+            a,
+            b,
+            -1,
+            CIRCUIT_HALF_WIDTH - 0.3,
+            CIRCUIT_PADDOCK_PASS_SAMPLES,
+            ROAD_HALF_WIDTH + 0.9,
+          ),
+        0.44,
       ),
       createSolidStripeGeometry(CIRCUIT_LOOP_SAMPLES, true, CIRCUIT_HALF_WIDTH - 0.3, 0.22, 0.045),
     ];
@@ -224,129 +255,80 @@ export const circuitRegion: RegionDefinition = {
     pitMesh.receiveShadow = true;
     group.add(pitMesh);
 
-    // ---- Highway Connector & Underpass Paddock Pass Road (both connect to Start Straight) ----
+    // ---- Underpass Paddock Pass Road (connects onto Start Straight) ----
     // Contiguous slice along T8 -> Start Straight -> T1 so branching never affects the z=-252 underpass
     const startStraightSpan = [
       ...CIRCUIT_LOOP_SAMPLES.slice(-22),
       ...CIRCUIT_LOOP_SAMPLES.slice(0, 55),
     ];
-    const connParents = [
-      {
-        samples: HIGHWAY_RING_SAMPLES,
-        closed: true,
-        halfWidth: HIGHWAY_HALF_WIDTH,
-        yOffset: 0.024,
-      },
-      {
-        samples: startStraightSpan,
-        closed: false,
-        halfWidth: CIRCUIT_HALF_WIDTH,
-        yOffset: 0.028,
-      },
-    ];
     const passParents = [
       {
-        samples: CIRCUIT_CONNECTOR_SAMPLES,
-        closed: false,
-        halfWidth: ROAD_HALF_WIDTH,
-        yOffset: 0.02,
-      },
-      {
         samples: startStraightSpan,
         closed: false,
         halfWidth: CIRCUIT_HALF_WIDTH,
         yOffset: 0.028,
       },
     ];
-    const roadGeos: THREE.BufferGeometry[] = [
-      conformBranchRibbonToParents(
-        createRibbonGeometry(
-          CIRCUIT_CONNECTOR_SAMPLES,
-          false,
-          -ROAD_HALF_WIDTH,
-          ROAD_HALF_WIDTH,
-          0.02,
-          2,
-        ),
-        connParents,
-        2.8,
+    const passGeo = conformBranchRibbonToParents(
+      createRibbonGeometry(
+        CIRCUIT_PADDOCK_PASS_SAMPLES,
+        false,
+        -ROAD_HALF_WIDTH,
+        ROAD_HALF_WIDTH,
+        0.028,
+        6,
       ),
-      conformBranchRibbonToParents(
-        createRibbonGeometry(
-          CIRCUIT_PADDOCK_PASS_SAMPLES,
-          false,
-          -ROAD_HALF_WIDTH,
-          ROAD_HALF_WIDTH,
-          0.02,
-          2,
-        ),
-        passParents,
-        2.8,
-      ),
-    ];
+      passParents,
+      2.8,
+    );
+    const pPos = passGeo.attributes.position;
+    if (pPos) {
+      const roadColor = new THREE.Color('#7f868e');
+      const tarmacColor = new THREE.Color('#3c424a');
+      const vColor = new THREE.Color();
+      const colors = new Float32Array(pPos.count * 3);
+      for (let i = 0; i < pPos.count; i++) {
+        const vz = pPos.getZ(i);
+        const blend = smoothstep(-162, -130, vz);
+        vColor.copy(roadColor).lerp(tarmacColor, blend);
+        colors[i * 3] = vColor.r;
+        colors[i * 3 + 1] = vColor.g;
+        colors[i * 3 + 2] = vColor.b;
+      }
+      passGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    }
+    const roadGeos: THREE.BufferGeometry[] = [passGeo];
     addMergedMesh(group, roadGeos, roadMat, false);
 
     const curbGeos: THREE.BufferGeometry[] = [];
     for (const side of [-1, 1] as const) {
       curbGeos.push(
         createCurbGeometry(
-          CIRCUIT_CONNECTOR_SAMPLES,
-          false,
-          ROAD_HALF_WIDTH,
-          side,
-          0.01,
-          (a, b) =>
-            isCurbInsideRoad(
-              a,
-              b,
-              side,
-              ROAD_HALF_WIDTH,
-              HIGHWAY_RING_SAMPLES,
-              HIGHWAY_HALF_WIDTH,
-            ) ||
-            isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, startStraightSpan, CIRCUIT_HALF_WIDTH) ||
-            isCurbInsideRoad(
-              a,
-              b,
-              side,
-              ROAD_HALF_WIDTH,
-              CIRCUIT_PIT_SAMPLES,
-              CIRCUIT_PIT_HALF_WIDTH,
-            ),
-        ),
-        createCurbGeometry(
           CIRCUIT_PADDOCK_PASS_SAMPLES,
           false,
           ROAD_HALF_WIDTH,
           side,
           0.01,
           (a, b) =>
+            (a.z + b.z) * 0.5 > -134 ||
             isCurbInsideRoad(
               a,
               b,
               side,
               ROAD_HALF_WIDTH,
-              CIRCUIT_CONNECTOR_SAMPLES,
-              ROAD_HALF_WIDTH,
-            ) ||
-            isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, startStraightSpan, CIRCUIT_HALF_WIDTH),
+              startStraightSpan,
+              CIRCUIT_HALF_WIDTH + 0.6,
+            ),
         ),
       );
     }
     addMergedMesh(group, curbGeos, curbMat, false);
 
-    const trackSkipDistSq = (CIRCUIT_HALF_WIDTH + 0.6) ** 2;
-    const hwySkipDistSq = (HIGHWAY_HALF_WIDTH + 0.6) ** 2;
+    const trackSkipDistSq = (CIRCUIT_HALF_WIDTH + 2.2) ** 2;
     const dashMatrices: THREE.Matrix4[] = [];
-    collectDashedLineMatrices(dashMatrices, CIRCUIT_CONNECTOR_SAMPLES, false, {
-      skipSample: (mx, mz) =>
-        minDistSqToSamples(startStraightSpan, mx, mz) < trackSkipDistSq ||
-        minDistSqToSamples(HIGHWAY_RING_SAMPLES, mx, mz) < hwySkipDistSq,
-    });
     collectDashedLineMatrices(dashMatrices, CIRCUIT_PADDOCK_PASS_SAMPLES, false, {
       skipSample: (mx, mz) =>
-        minDistSqToSamples(startStraightSpan, mx, mz) < trackSkipDistSq ||
-        minDistSqToSamples(CIRCUIT_CONNECTOR_SAMPLES, mx, mz) < (ROAD_HALF_WIDTH + 0.5) ** 2,
+        mz > -154 || minDistSqToSamples(startStraightSpan, mx, mz) < trackSkipDistSq,
     });
     const dashMesh = buildInstancedDashes(dashMatrices, yellowLineMat);
     if (dashMesh) group.add(dashMesh);
@@ -390,7 +372,7 @@ export const circuitRegion: RegionDefinition = {
     );
     if (postMesh) group.add(postMesh);
 
-    // ---- Trackside Landmarks (Start Gantry, Pit Garages, Grandstands, Tire Barriers, Floodlights) ----
+    // ---- Trackside Landmarks (Start Gantry, Pit Garages, Grandstands, Tire Barriers) ----
     const landmarks = createCircuitLandmarks(scene);
     colliders.push(...landmarks.colliders);
     wallColliders.push(...landmarks.wallColliders);
@@ -485,9 +467,6 @@ export const circuitRegion: RegionDefinition = {
     return {
       colliders,
       wallColliders,
-      update(_elapsed, carX, carZ, _reducedMotion, nightStrength = 0) {
-        landmarks.update(carX, carZ, nightStrength);
-      },
     };
   },
 };

@@ -14,8 +14,6 @@ import {
   createSeededRandom,
   getRoadProximity,
   getTerrainHeight,
-  HIGHWAY_HALF_WIDTH,
-  HIGHWAY_RING_SAMPLES,
   LAKE_VILLAGE_LOOP_SAMPLES,
   ROAD_BASE_Y,
   ROAD_HALF_WIDTH,
@@ -140,18 +138,10 @@ function addCobblestoneConnectorGeometry(
   plazaFillGeo.computeVertexNormals();
   plazaGeos.push(plazaFillGeo);
 
-  const straightMinX: Record<-1 | 1, number> = { '-1': 154.0, '1': 154.0 };
+  const straightMinX: Record<-1 | 1, number> = { '-1': 149.8, '1': 149.8 };
   const straightMaxX: Record<-1 | 1, number> = { '-1': 160.5, '1': 160.5 };
 
   const ends = [
-    {
-      kind: 'highway' as const,
-      samples: HIGHWAY_RING_SAMPLES,
-      filter: (a: { x: number }, b: { x: number }) => a.x > 130 && b.x > 130,
-      edgeOffset: -HIGHWAY_HALF_WIDTH,
-      dirToConnector: 1 as const,
-      innerOverlap: -0.45,
-    },
     {
       kind: 'village' as const,
       samples: LAKE_VILLAGE_LOOP_SAMPLES,
@@ -174,8 +164,7 @@ function addCobblestoneConnectorGeometry(
       const p3x = p0x + end.dirToConnector * flareLen;
       const p3z = side * ROAD_HALF_WIDTH;
 
-      if (end.kind === 'highway') straightMinX[side] = p3x;
-      else straightMaxX[side] = p3x;
+      straightMaxX[side] = p3x;
 
       const tanSign = Math.sign(-side * endPt.tz) || 1;
       const t0x = endPt.tx * tanSign;

@@ -16,7 +16,6 @@ import type { RegionDefinition } from './types';
 
 export const REGION_LABELS: Record<RegionId, string> = {
   meadows: 'Sunny Meadows',
-  highway: 'Grand Highway',
   coast: 'Coastal Loop',
   mountains: 'Alpine Switchbacks',
   'pine-forest': 'Pine Forest',

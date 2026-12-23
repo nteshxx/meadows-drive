@@ -20,6 +20,7 @@ import {
   EAST_LOOP_SAMPLES,
   getBridgeDeckY,
   ROAD_HALF_WIDTH,
+  SOUTH_CONNECTOR_SAMPLES,
   WEST_LOOP_SAMPLES,
 } from '../../terrainMath';
 
@@ -547,7 +548,9 @@ export function createRoads(scene: THREE.Scene): {
   const connectorOpeningZ = ROAD_HALF_WIDTH + 0.35;
   for (const cfg of loopConfigs) {
     const skipOuterSpur = (a: RoadSample, b: RoadSample): boolean =>
-      isCurbInsideRoad(a, b, -1, ROAD_HALF_WIDTH, COVERED_BRIDGE_SAMPLES, ROAD_HALF_WIDTH);
+      isCurbInsideRoad(a, b, -1, ROAD_HALF_WIDTH, COVERED_BRIDGE_SAMPLES, ROAD_HALF_WIDTH) ||
+      (cfg.isEastLoop &&
+        isCurbInsideRoad(a, b, -1, ROAD_HALF_WIDTH, SOUTH_CONNECTOR_SAMPLES, ROAD_HALF_WIDTH));
 
     curbReceiverGeos.push(
       createCurbGeometry(

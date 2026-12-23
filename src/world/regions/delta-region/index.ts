@@ -12,22 +12,23 @@ import {
   buildInstancedDashes,
   collectDashedLineMatrices,
   conformBranchRibbonToParents,
+  createCurbGeometry,
   createRibbonGeometry,
+  minDistSqToSamples,
   trimBranchSamples,
 } from '../../shared/roadBuilder';
 import {
-  COASTAL_LOOP_SAMPLES,
+  COASTAL_ROUNDABOUT,
+  COASTAL_ROUNDABOUT_SAMPLES,
   createSeededRandom,
   DELTA_ENTRY_SAMPLES,
   DELTA_LANDMARKS,
-  DELTA_LOOP_SAMPLES,
   DELTA_SNOW_LINK_SAMPLES,
   getDeltaBlend,
   getRoadProximity,
   getTerrainHeight,
   PLAYABLE_RADIUS,
   ROAD_HALF_WIDTH,
-  SNOW_LOOP_SAMPLES,
   WATER_LEVEL,
 } from '../../terrainMath';
 import type { RegionDefinition } from '../types';
@@ -689,79 +690,158 @@ export const deltaRegion: RegionDefinition = {
     const colliders: CircleCollider[] = [];
     const wallColliders: WallCollider[] = [];
 
-    const roadMat = new THREE.MeshStandardMaterial({
-      color: '#b7b1a4',
-      roughness: 0.92,
-      flatShading: true,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-    });
-    const dirtMat = new THREE.MeshStandardMaterial({
-      color: '#c9a265',
-      roughness: 0.95,
-      flatShading: true,
-      polygonOffset: true,
-      polygonOffsetFactor: 0,
-      polygonOffsetUnits: 0,
-    });
+    const entryTrimmed = trimBranchSamples(
+      DELTA_ENTRY_SAMPLES,
+      ROAD_HALF_WIDTH,
+      COASTAL_ROUNDABOUT_SAMPLES,
+    );
+    const entryGeo = createRibbonGeometry(
+      entryTrimmed,
+      false,
+      -ROAD_HALF_WIDTH,
+      ROAD_HALF_WIDTH,
+      0.03,
+      6,
+    );
+    conformBranchRibbonToParents(
+      entryGeo,
+      [
+        {
+          samples: COASTAL_ROUNDABOUT_SAMPLES,
+          closed: true,
+          halfWidth: COASTAL_ROUNDABOUT.halfWidth,
+          yOffset: 0.032,
+        },
+      ] satisfies BranchParentSpec[],
+      2.6,
+    );
+    const entryPos = entryGeo.attributes.position;
+    if (entryPos) {
+      const coastCol = new THREE.Color('#82878d');
+      const deltaCol = new THREE.Color('#b7b1a4');
+      const mixed = new THREE.Color();
+      const colors = new Float32Array(entryPos.count * 3);
+      for (let i = 0; i < entryPos.count; i++) {
+        const blend = THREE.MathUtils.smoothstep(entryPos.getZ(i), 224, 260);
+        mixed.lerpColors(coastCol, deltaCol, blend);
+        colors[i * 3] = mixed.r;
+        colors[i * 3 + 1] = mixed.g;
+        colors[i * 3 + 2] = mixed.b;
+      }
+      entryGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    }
+    const entryMesh = new THREE.Mesh(
+      entryGeo,
+      new THREE.MeshStandardMaterial({
+        color: '#ffffff',
+        vertexColors: true,
+        roughness: 0.91,
+        flatShading: true,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      }),
+    );
+    entryMesh.receiveShadow = true;
+    group.add(entryMesh);
 
-    for (const [samples, closed, mat, lift, parents] of [
-      [
-        trimBranchSamples(
-          DELTA_ENTRY_SAMPLES,
-          ROAD_HALF_WIDTH,
-          COASTAL_LOOP_SAMPLES,
-          DELTA_LOOP_SAMPLES,
-        ),
-        false,
-        roadMat,
-        0.025,
-        [
-          {
-            samples: COASTAL_LOOP_SAMPLES,
-            closed: true,
-            halfWidth: ROAD_HALF_WIDTH,
-            yOffset: 0.03,
-          },
-          { samples: DELTA_LOOP_SAMPLES, closed: true, halfWidth: ROAD_HALF_WIDTH, yOffset: 0.032 },
-        ] satisfies BranchParentSpec[],
-      ],
-      [DELTA_LOOP_SAMPLES, true, roadMat, 0.032, undefined],
-      [
-        trimBranchSamples(
+    const snowLinkGeo = createRibbonGeometry(
+      DELTA_SNOW_LINK_SAMPLES,
+      false,
+      -ROAD_HALF_WIDTH,
+      ROAD_HALF_WIDTH,
+      0.03,
+      4,
+    );
+    const linkPos = snowLinkGeo.attributes.position;
+    if (linkPos) {
+      const snowCol = new THREE.Color('#c7d5e3');
+      const deltaCol = new THREE.Color('#b7b1a4');
+      const mixed = new THREE.Color();
+      const colors = new Float32Array(linkPos.count * 3);
+      for (let i = 0; i < linkPos.count; i++) {
+        const blend = THREE.MathUtils.smoothstep(linkPos.getZ(i), 180, 255);
+        mixed.lerpColors(snowCol, deltaCol, blend);
+        colors[i * 3] = mixed.r;
+        colors[i * 3 + 1] = mixed.g;
+        colors[i * 3 + 2] = mixed.b;
+      }
+      snowLinkGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    }
+    const snowLinkMesh = new THREE.Mesh(
+      snowLinkGeo,
+      new THREE.MeshStandardMaterial({
+        color: '#ffffff',
+        vertexColors: true,
+        roughness: 0.91,
+        flatShading: true,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      }),
+    );
+    snowLinkMesh.receiveShadow = true;
+    group.add(snowLinkMesh);
+
+    // Snow road curbs from Frost Peak end through the underpass, tapering cleanly as snow transitions into Delta
+    const curbGeos: THREE.BufferGeometry[] = [];
+    for (const side of [-1, 1] as const) {
+      curbGeos.push(
+        createCurbGeometry(
           DELTA_SNOW_LINK_SAMPLES,
-          ROAD_HALF_WIDTH,
-          SNOW_LOOP_SAMPLES,
-          DELTA_LOOP_SAMPLES,
+          false,
+          side * ROAD_HALF_WIDTH,
+          side,
+          0.015,
+          (a, b) => a.isBridge || b.isBridge || a.z > 205 || b.z > 205,
         ),
-        false,
-        dirtMat,
-        0.012,
-        [
-          { samples: SNOW_LOOP_SAMPLES, closed: true, halfWidth: ROAD_HALF_WIDTH, yOffset: 0.04 },
-          { samples: DELTA_LOOP_SAMPLES, closed: true, halfWidth: ROAD_HALF_WIDTH, yOffset: 0.032 },
-        ] satisfies BranchParentSpec[],
-      ],
-    ] as const) {
-      const geo = createRibbonGeometry(
-        samples,
-        closed,
-        -ROAD_HALF_WIDTH,
-        ROAD_HALF_WIDTH,
-        lift,
-        parents ? 6 : 2,
       );
-      if (parents) conformBranchRibbonToParents(geo, parents);
-      const ribbon = new THREE.Mesh(geo, mat);
-      ribbon.receiveShadow = true;
-      group.add(ribbon);
+    }
+    const mergedCurbGeo = mergeAndDisposeGeometries(curbGeos);
+    if (mergedCurbGeo) {
+      const curbPos = mergedCurbGeo.attributes.position;
+      if (curbPos) {
+        const icyCurb = new THREE.Color('#e5eff8');
+        const stoneCurb = new THREE.Color('#b0a79a');
+        const curbMix = new THREE.Color();
+        const curbCols = new Float32Array(curbPos.count * 3);
+        for (let i = 0; i < curbPos.count; i++) {
+          const z = curbPos.getZ(i);
+          const blend = THREE.MathUtils.smoothstep(z, 168, 204);
+          curbMix.lerpColors(icyCurb, stoneCurb, blend);
+          curbCols[i * 3] = curbMix.r;
+          curbCols[i * 3 + 1] = curbMix.g;
+          curbCols[i * 3 + 2] = curbMix.b;
+          const sink = THREE.MathUtils.smoothstep(z, 196, 206) * 0.09;
+          if (sink > 0) curbPos.setY(i, curbPos.getY(i) - sink);
+        }
+        curbPos.needsUpdate = true;
+        mergedCurbGeo.setAttribute('color', new THREE.BufferAttribute(curbCols, 3));
+      }
+      const curbMesh = new THREE.Mesh(
+        mergedCurbGeo,
+        new THREE.MeshStandardMaterial({
+          color: '#ffffff',
+          vertexColors: true,
+          roughness: 0.9,
+          flatShading: true,
+        }),
+      );
+      curbMesh.receiveShadow = true;
+      group.add(curbMesh);
     }
 
     const dashMatrices: THREE.Matrix4[] = [];
-    collectDashedLineMatrices(dashMatrices, DELTA_LOOP_SAMPLES, true, {
+    collectDashedLineMatrices(dashMatrices, DELTA_SNOW_LINK_SAMPLES, false, {
       spacing: 5.4,
-      yOffset: 0.03,
+      yOffset: 0.032,
+    });
+    const roundaboutEdgeSq = (COASTAL_ROUNDABOUT.halfWidth + 0.8) ** 2;
+    collectDashedLineMatrices(dashMatrices, entryTrimmed, false, {
+      spacing: 5.4,
+      yOffset: 0.032,
+      skipSample: (mx, mz) =>
+        minDistSqToSamples(COASTAL_ROUNDABOUT_SAMPLES, mx, mz) < roundaboutEdgeSq,
     });
     const dashes = buildInstancedDashes(
       dashMatrices,
@@ -778,7 +858,7 @@ export const deltaRegion: RegionDefinition = {
     );
     if (dashes) group.add(dashes);
 
-    // Footbridge parapets along the delta loop stream crossings
+    // Footbridge parapets along the delta stream crossing
     const railGeos: THREE.BufferGeometry[] = [];
     const postMatrices: THREE.Matrix4[] = [];
     const railMat = new THREE.MeshStandardMaterial({
@@ -790,8 +870,8 @@ export const deltaRegion: RegionDefinition = {
       addGuardrailAlongSamples(
         railGeos,
         postMatrices,
-        DELTA_LOOP_SAMPLES,
-        true,
+        DELTA_SNOW_LINK_SAMPLES,
+        false,
         side * (ROAD_HALF_WIDTH + 0.25),
         (a, b) => a.isBridge && b.isBridge,
         wallColliders,
