@@ -13,40 +13,6 @@ import {
 interface CircuitLandmarksRig {
   colliders: CircleCollider[];
   wallColliders: WallCollider[];
-  update: (carX: number, carZ: number, nightStrength: number) => void;
-}
-
-function makeTrackSignTexture(
-  title: string,
-  subtitle?: string,
-  bg = '#141e26',
-  accent = '#f5b942',
-): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = accent;
-    ctx.fillRect(0, 0, canvas.width, 18);
-    ctx.fillRect(0, canvas.height - 18, canvas.width, 18);
-    ctx.fillStyle = '#f8fafc';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = 'bold 92px system-ui, -apple-system, sans-serif';
-    ctx.fillText(title, canvas.width * 0.5, subtitle ? 102 : 132);
-    if (subtitle) {
-      ctx.fillStyle = accent;
-      ctx.font = 'bold 42px system-ui, -apple-system, sans-serif';
-      ctx.fillText(subtitle, canvas.width * 0.5, 184);
-    }
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  return tex;
 }
 
 function makeBrakeBoardTexture(meters: string): THREE.CanvasTexture {
@@ -65,6 +31,86 @@ function makeBrakeBoardTexture(meters: string): THREE.CanvasTexture {
     ctx.textBaseline = 'middle';
     ctx.font = 'bold 54px system-ui, -apple-system, sans-serif';
     ctx.fillText(meters, 64, 66);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+interface BrandBannerSpec {
+  title: string;
+  subtitle: string;
+  bg: string;
+  accent: string;
+  fg: string;
+}
+
+const TRACK_BANNER_SPECS: readonly BrandBannerSpec[] = [
+  {
+    title: 'MEADOWS DRIVE',
+    subtitle: 'OFFICIAL ALPINE SERIES',
+    bg: '#152c4e',
+    accent: '#f5b942',
+    fg: '#ffffff',
+  },
+  {
+    title: 'SKYLINE CIRCUIT',
+    subtitle: 'GRAND PRIX MOTORSPORT',
+    bg: '#a31c24',
+    accent: '#ffffff',
+    fg: '#ffffff',
+  },
+  {
+    title: 'PINECREST FUEL',
+    subtitle: 'HIGH OCTANE PERFORMANCE',
+    bg: '#1c4d2e',
+    accent: '#f5d142',
+    fg: '#ffffff',
+  },
+  {
+    title: 'FROST PEAK TIRES',
+    subtitle: 'ALL-SEASON TRACK GRIP',
+    bg: '#1e3a5f',
+    accent: '#7dd3fc',
+    fg: '#ffffff',
+  },
+  {
+    title: 'CANYON TURBO',
+    subtitle: 'FORGED DRIVETRAIN',
+    bg: '#7c2d12',
+    accent: '#fbbf24',
+    fg: '#ffffff',
+  },
+  {
+    title: 'MEADOWS DRIVE',
+    subtitle: 'ENDORSED RACEWAY',
+    bg: '#1b242c',
+    accent: '#38bdf8',
+    fg: '#f8fafc',
+  },
+];
+
+function makeBrandBannerTexture(spec: BrandBannerSpec): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 96;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = spec.bg;
+    ctx.fillRect(0, 0, 512, 96);
+    ctx.fillStyle = spec.accent;
+    ctx.fillRect(0, 0, 512, 8);
+    ctx.fillRect(0, 88, 512, 8);
+    ctx.fillRect(14, 16, 10, 64);
+    ctx.fillRect(488, 16, 10, 64);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = spec.fg;
+    ctx.font = 'bold 34px system-ui, -apple-system, sans-serif';
+    ctx.fillText(spec.title, 256, 39);
+    ctx.fillStyle = spec.accent;
+    ctx.font = 'bold 16px system-ui, -apple-system, sans-serif';
+    ctx.fillText(spec.subtitle, 256, 69);
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -134,7 +180,29 @@ function makeGrandstand(
   return { group: stand, collider: { x, z, radius: 7.5 } };
 }
 
-/** Builds Skyline Circuit start/finish gantry, pit garages, race control tower, grandstands, tire barriers, brake boards, and floodlights. */
+function makeCheckeredFlagTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 160;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const cols = 8;
+    const rows = 5;
+    const cellW = canvas.width / cols;
+    const cellH = canvas.height / rows;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        ctx.fillStyle = (r + c) % 2 === 0 ? '#111827' : '#f8fafc';
+        ctx.fillRect(c * cellW, r * cellH, cellW, cellH);
+      }
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Builds Skyline Circuit start/finish side flag towers, pit garages, race control tower, grandstands, tire barriers, and brake boards. */
 export function createCircuitLandmarks(scene: THREE.Scene): CircuitLandmarksRig {
   const group = new THREE.Group();
   group.name = 'CircuitLandmarks';
@@ -169,19 +237,6 @@ export function createCircuitLandmarks(scene: THREE.Scene): CircuitLandmarksRig 
     color: '#d93829',
     roughness: 0.78,
     flatShading: true,
-  });
-  const goldMat = new THREE.MeshStandardMaterial({
-    color: '#fff6d6',
-    emissive: '#ffdf88',
-    emissiveIntensity: 0.15,
-    roughness: 0.35,
-    flatShading: true,
-  });
-  const pitStripMat = new THREE.MeshStandardMaterial({
-    color: '#fff4d4',
-    emissive: '#ffd573',
-    emissiveIntensity: 0.12,
-    roughness: 0.35,
   });
 
   // ---- Checkered Start/Finish Line & 8 Staggered Starting Grid Boxes ----
@@ -224,54 +279,72 @@ export function createCircuitLandmarks(scene: THREE.Scene): CircuitLandmarksRig 
   addMergedMesh(group, whiteTiles, whiteMat, false);
   addMergedMesh(group, blackTiles, darkMat, false);
 
-  // ---- Start/Finish Overhead Gantry with 5 Starting Lights ----
-  const gantry = new THREE.Group();
-  gantry.position.set(sx, ROAD_BASE_Y, sz);
+  // ---- Start/Finish Side Flag Towers with Twin Checkered Racing Flags (overhead sign board removed) ----
   const halfSpan = CIRCUIT_HALF_WIDTH + 1.35;
+  const flagMat = new THREE.MeshStandardMaterial({
+    map: makeCheckeredFlagTexture(),
+    roughness: 0.65,
+    side: THREE.DoubleSide,
+  });
+  const goldMat = new THREE.MeshStandardMaterial({
+    color: '#f5b942',
+    roughness: 0.35,
+    metalness: 0.6,
+    flatShading: true,
+  });
+  const flagGeo = new THREE.PlaneGeometry(2.3, 1.35, 8, 4);
+  const flagPos = flagGeo.attributes.position;
+  if (flagPos) {
+    for (let i = 0; i < flagPos.count; i++) {
+      const fx = flagPos.getX(i);
+      const u = (fx + 1.15) / 2.3;
+      flagPos.setZ(i, Math.sin(u * Math.PI * 2.2) * 0.14 * u);
+    }
+    flagPos.needsUpdate = true;
+    flagGeo.computeVertexNormals();
+  }
+
   for (const side of [-1, 1] as const) {
-    const tower = new THREE.Mesh(new THREE.BoxGeometry(0.65, 6.2, 0.65), steelMat);
-    tower.position.set(0, 3.1, side * halfSpan);
-    tower.castShadow = true;
-    gantry.add(tower);
-    colliders.push({ x: sx, z: sz + side * halfSpan, radius: 0.55 });
-  }
-  const spanLen = halfSpan * 2 + 0.65;
-  const beam = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1.35, spanLen), steelMat);
-  beam.position.set(0, 5.75, 0);
-  beam.castShadow = true;
-  gantry.add(beam);
+    const postGroup = new THREE.Group();
+    postGroup.position.set(sx, ROAD_BASE_Y, sz + side * halfSpan);
 
-  const gantryTex = makeTrackSignTexture('SKYLINE CIRCUIT', 'START / FINISH');
-  const signMat = new THREE.MeshStandardMaterial({
-    map: gantryTex,
-    emissive: '#ffffff',
-    emissiveMap: gantryTex,
-    emissiveIntensity: 0.15,
-    roughness: 0.45,
-    metalness: 0.08,
-  });
-  for (const faceX of [-0.46, 0.46]) {
-    const board = new THREE.Mesh(new THREE.PlaneGeometry(spanLen - 1.6, 1.15), signMat);
-    board.position.set(faceX, 5.75, 0);
-    board.rotation.y = faceX < 0 ? -Math.PI * 0.5 : Math.PI * 0.5;
-    gantry.add(board);
-  }
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.55, 0.95), wallMat);
+    plinth.position.set(0, 0.275, 0);
+    plinth.castShadow = true;
+    plinth.receiveShadow = true;
+    postGroup.add(plinth);
 
-  const redLightMat = new THREE.MeshStandardMaterial({
-    color: '#ff3b30',
-    emissive: '#ff2d20',
-    emissiveIntensity: 1.5,
-    roughness: 0.25,
-  });
-  for (let i = 0; i < 5; i++) {
-    const pod = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.52, 0.42), darkMat);
-    pod.position.set(-0.22, 4.92, -2.4 + i * 1.2);
-    gantry.add(pod);
-    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), redLightMat);
-    lamp.position.set(-0.38, 4.92, -2.4 + i * 1.2);
-    gantry.add(lamp);
+    const pylon = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 5.8, 8), steelMat);
+    pylon.position.set(0, 3.15, 0);
+    pylon.castShadow = true;
+    postGroup.add(pylon);
+
+    const finial = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), goldMat);
+    finial.position.set(0, 6.2, 0);
+    postGroup.add(finial);
+
+    // Twin crossed checkered flags mounted on each side pylon
+    for (const dir of [-1, 1] as const) {
+      const armPivot = new THREE.Group();
+      armPivot.position.set(0, 5.2, 0);
+      armPivot.rotation.set(dir * 0.36, dir * 0.28, -0.35);
+
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 2.75, 6), steelMat);
+      pole.position.set(0, 1.2, 0);
+      pole.castShadow = true;
+      armPivot.add(pole);
+
+      const flag = new THREE.Mesh(flagGeo, flagMat);
+      flag.position.set(1.12, 1.88, 0);
+      flag.castShadow = true;
+      armPivot.add(flag);
+
+      postGroup.add(armPivot);
+    }
+
+    group.add(postGroup);
+    colliders.push({ x: sx, z: sz + side * halfSpan, radius: 0.65 });
   }
-  group.add(gantry);
 
   // ---- Pit Wall Barrier between Main Straight (z=-118) and South Pit Lane (z=-104) ----
   const pitWall = new THREE.Mesh(new THREE.BoxGeometry(84, 1.05, 0.55), wallMat);
@@ -305,10 +378,6 @@ export function createCircuitLandmarks(scene: THREE.Scene): CircuitLandmarksRig 
   roofCap.castShadow = true;
   garageComplex.add(roofCap);
 
-  const pitCanopyLight = new THREE.Mesh(new THREE.BoxGeometry(50, 0.14, 0.35), pitStripMat);
-  pitCanopyLight.position.set(0, 4.28, -4.15);
-  garageComplex.add(pitCanopyLight);
-
   const bayColors = ['#d9483b', '#3b82b8', '#e69d38', '#48a856', '#d9483b', '#3b82b8'];
   for (let b = 0; b < 6; b++) {
     const bx = -20 + b * 8;
@@ -338,8 +407,6 @@ export function createCircuitLandmarks(scene: THREE.Scene): CircuitLandmarksRig 
 
   const towerGlassMat = new THREE.MeshStandardMaterial({
     color: '#235c7c',
-    emissive: '#1e4e6e',
-    emissiveIntensity: 0.45,
     roughness: 0.18,
     metalness: 0.6,
   });
@@ -450,112 +517,113 @@ export function createCircuitLandmarks(scene: THREE.Scene): CircuitLandmarksRig 
   placeBoardAtSample(210, 1, '100');
   placeBoardAtSample(218, 1, '50');
 
-  // ---- Trackside Floodlight Towers + Pooled Night Lights (avoids shader recompiles & excess PointLights) ----
-  const floodSpots: readonly [number, number, number][] = [
-    [232, -128.5, 0],
-    [292, -128.5, 0],
-    [354, -124, -Math.PI * 0.25],
-    [370, -162, -Math.PI * 0.5],
-    [348, -226, -Math.PI * 0.55],
-    [326, -284, -Math.PI * 0.75],
-    [248, -327, Math.PI],
-    [192, -304, Math.PI * 0.75],
-    [152, -206, Math.PI * 0.5],
-    [154, -146, Math.PI * 0.4],
-  ];
-  const poleGeos: THREE.BufferGeometry[] = [];
-  const headGeos: THREE.BufferGeometry[] = [];
+  // ---- Outer T7-T8 Trackside Concrete Safety Wall + Meadows Drive Endorsement & Sponsor Banners ----
+  const wallStartIdx = 233;
+  const wallEndIdx = 256;
+  const wallOffset = CIRCUIT_HALF_WIDTH + 1.35;
+  const barrierWalls: THREE.BufferGeometry[] = [];
+  const barrierCaps: THREE.BufferGeometry[] = [];
+  const bannerPosts: THREE.BufferGeometry[] = [];
+  const bannerBackings: THREE.BufferGeometry[] = [];
 
-  for (const [fx, fz, fyaw] of floodSpots) {
-    const baseY = getTerrainHeight(fx, fz);
+  for (let i = wallStartIdx; i < wallEndIdx; i++) {
+    const a = CIRCUIT_LOOP_SAMPLES[i];
+    const b = CIRCUIT_LOOP_SAMPLES[i + 1];
+    if (!a || !b) continue;
+    const ax = a.x + -a.tz * wallOffset;
+    const az = a.z + a.tx * wallOffset;
+    const bx = b.x + -b.tz * wallOffset;
+    const bz = b.z + b.tx * wallOffset;
+    const ay = getTerrainHeight(ax, az);
+    const by = getTerrainHeight(bx, bz);
+    const dx = bx - ax;
+    const dz = bz - az;
+    const horizLen = Math.hypot(dx, dz);
+    if (horizLen < 0.05) continue;
+    const yaw = Math.atan2(dx, dz);
+    const pitch = -Math.atan2(by - ay, horizLen);
+    const len3D = Math.hypot(horizLen, by - ay);
+    const midY = (ay + by) * 0.5;
+    const baseMat = new THREE.Matrix4()
+      .makeTranslation((ax + bx) * 0.5, midY, (az + bz) * 0.5)
+      .multiply(new THREE.Matrix4().makeRotationY(yaw))
+      .multiply(new THREE.Matrix4().makeRotationX(pitch));
+
     pushTransformedGeometry(
-      poleGeos,
-      new THREE.CylinderGeometry(0.18, 0.3, 11.5, 6),
-      new THREE.Matrix4().makeTranslation(fx, baseY + 5.7, fz),
+      barrierWalls,
+      new THREE.BoxGeometry(0.55, 1.15, len3D + 0.14).translate(0, 0.42, 0),
+      baseMat,
     );
-    const headMat = new THREE.Matrix4().makeRotationY(fyaw).setPosition(fx, baseY + 11.35, fz);
-    pushTransformedGeometry(headGeos, new THREE.BoxGeometry(2.6, 0.8, 0.5), headMat);
-    colliders.push({ x: fx, z: fz, radius: 0.45 });
-  }
-  addMergedMesh(group, poleGeos, steelMat, false);
-  addMergedMesh(group, headGeos, goldMat, false);
-
-  // Keep all 7 circuit area lights permanently visible (fade intensity only) so the entire track stays lit at night with zero shader recompiles
-  const circuitNightLights: THREE.PointLight[] = [];
-  const lightZones: readonly [number, number, number, number][] = [
-    [255, 11.5, -116, 108], // Main Straight, Start Gantry, Pit Lane & Grandstands
-    [356, 11.5, -154, 105], // T1 Hairpin & Gravel Trap
-    [334, 11.5, -242, 105], // T2-T3 Esses
-    [248, 13.5, -314, 112], // T4-T5 Summit Carousel & Gravel Trap
-    [166, 11.5, -206, 105], // T6-T7 Chicane & Back Straight descent
-    [166, 11.5, -142, 95], // T8 Final Sweeper & Paddock merge
-  ];
-  for (const [lx, ly, lz, dist] of lightZones) {
-    const lamp = new THREE.PointLight('#fff1d0', 0, dist, 1.2);
-    lamp.position.set(lx, ly, lz);
-    lamp.castShadow = false;
-    group.add(lamp);
-    circuitNightLights.push(lamp);
+    pushTransformedGeometry(
+      barrierCaps,
+      new THREE.BoxGeometry(0.62, 0.12, len3D + 0.14).translate(0, 1.02, 0),
+      baseMat,
+    );
+    wallColliders.push({
+      ax,
+      ay,
+      az,
+      bx,
+      by,
+      bz,
+      halfThickness: 0.34,
+      minYOffset: -0.2,
+      maxYOffset: 2.0,
+    });
   }
 
-  // Underpass ceiling strip lamps mounted flush to the bridge slab underside + single shared PointLight
-  let bridgeDeckSample = CIRCUIT_LOOP_SAMPLES.find((s) => s.isBridge);
-  let bestZDiff = Infinity;
-  for (const s of CIRCUIT_LOOP_SAMPLES) {
-    if (!s.isBridge) continue;
-    const diff = Math.abs(s.z - -252);
-    if (diff < bestZDiff) {
-      bestZDiff = diff;
-      bridgeDeckSample = s;
+  const bannerMaterials = TRACK_BANNER_SPECS.map(
+    (spec) =>
+      new THREE.MeshStandardMaterial({ map: makeBrandBannerTexture(spec), roughness: 0.55 }),
+  );
+  const bannerPlaneGeo = new THREE.PlaneGeometry(6.1, 0.86);
+  const bannerIndices = [234, 237, 240, 244, 247, 251, 254];
+  for (let idx = 0; idx < bannerIndices.length; idx++) {
+    const sIdx = bannerIndices[idx];
+    const s = sIdx !== undefined ? CIRCUIT_LOOP_SAMPLES[sIdx] : undefined;
+    const sNext = sIdx !== undefined ? CIRCUIT_LOOP_SAMPLES[sIdx + 1] : undefined;
+    if (!s || !sNext) continue;
+    const bx = s.x + -s.tz * wallOffset;
+    const bz = s.z + s.tx * wallOffset;
+    const by = getTerrainHeight(bx, bz);
+    const yaw = Math.atan2(sNext.x - s.x, sNext.z - s.z);
+    const mat = new THREE.Matrix4()
+      .makeTranslation(bx, by, bz)
+      .multiply(new THREE.Matrix4().makeRotationY(yaw));
+
+    pushTransformedGeometry(
+      bannerBackings,
+      new THREE.BoxGeometry(0.14, 0.92, 6.24).translate(0, 1.54, 0),
+      mat,
+    );
+    for (const pz of [-2.4, 2.4]) {
+      pushTransformedGeometry(
+        bannerPosts,
+        new THREE.BoxGeometry(0.14, 0.96, 0.14).translate(0, 1.48, pz),
+        mat,
+      );
+    }
+
+    const bannerMat = bannerMaterials[idx % bannerMaterials.length];
+    if (!bannerMat) continue;
+    for (const faceSign of [-1, 1] as const) {
+      const decal = new THREE.Mesh(bannerPlaneGeo, bannerMat);
+      const nx = Math.cos(yaw) * faceSign * 0.075;
+      const nz = -Math.sin(yaw) * faceSign * 0.075;
+      decal.position.set(bx + nx, by + 1.54, bz + nz);
+      decal.rotation.y = yaw + (faceSign > 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
+      group.add(decal);
     }
   }
-  const bridgeCenterX = bridgeDeckSample?.x ?? 173.2;
-  const bridgeDeckY = bridgeDeckSample?.y ?? 4.68;
-  // Underside slab is 0.52m thick centered at y - 0.30, so slab bottom sits at y - 0.56
-  const slabBottomY = bridgeDeckY - 0.56;
 
-  const underpassHousingGeos: THREE.BufferGeometry[] = [];
-  const underpassLanternGeos: THREE.BufferGeometry[] = [];
-  for (const offsetX of [-3.4, 3.4]) {
-    const ux = bridgeCenterX + offsetX;
-    pushTransformedGeometry(
-      underpassHousingGeos,
-      new THREE.BoxGeometry(1.9, 0.08, 0.56),
-      new THREE.Matrix4().makeTranslation(ux, slabBottomY - 0.01, -252),
-    );
-    pushTransformedGeometry(
-      underpassLanternGeos,
-      new THREE.BoxGeometry(1.65, 0.08, 0.38),
-      new THREE.Matrix4().makeTranslation(ux, slabBottomY - 0.07, -252),
-    );
-  }
-  addMergedMesh(group, underpassHousingGeos, darkMat, false);
-  addMergedMesh(group, underpassLanternGeos, pitStripMat, false);
-
-  const underpassLight = new THREE.PointLight('#ffcf7a', 0, 28, 1.45);
-  underpassLight.position.set(bridgeCenterX, slabBottomY - 1.15, -252);
-  underpassLight.castShadow = false;
-  group.add(underpassLight);
+  addMergedMesh(group, barrierWalls, wallMat, true, true);
+  addMergedMesh(group, barrierCaps, redMat, false, true);
+  addMergedMesh(group, bannerBackings, darkMat, true, true);
+  addMergedMesh(group, bannerPosts, steelMat, true, true);
 
   scene.add(group);
   return {
     colliders,
     wallColliders,
-    update(carX, carZ, nightStrength) {
-      const clampedNight = Math.max(0, Math.min(1, nightStrength));
-      goldMat.emissiveIntensity = 0.15 + clampedNight * 2.4;
-      pitStripMat.emissiveIntensity = 0.25 + clampedNight * 1.85;
-      signMat.emissiveIntensity = 0.15 + clampedNight * 0.95;
-      towerGlassMat.emissiveIntensity = 0.25 + clampedNight * 0.85;
-
-      const nearCircuit = carX > 90 && carZ < -30;
-      const stadiumIntensity = nearCircuit && clampedNight > 0.01 ? 74 * clampedNight : 0;
-      for (const lamp of circuitNightLights) {
-        lamp.intensity = stadiumIntensity;
-      }
-
-      const underpassDistSq = (carX - bridgeCenterX) ** 2 + (carZ + 252) ** 2;
-      underpassLight.intensity = underpassDistSq < 70 * 70 ? 6 + 12 * clampedNight : 0;
-    },
   };
 }

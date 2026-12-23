@@ -7,7 +7,6 @@ const SAMPLE_RATE = 22050;
 
 const HARD_SKID_SURFACES: ReadonlySet<SurfaceType> = new Set([
   'road',
-  'highway',
   'track',
   'bridge',
   'tunnel',

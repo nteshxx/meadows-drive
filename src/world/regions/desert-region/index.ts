@@ -23,11 +23,10 @@ import {
   DESERT_HIGHWAY_SAMPLES,
   DESERT_LANDMARKS,
   DESERT_LOOP_SAMPLES,
+  EAST_CONNECTOR_SAMPLES,
   getDesertBlend,
   getRoadProximity,
   getTerrainHeight,
-  HIGHWAY_HALF_WIDTH,
-  HIGHWAY_RING_SAMPLES,
   PLAYABLE_RADIUS,
   PYRAMID_RAMP_SAMPLES,
   ROAD_HALF_WIDTH,
@@ -980,7 +979,7 @@ export const desertRegion: RegionDefinition = {
       group.add(ribbon);
     }
 
-    const hwyEdgeDistSq = (HIGHWAY_HALF_WIDTH + 0.15) ** 2;
+    const eastConnEdgeDistSq = (ROAD_HALF_WIDTH + 0.15) ** 2;
     const dashMatrices: THREE.Matrix4[] = [];
     collectDashedLineMatrices(dashMatrices, DESERT_LOOP_SAMPLES, true, {
       spacing: 5.4,
@@ -989,7 +988,8 @@ export const desertRegion: RegionDefinition = {
     collectDashedLineMatrices(dashMatrices, DESERT_HIGHWAY_SAMPLES, false, {
       spacing: 5.4,
       yOffset: 0.03,
-      skipSample: (mx, mz) => minDistSqToSamples(HIGHWAY_RING_SAMPLES, mx, mz) < hwyEdgeDistSq,
+      skipSample: (mx, mz) =>
+        minDistSqToSamples(EAST_CONNECTOR_SAMPLES, mx, mz) < eastConnEdgeDistSq,
     });
     const dashes = buildInstancedDashes(
       dashMatrices,

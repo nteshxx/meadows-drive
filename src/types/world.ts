@@ -1,6 +1,5 @@
 export type RegionId =
   | 'meadows'
-  | 'highway'
   | 'coast'
   | 'mountains'
   | 'pine-forest'
@@ -13,7 +12,6 @@ export type RegionId =
 
 export type SurfaceType =
   | 'road'
-  | 'highway'
   | 'track'
   | 'bridge'
   | 'cobblestone'

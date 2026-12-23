@@ -1,310 +1,291 @@
 import * as THREE from 'three';
-import type { CircleCollider, WallCollider } from '../../../types/world';
+import type { CircleCollider, RoadSample } from '../../../types/world';
 import { buildInstancedMesh, buildRocks, type RockPlacement } from '../../shared/foliageFactory';
 import { addMergedMesh, pushTransformedGeometry } from '../../shared/geometryMerge';
 import {
-  addGuardrailAlongSamples,
-  type BranchParentSpec,
   buildInstancedDashes,
   collectDashedLineMatrices,
-  conformBranchRibbonToParents,
+  createCurbGeometry,
   createRibbonGeometry,
   isCurbInsideRoad,
-  trimBranchSamples,
+  minDistSqToSamples,
 } from '../../shared/roadBuilder';
 import {
-  CANYON_ENTRY_SAMPLES,
   CANYON_LANDMARKS,
   CANYON_LOOP_SAMPLES,
-  CANYON_OVERLOOK_SAMPLES,
   createSeededRandom,
   getCanyonBlend,
   getRoadProximity,
   getTerrainHeight,
-  MESA_ARCH_RAMP_SAMPLES,
-  MOUNTAIN_SWITCHBACK_SAMPLES,
-  PINE_FOREST_LOOP_SAMPLES,
   PLAYABLE_RADIUS,
   ROAD_HALF_WIDTH,
+  SNOW_COAST_BRIDGE_SAMPLES,
 } from '../../terrainMath';
 import type { RegionDefinition } from '../types';
 
-/** Mesa Arch: natural rock arch with drivable top ramp across the canyon rim. */
-function buildMesaArch(group: THREE.Group, colliders: CircleCollider[]): void {
-  const { mesaArch } = CANYON_LANDMARKS;
-  const rockMat = new THREE.MeshStandardMaterial({
-    color: '#c2996d',
-    roughness: 0.95,
-    flatShading: true,
-  });
-  const rockMat2 = new THREE.MeshStandardMaterial({
-    color: '#ad8056',
-    roughness: 0.95,
-    flatShading: true,
-  });
-  const legs: THREE.BufferGeometry[] = [];
-  const span: THREE.BufferGeometry[] = [];
-
-  // Sandstone arch under-slabs closely tracking every elevated bridge segment so rock never pokes through the road
-  const bridgeSamples = MESA_ARCH_RAMP_SAMPLES;
-  for (let i = 0; i < bridgeSamples.length - 1; i++) {
-    const a = bridgeSamples[i];
-    const b = bridgeSamples[i + 1];
-    if (!a || !b || (!a.isBridge && !b.isBridge)) continue;
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
-    const dz = b.z - a.z;
-    const hLen = Math.hypot(dx, dz) || 1;
-    const len3D = Math.hypot(hLen, dy);
-    const yaw = Math.atan2(dx, dz);
-    const pitch = -Math.atan2(dy, hLen);
-    pushTransformedGeometry(
-      span,
-      new THREE.BoxGeometry(6.3, 1.35, len3D + 0.35),
-      new THREE.Matrix4()
-        .makeTranslation((a.x + b.x) * 0.5, (a.y + b.y) * 0.5 - 0.72, (a.z + b.z) * 0.5)
-        .multiply(new THREE.Matrix4().makeRotationY(yaw))
-        .multiply(new THREE.Matrix4().makeRotationX(pitch)),
-    );
-  }
-
-  // Twin leaning sandstone pillars grounded cleanly beneath the arch haunches down to gorge floor (12.3 m)
-  const lx = mesaArch.x - 9.2;
-  const lz = mesaArch.z - 0.2;
-  const lTopY = 15.1;
-  const lGroundY = 11.4;
-  const lH = lTopY - lGroundY;
-  pushTransformedGeometry(
-    legs,
-    new THREE.CylinderGeometry(2.1, 3.1, lH, 7).translate(0, lH * 0.5, 0),
-    new THREE.Matrix4()
-      .makeTranslation(lx, lGroundY, lz)
-      .multiply(new THREE.Matrix4().makeRotationZ(-0.1)),
-  );
-
-  const rx = mesaArch.x + 9.2;
-  const rz = mesaArch.z + 0.4;
-  const rTopY = 14.3;
-  const rGroundY = 11.0;
-  const rH = rTopY - rGroundY;
-  pushTransformedGeometry(
-    legs,
-    new THREE.CylinderGeometry(2.1, 3.0, rH, 7).translate(0, rH * 0.5, 0),
-    new THREE.Matrix4()
-      .makeTranslation(rx, rGroundY, rz)
-      .multiply(new THREE.Matrix4().makeRotationZ(0.1)),
-  );
-
-  // Eroded sandstone strata collars at the gorge base & flanking hoodoo spires outside the guardrails
-  pushTransformedGeometry(
-    span,
-    new THREE.CylinderGeometry(3.2, 4.1, 1.6, 7).translate(0, 0.8, 0),
-    new THREE.Matrix4().makeTranslation(lx, 12.1, lz - 3.6),
-  );
-  pushTransformedGeometry(
-    span,
-    new THREE.CylinderGeometry(3.1, 4.0, 1.6, 7).translate(0, 0.8, 0),
-    new THREE.Matrix4().makeTranslation(rx, 11.8, rz + 3.6),
-  );
-  for (const [sx, sz, h] of [
-    [mesaArch.x - 1.2, mesaArch.z - 5.2, 3.8],
-    [mesaArch.x + 1.8, mesaArch.z + 5.2, 3.4],
-  ] as const) {
-    const sy = mesaArch.baseY + 0.8;
-    pushTransformedGeometry(
-      legs,
-      new THREE.ConeGeometry(1.6, h, 6).translate(0, h * 0.5, 0),
-      new THREE.Matrix4().makeTranslation(sx, sy, sz),
-    );
-  }
-
-  addMergedMesh(group, legs, rockMat, true, true);
-  addMergedMesh(group, span, rockMat2, true, true);
-  colliders.push(
-    { x: lx, z: lz - 3.6, radius: 3.1, minY: 11.5, maxY: 13.8 },
-    { x: rx, z: rz + 3.6, radius: 3.0, minY: 11.2, maxY: 13.5 },
-  );
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
 }
 
-/** Mining outpost: corrugated sheds on stone plinths, timber water tower, and aligned copper-ore carts. */
-function buildOutpost(group: THREE.Group, colliders: CircleCollider[]): void {
-  const { outpost } = CANYON_LANDMARKS;
-  const shedMat = new THREE.MeshStandardMaterial({
-    color: '#8f9aa3',
-    roughness: 0.85,
-    flatShading: true,
-  });
-  const roofMat = new THREE.MeshStandardMaterial({
-    color: '#5f6a73',
-    roughness: 0.8,
-    flatShading: true,
-  });
-  const woodMat = new THREE.MeshStandardMaterial({
-    color: '#7c5b3e',
-    roughness: 0.9,
-    flatShading: true,
-  });
-  const plinthMat = new THREE.MeshStandardMaterial({
-    color: '#9e7d5a',
-    roughness: 0.94,
-    flatShading: true,
-  });
-  const windowMat = new THREE.MeshStandardMaterial({
-    color: '#ffe8a3',
-    emissive: '#ffcf6e',
-    emissiveIntensity: 0.65,
-    roughness: 0.25,
-    flatShading: true,
-  });
-  const oreMat = new THREE.MeshStandardMaterial({
-    color: '#e69842',
-    emissive: '#b5631c',
-    emissiveIntensity: 0.25,
-    roughness: 0.5,
-    metalness: 0.35,
-    flatShading: true,
-  });
-  const sheds: THREE.BufferGeometry[] = [];
-  const roofs: THREE.BufferGeometry[] = [];
-  const wood: THREE.BufferGeometry[] = [];
-  const plinths: THREE.BufferGeometry[] = [];
-  const windows: THREE.BufferGeometry[] = [];
-  const ore: THREE.BufferGeometry[] = [];
+/** Returns an indexed/non-indexed stratified low-poly canyon sandstone color for height `y`. */
+function sampleStrataColor(y: number, jitter: number): THREE.Color {
+  const band = Math.sin(y * 0.95) * 0.5 + 0.5;
+  const strataA = new THREE.Color('#974a2f');
+  const strataB = new THREE.Color('#c27147');
+  const strataC = new THREE.Color('#da9660');
+  const col = strataA.clone().lerp(strataB, band);
+  if (band > 0.65) {
+    col.lerp(strataC, (band - 0.65) / 0.35);
+  }
+  col.offsetHSL(0, jitter * 0.04, jitter * 0.06);
+  return col;
+}
 
-  const campYaw = 0.08;
-  const shedSpecs = [
-    { x: outpost.x - 8.8, z: outpost.z - 0.8 },
-    { x: outpost.x, z: outpost.z },
-    { x: outpost.x + 8.8, z: outpost.z + 0.8 },
-  ] as const;
-
-  for (const spec of shedSpecs) {
-    const sx = spec.x;
-    const sz = spec.z;
-    if (getRoadProximity(sx, sz).distance < ROAD_HALF_WIDTH + 6.0) continue;
-    const cornerYs = [
-      getTerrainHeight(sx, sz),
-      getTerrainHeight(sx - 2.8, sz - 2.4),
-      getTerrainHeight(sx + 2.8, sz - 2.4),
-      getTerrainHeight(sx - 2.8, sz + 3.6),
-      getTerrainHeight(sx + 2.8, sz + 3.6),
-    ];
-    const yMin = Math.min(...cornerYs);
-    const yMax = Math.max(...cornerYs);
-    const floorY = yMax + 0.08;
-    const skirtH = floorY - (yMin - 0.8);
-    const baseMat = new THREE.Matrix4()
-      .makeTranslation(sx, floorY, sz)
-      .multiply(new THREE.Matrix4().makeRotationY(-campYaw));
-    const pushLocal = (bucket: THREE.BufferGeometry[], geo: THREE.BufferGeometry) => {
-      pushTransformedGeometry(bucket, geo, baseMat);
-      geo.dispose();
-    };
-
-    pushLocal(plinths, new THREE.BoxGeometry(6.2, skirtH, 6.8).translate(0, -skirtH * 0.5, 0.5));
-    pushLocal(sheds, new THREE.BoxGeometry(5.6, 3.0, 4.6).translate(0, 1.5, 0));
-    pushLocal(
-      roofs,
-      new THREE.CylinderGeometry(0, 4.4, 1.9, 4).rotateY(Math.PI / 4).translate(0, 3.9, 0),
-    );
-    pushLocal(roofs, new THREE.BoxGeometry(5.4, 0.16, 1.6).rotateX(0.18).translate(0, 2.5, 3.0));
-    for (const px of [-2.3, 2.3]) {
-      pushLocal(wood, new THREE.CylinderGeometry(0.1, 0.12, 2.4, 5).translate(px, 1.2, 3.55));
+/** Applies flat-faceted geological strata vertex colors to a rock BufferGeometry. */
+function applyStrataColors(geo: THREE.BufferGeometry, seed: number): THREE.BufferGeometry {
+  const nonIndexed = geo.index ? geo.toNonIndexed() : geo;
+  nonIndexed.computeVertexNormals();
+  const pos = nonIndexed.attributes.position;
+  if (!pos) return nonIndexed;
+  const rand = createSeededRandom(seed);
+  const colors = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i += 3) {
+    const avgY = ((pos.getY(i) ?? 0) + (pos.getY(i + 1) ?? 0) + (pos.getY(i + 2) ?? 0)) / 3;
+    const col = sampleStrataColor(avgY, (rand() - 0.5) * 0.9);
+    for (let v = 0; v < 3; v++) {
+      colors[(i + v) * 3] = col.r;
+      colors[(i + v) * 3 + 1] = col.g;
+      colors[(i + v) * 3 + 2] = col.b;
     }
-    pushLocal(windows, new THREE.BoxGeometry(1.1, 0.78, 0.1).translate(-1.3, 1.65, 2.33));
-    pushLocal(windows, new THREE.BoxGeometry(1.1, 0.78, 0.1).translate(1.3, 1.65, 2.33));
-    colliders.push({ x: sx, z: sz, radius: 3.6, minY: yMin - 1, maxY: floorY + 4.8 });
   }
+  nonIndexed.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return nonIndexed;
+}
 
-  // Timber canyon water-tank tower overlooking the camp on a solid rock footing
-  const tx = outpost.x + 15.5;
-  const tz = outpost.z + 2.5;
-  if (getRoadProximity(tx, tz).distance >= ROAD_HALF_WIDTH + 5.5) {
-    const ty = getTerrainHeight(tx, tz);
-    pushTransformedGeometry(
-      plinths,
-      new THREE.BoxGeometry(3.4, 1.2, 3.4),
-      new THREE.Matrix4().makeTranslation(tx, ty - 0.35, tz),
-    );
-    for (const [ox, oz] of [
-      [-1.1, -1.1],
-      [1.1, -1.1],
-      [-1.1, 1.1],
-      [1.1, 1.1],
-    ] as const) {
-      pushTransformedGeometry(
-        wood,
-        new THREE.CylinderGeometry(0.14, 0.18, 4.4, 5),
-        new THREE.Matrix4().makeTranslation(tx + ox, ty + 2.2, tz + oz),
-      );
+/** Builds a continuous fluted low-poly mesa geometry with flared talus apron, sheer cliffs, and flat cap. */
+function createSculptedMesaGeometry(
+  baseRadius: number,
+  height: number,
+  seed: number,
+): THREE.BufferGeometry {
+  const rand = createSeededRandom(seed);
+  const sectors = 11;
+  const profile: readonly [number, number][] = [
+    [0.0, 1.12],
+    [0.26, 0.78],
+    [0.52, 0.68],
+    [0.78, 0.62],
+    [0.92, 0.65],
+    [1.0, 0.54],
+  ];
+
+  const sectorScale = Array.from({ length: sectors }, () => 0.78 + rand() * 0.44);
+  const ringPts: THREE.Vector3[][] = [];
+
+  for (let r = 0; r < profile.length; r++) {
+    const [hf, rf] = profile[r] ?? [0, 1];
+    const ring: THREE.Vector3[] = [];
+    for (let s = 0; s < sectors; s++) {
+      const ang = (s / sectors) * Math.PI * 2 + (r % 2) * 0.08;
+      const flute = sectorScale[s] ?? 1;
+      const micro = 0.93 + rand() * 0.14;
+      const rad = baseRadius * rf * flute * micro;
+      ring.push(new THREE.Vector3(Math.cos(ang) * rad, hf * height, Math.sin(ang) * rad));
     }
-    pushTransformedGeometry(
-      wood,
-      new THREE.CylinderGeometry(1.75, 1.75, 2.5, 8),
-      new THREE.Matrix4().makeTranslation(tx, ty + 5.5, tz),
-    );
-    pushTransformedGeometry(
-      roofs,
-      new THREE.ConeGeometry(2.15, 1.2, 8),
-      new THREE.Matrix4().makeTranslation(tx, ty + 7.35, tz),
-    );
-    colliders.push({ x: tx, z: tz, radius: 2.1, minY: ty - 0.5, maxY: ty + 8.0 });
+    ringPts.push(ring);
   }
 
-  // Short mine-cart timber rail following ground slope & 3 aligned ore carts on the south apron of the outpost
-  const trackCx = outpost.x;
-  const trackCz = outpost.z + 7.2;
-  const trackYLeft = getTerrainHeight(trackCx - 7.5, trackCz - 0.6);
-  const trackYRight = getTerrainHeight(trackCx + 7.5, trackCz + 0.6);
-  const trackY = (trackYLeft + trackYRight) * 0.5;
-  const trackPitch = Math.atan2(trackYRight - trackYLeft, 15.0);
-  const cartTilt = -trackPitch;
-  for (let i = -1; i <= 1; i++) {
-    const cx = trackCx + i * 5.2;
-    const cz = trackCz + i * 0.4;
-    if (getRoadProximity(cx, cz).distance < ROAD_HALF_WIDTH + 4.0) continue;
-    const cy = getTerrainHeight(cx, cz);
-    const mat = new THREE.Matrix4()
-      .makeTranslation(cx, cy, cz)
-      .multiply(new THREE.Matrix4().makeRotationY(Math.PI * 0.5 - campYaw))
-      .multiply(new THREE.Matrix4().makeRotationX(cartTilt));
-    pushTransformedGeometry(wood, new THREE.BoxGeometry(2.0, 1.0, 3.0).translate(0, 0.65, 0), mat);
-    pushTransformedGeometry(
-      roofs,
-      new THREE.CylinderGeometry(0.32, 0.32, 2.3, 6)
-        .rotateZ(Math.PI * 0.5)
-        .translate(0, 0.32, -0.9),
-      mat,
-    );
-    pushTransformedGeometry(
-      roofs,
-      new THREE.CylinderGeometry(0.32, 0.32, 2.3, 6).rotateZ(Math.PI * 0.5).translate(0, 0.32, 0.9),
-      mat,
-    );
-    pushTransformedGeometry(ore, new THREE.DodecahedronGeometry(0.75, 0).translate(0, 1.2, 0), mat);
-    colliders.push({ x: cx, z: cz, radius: 1.5, minY: cy - 1, maxY: cy + 1.8 });
+  const positions: number[] = [];
+  const indices: number[] = [];
+  const ringOffset: number[] = [];
+
+  for (const ring of ringPts) {
+    ringOffset.push(positions.length / 3);
+    for (const p of ring) positions.push(p.x, p.y, p.z);
   }
-  if (getRoadProximity(trackCx, trackCz).distance >= ROAD_HALF_WIDTH + 4.0) {
-    const railLen = Math.hypot(15.0, trackYRight - trackYLeft);
-    for (const rz of [-0.65, 0.65]) {
-      pushTransformedGeometry(
-        roofs,
-        new THREE.BoxGeometry(railLen, 0.1, 0.14),
+
+  for (let r = 0; r < ringPts.length - 1; r++) {
+    const row0 = ringOffset[r] ?? 0;
+    const row1 = ringOffset[r + 1] ?? 0;
+    for (let s = 0; s < sectors; s++) {
+      const sNext = (s + 1) % sectors;
+      const a = row0 + s;
+      const b = row0 + sNext;
+      const c = row1 + s;
+      const d = row1 + sNext;
+      indices.push(a, c, b);
+      indices.push(b, c, d);
+    }
+  }
+
+  const topCenterIdx = positions.length / 3;
+  positions.push(0, height + 0.15, 0);
+  const topRow = ringOffset[ringPts.length - 1] ?? 0;
+  for (let s = 0; s < sectors; s++) {
+    const sNext = (s + 1) % sectors;
+    indices.push(topRow + s, topCenterIdx, topRow + sNext);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  return applyStrataColors(geo, seed);
+}
+
+/** Builds a sculpted natural sandstone Canyon Mesa Arch geometry spanning across the road cleanly. */
+function createMesaArchGeometry(anchor: RoadSample, seed: number): THREE.BufferGeometry {
+  const rand = createSeededRandom(seed);
+  const yaw = Math.atan2(anchor.tx, anchor.tz);
+  const halfSpan = 12.6;
+  const baseDrop = -4.2;
+  const crownCenterY = 12.0;
+  const steps = 16;
+  const profPts = 8;
+
+  const profAngles = Array.from({ length: profPts }, (_, k) => (k / profPts) * Math.PI * 2);
+  const profRough = profAngles.map(() => 0.84 + rand() * 0.3);
+
+  const positions: number[] = [];
+  const indices: number[] = [];
+  const rings: number[] = [];
+
+  for (let i = 0; i <= steps; i++) {
+    const u = i / steps;
+    const t = u * 2 - 1;
+    const archH = 1 - t * t;
+    const centerLat = t * halfSpan;
+    const centerY = baseDrop + (crownCenterY - baseDrop) * archH ** 0.82;
+
+    const eps = 0.01;
+    const tNext = Math.min(1, t + eps);
+    const tPrev = Math.max(-1, t - eps);
+    const yNext = baseDrop + (crownCenterY - baseDrop) * (1 - tNext * tNext) ** 0.82;
+    const yPrev = baseDrop + (crownCenterY - baseDrop) * (1 - tPrev * tPrev) ** 0.82;
+    const dLat = (tNext - tPrev) * halfSpan;
+    const dY = yNext - yPrev;
+    const tLen = Math.hypot(dLat, dY) || 1;
+    const nLat = -dY / tLen;
+    const nY = dLat / tLen;
+
+    const legFlare = 1 + 0.72 * t * t;
+    const radDepth = 4.6 * legFlare;
+    const radThick = 2.65 * legFlare;
+
+    rings.push(positions.length / 3);
+    for (let k = 0; k < profPts; k++) {
+      const ang = profAngles[k] ?? 0;
+      const rough = profRough[k] ?? 1;
+      const radial = Math.cos(ang) * radThick * rough;
+      const depth = Math.sin(ang) * radDepth * (0.9 + 0.16 * Math.sin(u * Math.PI * 3 + k));
+      let lx = centerLat + nLat * radial;
+      let ly = centerY + nY * radial;
+      const lz = depth;
+
+      const topPlateau = crownCenterY + 3.4;
+      if (ly > topPlateau) ly = topPlateau + (ly - topPlateau) * 0.15;
+      if (Math.abs(lx) < 8.6 && ly < 8.5) {
+        lx = Math.sign(lx || 1) * 8.6;
+      }
+
+      positions.push(lx, ly, lz);
+    }
+  }
+
+  for (let i = 0; i < steps; i++) {
+    const r0 = rings[i] ?? 0;
+    const r1 = rings[i + 1] ?? 0;
+    for (let k = 0; k < profPts; k++) {
+      const kNext = (k + 1) % profPts;
+      indices.push(r0 + k, r1 + k, r0 + kNext);
+      indices.push(r0 + kNext, r1 + k, r1 + kNext);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.applyMatrix4(
+    new THREE.Matrix4()
+      .makeTranslation(anchor.x, anchor.y, anchor.z)
+      .multiply(new THREE.Matrix4().makeRotationY(yaw)),
+  );
+  return applyStrataColors(geo, seed);
+}
+
+/** Sculpted Monument Valley-style Canyon Mesas flanking both sides of the road and a natural Mesa Arch. */
+function buildCanyonCliffsAndMesa(group: THREE.Group, colliders: CircleCollider[]): void {
+  const mesaMat = new THREE.MeshStandardMaterial({
+    color: '#ffffff',
+    vertexColors: true,
+    roughness: 0.92,
+    metalness: 0.02,
+    flatShading: true,
+  });
+
+  const canyonGeos: THREE.BufferGeometry[] = [];
+
+  const mesaSpecs: readonly [number, number, number, number, number, number, number, number][] = [
+    [-274, -254, 15.5, 22.0, 1.5, 0.92, 0.25, 9511],
+    [-254, -264, 16.5, 24.5, 1.35, 0.9, -0.35, 9512],
+    [-290, -266, 13.0, 18.0, 1.25, 0.88, 0.65, 9513],
+    [-282, -200, 13.5, 19.5, 1.45, 0.85, -0.18, 9521],
+    [-268, -192, 12.5, 18.0, 1.3, 0.9, 0.42, 9522],
+    [-296, -184, 14.5, 22.5, 1.4, 0.95, -0.5, 9523],
+    [-276, -166, 14.0, 20.5, 1.45, 0.88, 0.12, 9524],
+    [-292, -158, 15.0, 23.0, 1.3, 0.95, 0.72, 9525],
+    [-344, -276, 14.5, 21.0, 1.2, 1.0, 0.3, 9531],
+    [-344, -250, 13.5, 18.5, 1.25, 0.95, -0.25, 9532],
+  ];
+
+  for (const [cx, cz, radius, height, sx, sz, yaw, seed] of mesaSpecs) {
+    const clearDist = ROAD_HALF_WIDTH + radius * 0.72;
+    if (getRoadProximity(cx, cz).distance < clearDist) continue;
+    const baseY = getTerrainHeight(cx, cz) - 2.4;
+    const mesaGeo = createSculptedMesaGeometry(radius, height, seed);
+    mesaGeo.applyMatrix4(
+      new THREE.Matrix4()
+        .makeTranslation(cx, baseY, cz)
+        .multiply(new THREE.Matrix4().makeRotationY(yaw))
+        .multiply(new THREE.Matrix4().makeScale(sx, 1, sz)),
+    );
+    canyonGeos.push(mesaGeo);
+    colliders.push({
+      x: cx,
+      z: cz,
+      radius: radius * Math.max(sx, sz) * 0.75,
+      minY: baseY,
+      maxY: baseY + height + 1.5,
+    });
+  }
+
+  const archAnchor = CANYON_LOOP_SAMPLES[99];
+  if (archAnchor) {
+    canyonGeos.push(createMesaArchGeometry(archAnchor, 9555));
+    const nx = -archAnchor.tz;
+    const nz = archAnchor.tx;
+    for (const side of [-1, 1] as const) {
+      const px = archAnchor.x + nx * side * 12.2;
+      const pz = archAnchor.z + nz * side * 12.2;
+      const baseY = getTerrainHeight(px, pz) - 2.2;
+      const footGeo = createSculptedMesaGeometry(5.6, 8.2, side > 0 ? 9557 : 9558);
+      footGeo.applyMatrix4(
         new THREE.Matrix4()
-          .makeTranslation(trackCx, trackY + 0.05, trackCz)
-          .multiply(new THREE.Matrix4().makeRotationY(-campYaw))
-          .multiply(new THREE.Matrix4().makeRotationZ(trackPitch))
-          .multiply(new THREE.Matrix4().makeTranslation(0, 0, rz)),
+          .makeTranslation(px, baseY, pz)
+          .multiply(new THREE.Matrix4().makeRotationY(side * 0.7)),
       );
+      canyonGeos.push(footGeo);
+      colliders.push({
+        x: px,
+        z: pz,
+        radius: 4.4,
+        minY: baseY,
+        maxY: archAnchor.y + 13.0,
+      });
     }
   }
 
-  addMergedMesh(group, plinths, plinthMat, false, true);
-  addMergedMesh(group, sheds, shedMat, true, true);
-  addMergedMesh(group, roofs, roofMat, true, true);
-  addMergedMesh(group, wood, woodMat, true, true);
-  addMergedMesh(group, windows, windowMat, false, false);
-  addMergedMesh(group, ore, oreMat, true, true);
+  addMergedMesh(group, canyonGeos, mesaMat, true, true);
 }
 
 /** Dry riverbed: continuous ground-hugging pebble wash & flat river cobbles along the canyon basin. */
@@ -382,13 +363,13 @@ function buildRiverbed(group: THREE.Group): void {
   );
 }
 
-/** Scrub pines + boulders filling the canyon slopes, strictly clear of roads, outpost, Mesa Arch, and riverbed. */
+/** Scrub pines + boulders filling the canyon slopes, strictly clear of roads, cliffs, and riverbed. */
 function buildCanyonFill(group: THREE.Group, colliders: CircleCollider[]): void {
-  const { outpost, mesaArch, riverbedFrom, riverbedTo } = CANYON_LANDMARKS;
+  const { riverbedFrom, riverbedTo } = CANYON_LANDMARKS;
   const isBlockedZone = (x: number, z: number): boolean => {
-    if (Math.hypot(x - outpost.x, z - outpost.z) < 20) return true;
-    if (Math.hypot(x - (outpost.x + 15.5), z - (outpost.z + 2.5)) < 7) return true;
-    if (Math.hypot(x - mesaArch.x, z - mesaArch.z) < 18) return true;
+    for (const c of colliders) {
+      if ((c.x - x) ** 2 + (c.z - z) ** 2 < (c.radius + 3.5) ** 2) return true;
+    }
     const dx = riverbedTo[0] - riverbedFrom[0];
     const dz = riverbedTo[1] - riverbedFrom[1];
     const lenSq = dx * dx + dz * dz || 1;
@@ -484,166 +465,102 @@ export const canyonRegion: RegionDefinition = {
     const group = new THREE.Group();
     group.name = 'CanyonRegion';
     const colliders: CircleCollider[] = [];
-    const wallColliders: WallCollider[] = [];
 
-    const dirtMat = new THREE.MeshStandardMaterial({
-      color: '#c99a63',
-      roughness: 0.95,
+    // Continuous concrete Canyon Mesa road curving south and blending cleanly into Frost Peak snow tarmac
+    const canyonRoadGeo = createRibbonGeometry(
+      CANYON_LOOP_SAMPLES,
+      false,
+      -ROAD_HALF_WIDTH,
+      ROAD_HALF_WIDTH,
+      0.03,
+      6,
+    );
+    const roadPos = canyonRoadGeo.attributes.position;
+    if (roadPos) {
+      const concreteRoad = new THREE.Color('#767d85');
+      const snowRoad = new THREE.Color('#c7d5e3');
+      const vColor = new THREE.Color();
+      const colors = new Float32Array(roadPos.count * 3);
+      for (let i = 0; i < roadPos.count; i++) {
+        const vz = roadPos.getZ(i);
+        const t = smoothstep(-165, -95, vz);
+        vColor.copy(concreteRoad).lerp(snowRoad, t);
+        colors[i * 3] = vColor.r;
+        colors[i * 3 + 1] = vColor.g;
+        colors[i * 3 + 2] = vColor.b;
+      }
+      canyonRoadGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    }
+    const canyonRoadMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      vertexColors: true,
+      roughness: 0.9,
+      metalness: 0.03,
       flatShading: true,
       polygonOffset: true,
-      polygonOffsetFactor: 0,
-      polygonOffsetUnits: 0,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
     });
+    const canyonRoadRibbon = new THREE.Mesh(canyonRoadGeo, canyonRoadMat);
+    canyonRoadRibbon.receiveShadow = true;
+    group.add(canyonRoadRibbon);
 
-    for (const [samples, closed, hw, lift, parents] of [
-      [
-        trimBranchSamples(
-          CANYON_ENTRY_SAMPLES,
-          ROAD_HALF_WIDTH,
-          PINE_FOREST_LOOP_SAMPLES,
+    const curbMat = new THREE.MeshStandardMaterial({
+      color: '#b8bec5',
+      roughness: 0.88,
+      metalness: 0.03,
+      flatShading: true,
+      polygonOffset: true,
+      polygonOffsetFactor: -0.5,
+      polygonOffsetUnits: -0.5,
+    });
+    const dashMat = new THREE.MeshStandardMaterial({
+      color: '#f5e7b2',
+      roughness: 0.75,
+      metalness: 0,
+      flatShading: true,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const curbGeos: THREE.BufferGeometry[] = [];
+    for (const side of [-1, 1] as const) {
+      curbGeos.push(
+        createCurbGeometry(
           CANYON_LOOP_SAMPLES,
-        ),
-        false,
-        ROAD_HALF_WIDTH,
-        0.012,
-        [
-          {
-            samples: PINE_FOREST_LOOP_SAMPLES,
-            closed: true,
-            halfWidth: ROAD_HALF_WIDTH,
-            yOffset: 0.029,
-          },
-          {
-            samples: CANYON_LOOP_SAMPLES,
-            closed: true,
-            halfWidth: ROAD_HALF_WIDTH,
-            yOffset: 0.025,
-          },
-        ] satisfies BranchParentSpec[],
-      ],
-      [CANYON_LOOP_SAMPLES, true, ROAD_HALF_WIDTH, 0.025, undefined],
-      [
-        trimBranchSamples(
-          CANYON_OVERLOOK_SAMPLES,
+          false,
           ROAD_HALF_WIDTH,
-          MOUNTAIN_SWITCHBACK_SAMPLES,
-          CANYON_LOOP_SAMPLES,
+          side,
+          0.01,
+          (a, b) =>
+            (a.z + b.z) * 0.5 > -115 ||
+            isCurbInsideRoad(
+              a,
+              b,
+              side,
+              ROAD_HALF_WIDTH,
+              SNOW_COAST_BRIDGE_SAMPLES,
+              ROAD_HALF_WIDTH,
+            ),
         ),
-        false,
-        ROAD_HALF_WIDTH,
-        0.012,
-        [
-          {
-            samples: MOUNTAIN_SWITCHBACK_SAMPLES,
-            closed: false,
-            halfWidth: ROAD_HALF_WIDTH,
-            yOffset: 0.025,
-          },
-          {
-            samples: CANYON_LOOP_SAMPLES,
-            closed: true,
-            halfWidth: ROAD_HALF_WIDTH,
-            yOffset: 0.025,
-          },
-        ] satisfies BranchParentSpec[],
-      ],
-      [
-        trimBranchSamples(MESA_ARCH_RAMP_SAMPLES, 2.8, CANYON_LOOP_SAMPLES, CANYON_LOOP_SAMPLES),
-        false,
-        2.8,
-        0.025,
-        [
-          {
-            samples: CANYON_LOOP_SAMPLES,
-            closed: true,
-            halfWidth: ROAD_HALF_WIDTH,
-            yOffset: 0.025,
-          },
-        ] satisfies BranchParentSpec[],
-      ],
-    ] as const) {
-      const geo = createRibbonGeometry(samples, closed, -hw, hw, lift, parents ? 6 : 2);
-      if (parents) conformBranchRibbonToParents(geo, parents);
-      const ribbon = new THREE.Mesh(geo, dirtMat);
-      ribbon.receiveShadow = true;
-      group.add(ribbon);
+      );
     }
+    addMergedMesh(group, curbGeos, curbMat, false);
 
+    const bridgeEdgeDistSq = (ROAD_HALF_WIDTH + 0.6) ** 2;
     const dashMatrices: THREE.Matrix4[] = [];
-    collectDashedLineMatrices(dashMatrices, CANYON_LOOP_SAMPLES, true, {
-      spacing: 5.6,
-      yOffset: 0.03,
+    collectDashedLineMatrices(dashMatrices, CANYON_LOOP_SAMPLES, false, {
+      skipSample: (mx, mz) =>
+        mz > -115 || minDistSqToSamples(SNOW_COAST_BRIDGE_SAMPLES, mx, mz) < bridgeEdgeDistSq,
     });
-    const dashes = buildInstancedDashes(
-      dashMatrices,
-      new THREE.MeshStandardMaterial({
-        color: '#efe0bd',
-        roughness: 0.8,
-        flatShading: true,
-        polygonOffset: true,
-        polygonOffsetFactor: -2,
-        polygonOffsetUnits: -2,
-      }),
-      2.2,
-      0.3,
-    );
+    const dashes = buildInstancedDashes(dashMatrices, dashMat);
     if (dashes) group.add(dashes);
 
-    // Guardrails on the high west rim of the loop, the steep canyon overlook descent, and Mesa Arch span
-    const railGeos: THREE.BufferGeometry[] = [];
-    const postMatrices: THREE.Matrix4[] = [];
-    const railMat = new THREE.MeshStandardMaterial({
-      color: '#cfd6de',
-      roughness: 0.55,
-      metalness: 0.35,
-      flatShading: true,
-    });
-    for (const side of [-1, 1] as const) {
-      addGuardrailAlongSamples(
-        railGeos,
-        postMatrices,
-        CANYON_LOOP_SAMPLES,
-        true,
-        side * (ROAD_HALF_WIDTH + 0.25),
-        (a, b) =>
-          a.y > 5 &&
-          b.y > 5 &&
-          a.x < -240 &&
-          !isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, MESA_ARCH_RAMP_SAMPLES, 2.8),
-        wallColliders,
-      );
-      addGuardrailAlongSamples(
-        railGeos,
-        postMatrices,
-        CANYON_OVERLOOK_SAMPLES,
-        false,
-        side * (ROAD_HALF_WIDTH + 0.25),
-        (a, b) => a.y > 4.5 && b.y > 4.5 && a.x < -52,
-        wallColliders,
-      );
-      addGuardrailAlongSamples(
-        railGeos,
-        postMatrices,
-        MESA_ARCH_RAMP_SAMPLES,
-        false,
-        side * 3.05,
-        (a, b) => a.isBridge && b.isBridge,
-        wallColliders,
-      );
-    }
-    addMergedMesh(group, railGeos, railMat, true);
-    if (postMatrices.length > 0) {
-      const postGeo = new THREE.CylinderGeometry(0.07, 0.08, 0.68, 6);
-      const posts = buildInstancedMesh(postGeo, railMat, postMatrices);
-      if (posts) group.add(posts);
-    }
-
-    buildMesaArch(group, colliders);
-    buildOutpost(group, colliders);
+    buildCanyonCliffsAndMesa(group, colliders);
     buildRiverbed(group);
     buildCanyonFill(group, colliders);
 
     scene.add(group);
-    return { colliders, wallColliders };
+    return { colliders };
   },
 };

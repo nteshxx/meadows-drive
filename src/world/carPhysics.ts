@@ -117,7 +117,6 @@ const SPAWN_ROAD_POOLS: RoadSpawnPoint[][] = ALL_ROAD_SPECS.filter(
     spec.id !== 'lake-wooden-pier' &&
     spec.id !== 'lake-plaza' &&
     spec.id !== 'desert-pyramid-ramp' &&
-    spec.id !== 'canyon-mesa-arch-ramp' &&
     spec.id !== 'circuit-pit' &&
     spec.id !== 'circuit-paddock-pass',
 )
@@ -129,12 +128,9 @@ const SPAWN_ROAD_POOLS: RoadSpawnPoint[][] = ALL_ROAD_SPECS.filter(
       if (!spec.closed && (i < 3 || i > spec.samples.length - 4)) continue;
       if (Math.abs(s.z - TUNNEL_Z) < 7 && Math.abs(s.x) < TUNNEL_PORTAL_HALF_X + 6) continue;
       if (Math.hypot(s.x - MOUNTAIN_OVERLOOK.x, s.z - MOUNTAIN_OVERLOOK.z) < 11) continue;
-      const laneOffset = spec.surface === 'highway' ? -3.8 : 0;
-      const px = s.x + -s.tz * laneOffset;
-      const pz = s.z + s.tx * laneOffset;
       pts.push({
-        x: px,
-        z: pz,
+        x: s.x,
+        z: s.z,
         heading: Math.atan2(-s.tx, -s.tz),
       });
     }

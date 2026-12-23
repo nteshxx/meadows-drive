@@ -78,7 +78,6 @@ const GAUGE_TICKS = Array.from({ length: 9 }, (_, i) => {
 
 const SURFACE_LABELS: Record<SurfaceType, string> = {
   road: 'Concrete Road',
-  highway: 'Main Highway',
   track: 'Race Tarmac',
   bridge: 'River Bridge',
   cobblestone: 'Cobblestone',

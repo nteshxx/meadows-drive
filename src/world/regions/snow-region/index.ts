@@ -1,34 +1,239 @@
 import * as THREE from 'three';
-import type { CircleCollider } from '../../../types/world';
+import type { CircleCollider, RoadSample, WallCollider } from '../../../types/world';
 import {
+  buildInstancedMesh,
   buildPineTrees,
   buildRocks,
   buildSnowMounds,
   type PropPlacement,
   type RockPlacement,
 } from '../../shared/foliageFactory';
-import { mergeAndDisposeGeometries } from '../../shared/geometryMerge';
 import {
+  addMergedMesh,
+  mergeAndDisposeGeometries,
+  pushTransformedGeometry,
+} from '../../shared/geometryMerge';
+import {
+  addGuardrailAlongSamples,
+  addSplineBridgeSupports,
+  type BranchParentSpec,
   buildInstancedDashes,
   collectDashedLineMatrices,
+  conformBranchRibbonToParents,
   createCurbGeometry,
   createRibbonGeometry,
   isCurbInsideRoad,
+  minDistSqToSamples,
+  trimBranchSamples,
 } from '../../shared/roadBuilder';
 import {
+  CANYON_LOOP_SAMPLES,
+  COASTAL_ROUNDABOUT,
+  COASTAL_ROUNDABOUT_SAMPLES,
   createSeededRandom,
   DELTA_SNOW_LINK_SAMPLES,
   getRoadProximity,
   getTerrainHeight,
+  PINE_FOREST_ROAD_SAMPLES,
   ROAD_HALF_WIDTH,
   SNOW_CABIN_POS,
+  SNOW_COAST_BRIDGE_SAMPLES,
   SNOW_LOOP_SAMPLES,
+  SNOW_TUNNEL_END_Z,
   SNOWMAN_PLAZA,
   WATER_LEVEL,
   WEST_CONNECTOR_SAMPLES,
 } from '../../terrainMath';
 import type { RegionDefinition } from '../types';
 import { createSnowLandmarks } from './landmarks';
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+/** Builds a curved Landwasser-style multi-arch stone viaduct emerging directly out of the Snow Mountain Tunnel. */
+function addLandwasserViaduct(
+  group: THREE.Group,
+  samples: readonly RoadSample[],
+  halfWidth: number,
+  colliders: CircleCollider[],
+): void {
+  const viaduct = samples.filter(
+    (s) => s.isBridge && s.x < -330 && s.z >= SNOW_TUNNEL_END_Z - 1 && s.z <= 28,
+  );
+  if (viaduct.length < 5) return;
+
+  const stoneMat = new THREE.MeshStandardMaterial({
+    color: '#9e978d',
+    roughness: 0.92,
+    flatShading: true,
+  });
+  const archStoneMat = new THREE.MeshStandardMaterial({
+    color: '#7d776e',
+    roughness: 0.94,
+    flatShading: true,
+  });
+  const snowLedgeMat = new THREE.MeshStandardMaterial({
+    color: '#e5eff8',
+    roughness: 0.88,
+    flatShading: true,
+  });
+  const mastMat = new THREE.MeshStandardMaterial({
+    color: '#46505a',
+    roughness: 0.65,
+    metalness: 0.35,
+    flatShading: true,
+  });
+
+  const stoneGeos: THREE.BufferGeometry[] = [];
+  const archGeos: THREE.BufferGeometry[] = [];
+  const ledgeGeos: THREE.BufferGeometry[] = [];
+  const mastGeos: THREE.BufferGeometry[] = [];
+
+  const bays = 4;
+  const pierIndices: number[] = [];
+  for (let b = 0; b <= bays; b++) {
+    pierIndices.push(Math.round((b * (viaduct.length - 1)) / bays));
+  }
+
+  // Tapered tall alpine stone piers supporting the 6 curved viaduct spans
+  for (let p = 0; p < pierIndices.length; p++) {
+    const s = viaduct[pierIndices[p] ?? 0];
+    if (!s) continue;
+    const groundY = getTerrainHeight(s.x, s.z) - 1.5;
+    const topY = s.y - 0.35;
+    const height = Math.max(2.0, topY - groundY);
+    const yaw = Math.atan2(s.tx, s.tz);
+    const pierW = halfWidth * 2 + 0.9;
+    const botD = 3.2;
+    const topD = 2.1;
+
+    // Lower flared footing & upper tapered stone shaft
+    const footH = Math.min(2.6, height * 0.25);
+    pushTransformedGeometry(
+      archGeos,
+      new THREE.BoxGeometry(pierW + 0.7, footH, botD + 0.6),
+      new THREE.Matrix4()
+        .makeTranslation(s.x, groundY + footH * 0.5, s.z)
+        .multiply(new THREE.Matrix4().makeRotationY(yaw)),
+    );
+    const shaftH = height - footH + 0.2;
+    pushTransformedGeometry(
+      stoneGeos,
+      new THREE.BoxGeometry(pierW, shaftH, (botD + topD) * 0.5),
+      new THREE.Matrix4()
+        .makeTranslation(s.x, groundY + footH + shaftH * 0.5 - 0.1, s.z)
+        .multiply(new THREE.Matrix4().makeRotationY(yaw)),
+    );
+
+    if (p > 0 && p < pierIndices.length - 1) {
+      colliders.push({
+        x: s.x,
+        z: s.z,
+        radius: halfWidth * 0.95,
+        minY: groundY,
+        maxY: s.y - 1.6,
+      });
+    }
+  }
+
+  // Semicircular stone arches, voussoir soffits, and masonry spandrel walls across each bay
+  for (let b = 0; b < bays; b++) {
+    const i0 = pierIndices[b] ?? 0;
+    const i1 = pierIndices[b + 1] ?? i0;
+    const bayLen = Math.max(1, i1 - i0);
+    const startS = viaduct[i0];
+    const endS = viaduct[i1];
+    if (!startS || !endS) continue;
+
+    const springY0 = Math.min(
+      startS.y - 2.2,
+      Math.max(getTerrainHeight(startS.x, startS.z) + 1.2, startS.y - 12.2),
+    );
+    const springY1 = Math.min(
+      endS.y - 2.2,
+      Math.max(getTerrainHeight(endS.x, endS.z) + 1.2, endS.y - 12.2),
+    );
+
+    const archPointY = (idx: number): number => {
+      const s = viaduct[idx];
+      if (!s) return 0;
+      const u = (idx - i0) / bayLen;
+      const springY = springY0 + (springY1 - springY0) * u;
+      const crownY = s.y - 1.25;
+      return springY + (crownY - springY) * Math.sin(u * Math.PI) ** 0.72;
+    };
+
+    for (let idx = i0; idx < i1; idx++) {
+      const a = viaduct[idx];
+      const bSample = viaduct[idx + 1];
+      if (!a || !bSample) continue;
+      const ya = archPointY(idx);
+      const yb = archPointY(idx + 1);
+      const dx = bSample.x - a.x;
+      const dz = bSample.z - a.z;
+      const hLen = Math.hypot(dx, dz) || 1;
+      const yaw = Math.atan2(dx, dz);
+
+      // Stone arch soffit vault pitched cleanly along the curve (keeps lateral axis strictly horizontal)
+      const dy = yb - ya;
+      const segLen3D = Math.hypot(hLen, dy);
+      const archPitch = -Math.atan2(dy, hLen);
+      const midX = (a.x + bSample.x) * 0.5;
+      const midZ = (a.z + bSample.z) * 0.5;
+      if (segLen3D > 0.05) {
+        pushTransformedGeometry(
+          archGeos,
+          new THREE.BoxGeometry(halfWidth * 2 + 0.75, 0.75, segLen3D + 0.14),
+          new THREE.Matrix4()
+            .makeTranslation(midX, (ya + yb) * 0.5, midZ)
+            .multiply(new THREE.Matrix4().makeRotationY(yaw))
+            .multiply(new THREE.Matrix4().makeRotationX(archPitch)),
+        );
+      }
+
+      // Solid masonry spandrel fill cleanly beneath the roadbed + snow cornice ledge below deck top
+      const midArchY = (ya + yb) * 0.5;
+      const midDeckY = (a.y + bSample.y) * 0.5 - 0.16;
+      const deckPitch = -Math.atan2(bSample.y - a.y, hLen);
+      const spandrelH = Math.max(0.45, midDeckY - midArchY);
+      pushTransformedGeometry(
+        stoneGeos,
+        new THREE.BoxGeometry(halfWidth * 2 + 0.6, spandrelH, hLen + 0.14),
+        new THREE.Matrix4()
+          .makeTranslation(midX, midArchY + spandrelH * 0.5, midZ)
+          .multiply(new THREE.Matrix4().makeRotationY(yaw)),
+      );
+      pushTransformedGeometry(
+        ledgeGeos,
+        new THREE.BoxGeometry(halfWidth * 2 + 1.05, 0.2, hLen + 0.14),
+        new THREE.Matrix4()
+          .makeTranslation(midX, midDeckY + 0.02, midZ)
+          .multiply(new THREE.Matrix4().makeRotationY(yaw))
+          .multiply(new THREE.Matrix4().makeRotationX(deckPitch)),
+      );
+    }
+  }
+
+  // Slender alpine viaduct masts along the outside curve (subtle Landwasser detail)
+  for (let b = 1; b < bays; b++) {
+    const s = viaduct[pierIndices[b] ?? 0];
+    if (!s) continue;
+    const mx = s.x + -s.tz * -(halfWidth + 0.45);
+    const mz = s.z + s.tx * -(halfWidth + 0.45);
+    pushTransformedGeometry(
+      mastGeos,
+      new THREE.CylinderGeometry(0.06, 0.09, 4.6, 5),
+      new THREE.Matrix4().makeTranslation(mx, s.y + 2.3, mz),
+    );
+  }
+
+  addMergedMesh(group, stoneGeos, stoneMat, true, true);
+  addMergedMesh(group, archGeos, archStoneMat, true, true);
+  addMergedMesh(group, ledgeGeos, snowLedgeMat, false, true);
+  addMergedMesh(group, mastGeos, mastMat, true, false);
+}
 
 function createSnowflakeTexture(): THREE.CanvasTexture {
   const size = 32;
@@ -57,6 +262,7 @@ export const snowRegion: RegionDefinition = {
     const group = new THREE.Group();
     group.name = 'SnowRegion';
     const colliders: CircleCollider[] = [];
+    const wallColliders: WallCollider[] = [];
 
     // Snow-dusted highland road loop
     const snowRoadMat = new THREE.MeshStandardMaterial({
@@ -90,7 +296,7 @@ export const snowRegion: RegionDefinition = {
     });
 
     const roadGeo = mergeAndDisposeGeometries([
-      createRibbonGeometry(SNOW_LOOP_SAMPLES, true, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, 0.04),
+      createRibbonGeometry(SNOW_LOOP_SAMPLES, false, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, 0.03),
     ]);
     if (roadGeo) {
       const roadMesh = new THREE.Mesh(roadGeo, snowRoadMat);
@@ -99,16 +305,25 @@ export const snowRegion: RegionDefinition = {
     }
 
     const curbGeo = mergeAndDisposeGeometries([
-      createCurbGeometry(SNOW_LOOP_SAMPLES, true, ROAD_HALF_WIDTH, -1, 0.01),
       createCurbGeometry(
         SNOW_LOOP_SAMPLES,
-        true,
+        false,
+        ROAD_HALF_WIDTH,
+        -1,
+        0.01,
+        (a, b) =>
+          isCurbInsideRoad(a, b, -1, ROAD_HALF_WIDTH, WEST_CONNECTOR_SAMPLES, ROAD_HALF_WIDTH) ||
+          isCurbInsideRoad(a, b, -1, ROAD_HALF_WIDTH, PINE_FOREST_ROAD_SAMPLES, ROAD_HALF_WIDTH),
+      ),
+      createCurbGeometry(
+        SNOW_LOOP_SAMPLES,
+        false,
         ROAD_HALF_WIDTH,
         1,
         0.01,
         (a, b) =>
           isCurbInsideRoad(a, b, 1, ROAD_HALF_WIDTH, WEST_CONNECTOR_SAMPLES, ROAD_HALF_WIDTH) ||
-          isCurbInsideRoad(a, b, 1, ROAD_HALF_WIDTH, DELTA_SNOW_LINK_SAMPLES, ROAD_HALF_WIDTH),
+          isCurbInsideRoad(a, b, 1, ROAD_HALF_WIDTH, PINE_FOREST_ROAD_SAMPLES, ROAD_HALF_WIDTH),
       ),
     ]);
     if (curbGeo) {
@@ -118,7 +333,169 @@ export const snowRegion: RegionDefinition = {
     }
 
     const dashMatrices: THREE.Matrix4[] = [];
-    collectDashedLineMatrices(dashMatrices, SNOW_LOOP_SAMPLES, true);
+    const westEdgeDistSq = (ROAD_HALF_WIDTH + 0.4) ** 2;
+    collectDashedLineMatrices(dashMatrices, SNOW_LOOP_SAMPLES, false, {
+      skipSample: (mx, mz) => minDistSqToSamples(WEST_CONNECTOR_SAMPLES, mx, mz) < westEdgeDistSq,
+    });
+
+    // Canyon Mesa Hill → Snow Arch Bridge → Delta Overpass → Coastal Loop road
+    const snowBridgeSamples = trimBranchSamples(
+      SNOW_COAST_BRIDGE_SAMPLES,
+      ROAD_HALF_WIDTH,
+      CANYON_LOOP_SAMPLES,
+      COASTAL_ROUNDABOUT_SAMPLES,
+    );
+    const snowBridgeGeo = createRibbonGeometry(
+      snowBridgeSamples,
+      false,
+      -ROAD_HALF_WIDTH,
+      ROAD_HALF_WIDTH,
+      0.03,
+      6,
+    );
+    conformBranchRibbonToParents(
+      snowBridgeGeo,
+      [
+        {
+          samples: CANYON_LOOP_SAMPLES,
+          closed: false,
+          halfWidth: ROAD_HALF_WIDTH,
+          yOffset: 0.03,
+        },
+        {
+          samples: COASTAL_ROUNDABOUT_SAMPLES,
+          closed: true,
+          halfWidth: COASTAL_ROUNDABOUT.halfWidth,
+          yOffset: 0.032,
+        },
+      ] satisfies BranchParentSpec[],
+      2.8,
+    );
+    const sbPos = snowBridgeGeo.attributes.position;
+    if (sbPos) {
+      const canyonConcrete = new THREE.Color('#767d85');
+      const snowColor = new THREE.Color('#c7d5e3');
+      const coastColor = new THREE.Color('#82878d');
+      const vColor = new THREE.Color();
+      const colors = new Float32Array(sbPos.count * 3);
+      for (let i = 0; i < sbPos.count; i++) {
+        const vz = sbPos.getZ(i);
+        const snowWeight = smoothstep(-205, -155, vz);
+        const coastWeight = smoothstep(85, 145, vz);
+        vColor.copy(canyonConcrete).lerp(snowColor, snowWeight).lerp(coastColor, coastWeight);
+        colors[i * 3] = vColor.r;
+        colors[i * 3 + 1] = vColor.g;
+        colors[i * 3 + 2] = vColor.b;
+      }
+      snowBridgeGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    }
+    const snowBridgeMesh = new THREE.Mesh(
+      snowBridgeGeo,
+      new THREE.MeshStandardMaterial({
+        color: '#ffffff',
+        vertexColors: true,
+        roughness: 0.89,
+        metalness: 0.04,
+        flatShading: true,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      }),
+    );
+    snowBridgeMesh.receiveShadow = true;
+    group.add(snowBridgeMesh);
+
+    const endEdgeDistSq = (COASTAL_ROUNDABOUT.halfWidth + 0.8) ** 2;
+    const skipSnowBridgeCurb =
+      (side: -1 | 1) =>
+      (a: RoadSample, b: RoadSample): boolean => {
+        if (a.isBridge || b.isBridge) return true;
+        return (
+          isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, CANYON_LOOP_SAMPLES, ROAD_HALF_WIDTH) ||
+          isCurbInsideRoad(
+            a,
+            b,
+            side,
+            ROAD_HALF_WIDTH,
+            COASTAL_ROUNDABOUT_SAMPLES,
+            COASTAL_ROUNDABOUT.halfWidth,
+          )
+        );
+      };
+    const bridgeCurbGeo = mergeAndDisposeGeometries([
+      createCurbGeometry(snowBridgeSamples, false, ROAD_HALF_WIDTH, 1, 0.01, skipSnowBridgeCurb(1)),
+      createCurbGeometry(
+        snowBridgeSamples,
+        false,
+        ROAD_HALF_WIDTH,
+        -1,
+        0.01,
+        skipSnowBridgeCurb(-1),
+      ),
+    ]);
+    if (bridgeCurbGeo) {
+      const mesh = new THREE.Mesh(bridgeCurbGeo, snowCurbMat);
+      mesh.receiveShadow = true;
+      group.add(mesh);
+    }
+
+    collectDashedLineMatrices(dashMatrices, snowBridgeSamples, false, {
+      skipSample: (mx, mz) =>
+        minDistSqToSamples(CANYON_LOOP_SAMPLES, mx, mz) < (ROAD_HALF_WIDTH + 0.6) ** 2 ||
+        minDistSqToSamples(COASTAL_ROUNDABOUT_SAMPLES, mx, mz) < endEdgeDistSq,
+    });
+
+    const slabGeos: THREE.BufferGeometry[] = [];
+    const railGeos: THREE.BufferGeometry[] = [];
+    const postMatrices: THREE.Matrix4[] = [];
+    const slabMat = new THREE.MeshStandardMaterial({
+      color: '#cfd6de',
+      roughness: 0.85,
+      flatShading: true,
+    });
+    const railMat = new THREE.MeshStandardMaterial({
+      color: '#46505a',
+      roughness: 0.55,
+      metalness: 0.35,
+      flatShading: true,
+    });
+
+    // Southern Delta overpass supports + Landwasser-style curvy Multi-Arch Stone Viaduct out of Snow Mountain Tunnel
+    addSplineBridgeSupports(
+      snowBridgeSamples.filter((sample) => sample.x >= -284),
+      false,
+      ROAD_HALF_WIDTH,
+      slabGeos,
+      slabGeos,
+      (sample) =>
+        minDistSqToSamples(DELTA_SNOW_LINK_SAMPLES, sample.x, sample.z) <
+        (ROAD_HALF_WIDTH + 5.5) ** 2,
+      colliders,
+    );
+    addLandwasserViaduct(group, snowBridgeSamples, ROAD_HALF_WIDTH, colliders);
+
+    for (const side of [-1, 1] as const) {
+      addGuardrailAlongSamples(
+        railGeos,
+        postMatrices,
+        snowBridgeSamples,
+        false,
+        side * (ROAD_HALF_WIDTH + 0.25),
+        (a, b) =>
+          (a.isBridge && b.isBridge) ||
+          (a.z > 27 && b.z > 27 && a.x < -280 && b.x < -280 && a.y > 5.8 && b.y > 5.8),
+        wallColliders,
+      );
+    }
+
+    addMergedMesh(group, slabGeos, slabMat, true);
+    addMergedMesh(group, railGeos, railMat, true);
+    if (postMatrices.length > 0) {
+      const postGeo = new THREE.CylinderGeometry(0.07, 0.08, 0.68, 6);
+      const posts = buildInstancedMesh(postGeo, railMat, postMatrices);
+      if (posts) group.add(posts);
+    }
+
     const dashes = buildInstancedDashes(dashMatrices, dashMat);
     if (dashes) group.add(dashes);
 
@@ -264,14 +641,18 @@ export const snowRegion: RegionDefinition = {
 
     scene.add(group);
 
-    // Landmarks: Snowman cluster & Alpine cabin
-    colliders.push(...createSnowLandmarks(scene));
+    // Landmarks: Snowman cluster, Alpine cabin, Yeti Cave & Snow Mountain Tunnel
+    const landmarks = createSnowLandmarks(scene);
+    colliders.push(...landmarks.colliders);
+    wallColliders.push(...landmarks.wallColliders);
 
     let lastSnowUpdate = 0;
 
     return {
       colliders,
+      wallColliders,
       update(elapsed, carX, _carZ, reducedMotion) {
+        landmarks.update(elapsed, reducedMotion);
         const active = !reducedMotion && carX <= -115;
         snowPoints.visible = active;
         if (!active) {

@@ -7,7 +7,6 @@ import {
   getCoastalSandBlend,
   getDeltaBlend,
   getDesertBlend,
-  getMountainBlend,
   getPineForestBlend,
   getSnowBlend,
   getTerrainHeight,
@@ -57,7 +56,6 @@ export function createTerrainAndWater(scene: THREE.Scene, sky: Atmosphere): Terr
     const hillGreen = new THREE.Color('#4aa248');
     const pineFloorA = new THREE.Color('#3b7b44');
     const pineFloorB = new THREE.Color('#336c3b');
-    const mountainRock = new THREE.Color('#7f858b');
     const snowA = new THREE.Color('#edf5fc');
     const snowB = new THREE.Color('#dfeaf5');
     const desertSandA = new THREE.Color('#e8c988');
@@ -75,7 +73,6 @@ export function createTerrainAndWater(scene: THREE.Scene, sky: Atmosphere): Terr
       const jitter = (rand() - 0.5) * 0.05;
       const sandBlend = getCoastalSandBlend(avgX, avgZ);
       const pineBlend = getPineForestBlend(avgX, avgZ);
-      const mountainBlend = getMountainBlend(avgX, avgZ);
       const snowBlend = getSnowBlend(avgX, avgZ);
       const desertBlend = getDesertBlend(avgX, avgZ);
       const deltaBlend = getDeltaBlend(avgX, avgZ);
@@ -109,9 +106,6 @@ export function createTerrainAndWater(scene: THREE.Scene, sky: Atmosphere): Terr
           const beachColor = rand() > 0.5 ? beachSandA : beachSandB;
           triColor.copy(baseGreen).lerp(beachColor, sandBlend);
         }
-      } else if (mountainBlend > 0.2 && avgY > 6.5) {
-        const rockWeight = Math.min(1, (avgY - 6.5) / 7.5);
-        triColor.copy(hillGreen).lerp(mountainRock, rockWeight * mountainBlend);
       } else if (pineBlend > 0.2) {
         const baseGreen = rand() > 0.5 ? lushGreenA : lushGreenB;
         const pineFloor = rand() > 0.5 ? pineFloorA : pineFloorB;
