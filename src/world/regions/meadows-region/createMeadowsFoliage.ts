@@ -4,6 +4,7 @@ import { buildInstancedMesh } from '../../shared/foliageFactory';
 import {
   CURB_WIDTH,
   createSeededRandom,
+  getCityBlend,
   getRoadProximity,
   getTerrainHeight,
   WATER_LEVEL,
@@ -91,6 +92,9 @@ export function createFoliage(
     const x = (rand() - 0.5) * 200;
     const z = (rand() - 0.5) * 200;
     if (Math.hypot(x, z) > MEADOWS_RADIUS) continue;
+    if (getCityBlend(x, z) > 0.05) continue;
+    if (x >= -160 && x <= -90 && z >= -60 && z <= -2) continue;
+    if (x >= -156 && x <= -94 && z >= 2 && z <= 50) continue;
     const road = getRoadProximity(x, z);
     if (road.distance < road.halfWidth + CURB_WIDTH + 3.2) continue;
     if (isInsideExclusion(x, z, 1.5)) continue;
@@ -208,6 +212,9 @@ export function createFoliage(
     const x = (rand() - 0.5) * 195;
     const z = (rand() - 0.5) * 195;
     if (Math.hypot(x, z) > MEADOWS_RADIUS) continue;
+    if (getCityBlend(x, z) > 0.05) continue;
+    if (x >= -160 && x <= -90 && z >= -60 && z <= -2) continue;
+    if (x >= -156 && x <= -94 && z >= 2 && z <= 50) continue;
     const road = getRoadProximity(x, z);
     if (road.distance < road.halfWidth + CURB_WIDTH + 2.5) continue;
     if (isInsideExclusion(x, z, 0.5)) continue;
@@ -251,6 +258,9 @@ export function createFoliage(
     const x = (rand() - 0.5) * 190;
     const z = (rand() - 0.5) * 190;
     if (Math.hypot(x, z) > MEADOWS_RADIUS) continue;
+    if (getCityBlend(x, z) > 0.05) continue;
+    if (x >= -160 && x <= -90 && z >= -60 && z <= -2) continue;
+    if (x >= -156 && x <= -94 && z >= 2 && z <= 50) continue;
     const road = getRoadProximity(x, z);
     if (road.distance < road.halfWidth + CURB_WIDTH + 1.1) continue;
     if (isInsideExclusion(x, z, -0.5)) continue;

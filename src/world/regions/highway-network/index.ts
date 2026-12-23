@@ -12,6 +12,7 @@ import {
   trimBranchSamples,
 } from '../../shared/roadBuilder';
 import {
+  BANK_DRIVEWAY_SAMPLES,
   COASTAL_LOOP_SAMPLES,
   DESERT_HIGHWAY_SAMPLES,
   EAST_CONNECTOR_SAMPLES,
@@ -25,6 +26,7 @@ import {
   ROAD_HALF_WIDTH,
   SNOW_LOOP_SAMPLES,
   SOUTH_CONNECTOR_SAMPLES,
+  STADIUM_DRIVEWAY_SAMPLES,
   WEST_CONNECTOR_SAMPLES,
 } from '../../terrainMath';
 import type { RegionDefinition } from '../types';
@@ -135,8 +137,12 @@ export const highwayNetworkRegion: RegionDefinition = {
       {
         samples: WEST_CONNECTOR_SAMPLES,
         insideJunction: (x, z) =>
-          x > -68.5 || minDistSqToSamples(SNOW_LOOP_SAMPLES, x, z) < roadEdgeDistSq,
+          x > -68.5 ||
+          minDistSqToSamples(SNOW_LOOP_SAMPLES, x, z) < roadEdgeDistSq ||
+          minDistSqToSamples(STADIUM_DRIVEWAY_SAMPLES, x, z) < (2.8 + 0.6) ** 2 ||
+          minDistSqToSamples(BANK_DRIVEWAY_SAMPLES, x, z) < (2.6 + 0.6) ** 2,
         targetSamples: SNOW_LOOP_SAMPLES,
+        extraJunctionSamples: [STADIUM_DRIVEWAY_SAMPLES, BANK_DRIVEWAY_SAMPLES],
       },
       {
         samples: SOUTH_CONNECTOR_SAMPLES,

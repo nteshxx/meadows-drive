@@ -145,6 +145,7 @@ const REGION_TELEPORT_TARGETS: Record<RegionId, { x: number; z: number; heading:
   delta: { x: -160, z: 276, heading: Math.PI * 0.5 },
   canyon: { x: -186, z: -304, heading: Math.PI * 0.5 },
   circuit: { x: 240, z: -118, heading: -Math.PI * 0.5 },
+  city: { x: -116, z: 166, heading: 0 },
 };
 
 function isEditableElement(target: EventTarget | null): boolean {

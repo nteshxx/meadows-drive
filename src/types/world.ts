@@ -8,7 +8,8 @@ export type RegionId =
   | 'desert'
   | 'delta'
   | 'canyon'
-  | 'circuit';
+  | 'circuit'
+  | 'city';
 
 export type SurfaceType =
   | 'road'

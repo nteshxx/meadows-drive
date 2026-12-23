@@ -169,6 +169,7 @@ export const pineForestRegion: RegionDefinition = {
       scaleMul = 1,
     ): boolean => {
       if (Math.abs(z - TUNNEL_Z) < 10 && Math.abs(x) < 30) return false;
+      if (x >= -160 && x <= -90 && z >= -60 && z <= -2) return false;
       if (isNearCanyonLandmark(x, z)) return false;
 
       const road = getRoadProximity(x, z);

@@ -28,10 +28,14 @@ import {
 } from '../../shared/roadBuilder';
 import {
   CANYON_LOOP_SAMPLES,
+  CITY_CENTRAL_BLVD_SAMPLES,
+  CITY_MUSEUM_DRIVEWAY_SAMPLES,
+  CITY_SOUTH_LINK_SAMPLES,
   COASTAL_ROUNDABOUT,
   COASTAL_ROUNDABOUT_SAMPLES,
   createSeededRandom,
   DELTA_SNOW_LINK_SAMPLES,
+  getCityBlend,
   getRoadProximity,
   getTerrainHeight,
   PINE_FOREST_ROAD_SAMPLES,
@@ -419,7 +423,17 @@ export const snowRegion: RegionDefinition = {
             ROAD_HALF_WIDTH,
             COASTAL_ROUNDABOUT_SAMPLES,
             COASTAL_ROUNDABOUT.halfWidth,
-          )
+          ) ||
+          isCurbInsideRoad(
+            a,
+            b,
+            side,
+            ROAD_HALF_WIDTH,
+            CITY_CENTRAL_BLVD_SAMPLES,
+            ROAD_HALF_WIDTH,
+          ) ||
+          isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, CITY_SOUTH_LINK_SAMPLES, ROAD_HALF_WIDTH) ||
+          isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, CITY_MUSEUM_DRIVEWAY_SAMPLES, 2.6)
         );
       };
     const bridgeCurbGeo = mergeAndDisposeGeometries([
@@ -442,7 +456,10 @@ export const snowRegion: RegionDefinition = {
     collectDashedLineMatrices(dashMatrices, snowBridgeSamples, false, {
       skipSample: (mx, mz) =>
         minDistSqToSamples(CANYON_LOOP_SAMPLES, mx, mz) < (ROAD_HALF_WIDTH + 0.6) ** 2 ||
-        minDistSqToSamples(COASTAL_ROUNDABOUT_SAMPLES, mx, mz) < endEdgeDistSq,
+        minDistSqToSamples(COASTAL_ROUNDABOUT_SAMPLES, mx, mz) < endEdgeDistSq ||
+        minDistSqToSamples(CITY_CENTRAL_BLVD_SAMPLES, mx, mz) < (ROAD_HALF_WIDTH + 0.8) ** 2 ||
+        minDistSqToSamples(CITY_SOUTH_LINK_SAMPLES, mx, mz) < (ROAD_HALF_WIDTH + 0.8) ** 2 ||
+        minDistSqToSamples(CITY_MUSEUM_DRIVEWAY_SAMPLES, mx, mz) < (2.6 + 0.8) ** 2,
     });
 
     const slabGeos: THREE.BufferGeometry[] = [];
@@ -511,6 +528,9 @@ export const snowRegion: RegionDefinition = {
 
       if ((x - SNOWMAN_PLAZA.x) ** 2 + (z - SNOWMAN_PLAZA.z) ** 2 < 100) continue;
       if ((x - SNOW_CABIN_POS.x) ** 2 + (z - SNOW_CABIN_POS.z) ** 2 < 64) continue;
+      if (getCityBlend(x, z) > 0.05) continue;
+      if (x >= -160 && x <= -90 && z >= -60 && z <= -2) continue;
+      if (x >= -156 && x <= -94 && z >= 2 && z <= 50) continue;
 
       const road = getRoadProximity(x, z);
       if (road.distance < road.halfWidth + 4.2) continue;

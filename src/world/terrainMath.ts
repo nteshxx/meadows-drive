@@ -213,6 +213,38 @@ export const WEST_CONNECTOR_SAMPLES: RoadSample[] = buildRoadSamples(
   false,
 );
 
+export const STADIUM_ANCHOR = { x: -126, y: ROAD_BASE_Y, z: -34 } as const;
+
+export const STADIUM_DRIVEWAY_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [-145, 0],
+    [-142, -5.5],
+    [-136, -9.2],
+    [-126, -9.8],
+    [-116, -9.2],
+    [-110, -5.5],
+    [-107, 0],
+  ],
+  44,
+  false,
+);
+
+export const BANK_ANCHOR = { x: -124, y: ROAD_BASE_Y, z: 26 } as const;
+
+export const BANK_DRIVEWAY_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [-143, 0],
+    [-140, 5.8],
+    [-134, 9.6],
+    [-124, 10.2],
+    [-114, 9.6],
+    [-108, 5.8],
+    [-105, 0],
+  ],
+  44,
+  false,
+);
+
 export const TUNNEL_Z = -212;
 export const TUNNEL_PORTAL_HALF_X = 24;
 export const TUNNEL_FLOOR_Y = 1.65;
@@ -798,6 +830,110 @@ export const SNOW_LOOP_SAMPLES: RoadSample[] = buildRoadSamples(
   false,
 );
 
+// ---- Skyline City road grid & connectors (x in [-146, -52], z in [90, 154]) ----
+
+export const CITY_STREET_HALF_WIDTH = 3.6;
+export const CITY_AVENUE_HALF_WIDTH = 3.8;
+
+function buildStraightRoadSamples(
+  x0: number,
+  z0: number,
+  x1: number,
+  z1: number,
+  segments: number,
+): RoadSample[] {
+  const dx = x1 - x0;
+  const dz = z1 - z0;
+  const len = Math.hypot(dx, dz) || 1;
+  const tx = dx / len;
+  const tz = dz / len;
+  const samples: RoadSample[] = [];
+  for (let i = 0; i <= segments; i++) {
+    const u = i / segments;
+    samples.push({
+      x: x0 + dx * u,
+      z: z0 + dz * u,
+      y: ROAD_BASE_Y,
+      tx,
+      tz,
+      isBridge: false,
+    });
+  }
+  return samples;
+}
+
+export const CITY_WEST_AVE_SAMPLES: RoadSample[] = buildStraightRoadSamples(-146, 90, -146, 154, 24);
+export const CITY_CENTRAL_BLVD_SAMPLES: RoadSample[] = buildStraightRoadSamples(-116, 90, -116, 174, 32);
+export const CITY_EAST_AVE_SAMPLES: RoadSample[] = buildStraightRoadSamples(-82, 90, -82, 154, 24);
+export const CITY_OUTER_EAST_SAMPLES: RoadSample[] = buildStraightRoadSamples(-52, 90, -52, 154, 24);
+export const CITY_NORTH_ST_SAMPLES: RoadSample[] = buildStraightRoadSamples(-146, 90, -52, 90, 32);
+export const CITY_MID_ST_SAMPLES: RoadSample[] = buildStraightRoadSamples(-146, 122, -52, 122, 32);
+export const CITY_SOUTH_ST_SAMPLES: RoadSample[] = buildStraightRoadSamples(-146, 154, -52, 154, 32);
+
+export const CITY_SOUTH_LINK_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [-82, 154],
+    [-84, 163],
+    [-89, 172],
+    [-95, 179.5],
+  ],
+  24,
+  false,
+);
+
+export const CITY_MEADOWS_CONNECTOR_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [-82, 90],
+    [-77, 75],
+    [-68, 58],
+    [-59, 44],
+    [-52.8, 35.4],
+  ],
+  40,
+  false,
+);
+
+export const CITY_MUSEUM_ANCHOR = { x: -175, y: 0.85, z: 147.8, yaw: -0.11 } as const;
+
+function nearestRoadSampleAtX(samples: readonly RoadSample[], targetX: number): RoadSample {
+  let best: RoadSample = {
+    x: targetX,
+    z: 170,
+    y: ROAD_BASE_Y,
+    tx: 1,
+    tz: 0,
+    isBridge: false,
+  };
+  let bestDx = Infinity;
+  for (const s of samples) {
+    if (s.z < 140) continue;
+    const dx = Math.abs(s.x - targetX);
+    if (dx < bestDx) {
+      bestDx = dx;
+      best = s;
+    }
+  }
+  return best;
+}
+
+export const CITY_MUSEUM_DRIVEWAY_SAMPLES: RoadSample[] = (() => {
+  const westMouth = nearestRoadSampleAtX(SNOW_COAST_BRIDGE_SAMPLES, -187.5);
+  const eastMouth = nearestRoadSampleAtX(SNOW_COAST_BRIDGE_SAMPLES, -162.5);
+  return buildRoadSamples(
+    [
+      [westMouth.x, westMouth.y, westMouth.z],
+      [-186.2, 0.96, 161.4],
+      [-181.2, CITY_MUSEUM_ANCHOR.y, 158.2],
+      [-175.0, CITY_MUSEUM_ANCHOR.y, 157.4],
+      [-168.8, CITY_MUSEUM_ANCHOR.y, 158.8],
+      [-164.0, 0.68, 162.8],
+      [eastMouth.x, eastMouth.y, eastMouth.z],
+    ],
+    44,
+    false,
+  );
+})();
+
 // ---- Expansion region connectors (desert / delta / canyon) ----
 
 /** 4-way roundabout connecting Lakeshore South Blvd (N), Desert Entry (WNW), Sea Bridge (SW), and Ferry Pier Sandbar (ESE). */
@@ -1158,6 +1294,20 @@ export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
     surface: 'road',
   },
   {
+    id: 'stadium-driveway',
+    samples: STADIUM_DRIVEWAY_SAMPLES,
+    closed: false,
+    halfWidth: 2.8,
+    surface: 'road',
+  },
+  {
+    id: 'bank-driveway',
+    samples: BANK_DRIVEWAY_SAMPLES,
+    closed: false,
+    halfWidth: 2.6,
+    surface: 'cobblestone',
+  },
+  {
     id: 'south-connector',
     samples: SOUTH_CONNECTOR_SAMPLES,
     closed: false,
@@ -1333,6 +1483,76 @@ export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
     closed: false,
     halfWidth: ROAD_HALF_WIDTH,
     surface: 'snow',
+  },
+  {
+    id: 'city-west-ave',
+    samples: CITY_WEST_AVE_SAMPLES,
+    closed: false,
+    halfWidth: CITY_STREET_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'city-central-blvd',
+    samples: CITY_CENTRAL_BLVD_SAMPLES,
+    closed: false,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'city-east-ave',
+    samples: CITY_EAST_AVE_SAMPLES,
+    closed: false,
+    halfWidth: CITY_AVENUE_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'city-outer-east',
+    samples: CITY_OUTER_EAST_SAMPLES,
+    closed: false,
+    halfWidth: CITY_STREET_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'city-north-st',
+    samples: CITY_NORTH_ST_SAMPLES,
+    closed: false,
+    halfWidth: CITY_STREET_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'city-mid-st',
+    samples: CITY_MID_ST_SAMPLES,
+    closed: false,
+    halfWidth: CITY_AVENUE_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'city-south-st',
+    samples: CITY_SOUTH_ST_SAMPLES,
+    closed: false,
+    halfWidth: CITY_AVENUE_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'city-south-link',
+    samples: CITY_SOUTH_LINK_SAMPLES,
+    closed: false,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'city-meadows-connector',
+    samples: CITY_MEADOWS_CONNECTOR_SAMPLES,
+    closed: false,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'city-museum-driveway',
+    samples: CITY_MUSEUM_DRIVEWAY_SAMPLES,
+    closed: false,
+    halfWidth: 2.6,
+    surface: 'cobblestone',
   },
   {
     id: 'desert-roundabout',
@@ -1738,6 +1958,21 @@ export function getCircuitBlend(x: number, z: number): number {
   return xFade * zFade;
 }
 
+/** Skyline City (west-central open meadow): flat urban grid between Meadows, Frost Peak, and Coast. */
+export function getCityBlend(x: number, z: number): number {
+  const mainGrid =
+    smoothstep(-162, -148, x) *
+    (1 - smoothstep(-48, -36, x)) *
+    smoothstep(74, 88, z) *
+    (1 - smoothstep(166, 180, z));
+  const museumWing =
+    smoothstep(-198, -188, x) *
+    (1 - smoothstep(-154, -146, x)) *
+    smoothstep(138, 146, z) *
+    (1 - smoothstep(168, 176, z));
+  return Math.max(mainGrid, museumWing);
+}
+
 /** Returns 0..1 blend weight for gravel runoff traps around Skyline Circuit corners. */
 export function getCircuitGravelBlend(x: number, z: number): number {
   let maxW = 0;
@@ -1919,6 +2154,46 @@ export function getTerrainHeight(x: number, z: number): number {
     height = height * (1 - lakeshorePad) + ROAD_BASE_Y * lakeshorePad;
   }
 
+  // Level Skyline City pad so avenues, plazas, sidewalks, and skyscrapers sit cleanly at road grade
+  const cityPad =
+    smoothstep(-162, -150, x) *
+    (1 - smoothstep(-46, -34, x)) *
+    smoothstep(76, 88, z) *
+    (1 - smoothstep(162, 174, z));
+  if (cityPad > 0) {
+    height = height * (1 - cityPad) + ROAD_BASE_Y * cityPad;
+  }
+
+  // Level Art Museum terrace & semicircular sculpture courtyard beside Skyline City
+  const museumPad =
+    smoothstep(-198, -190, x) *
+    (1 - smoothstep(-162, -156, x)) *
+    smoothstep(136, 142, z) *
+    (1 - smoothstep(162, 168, z));
+  if (museumPad > 0) {
+    height = height * (1 - museumPad) + CITY_MUSEUM_ANCHOR.y * museumPad;
+  }
+
+  // Level Football Stadium pad north of West Connector
+  const stadiumPad =
+    smoothstep(-162, -154, x) *
+    (1 - smoothstep(-96, -88, x)) *
+    smoothstep(-60, -52, z) *
+    (1 - smoothstep(-10, -4, z));
+  if (stadiumPad > 0) {
+    height = height * (1 - stadiumPad) + ROAD_BASE_Y * stadiumPad;
+  }
+
+  // Level Central Bank campus pad south of West Connector
+  const bankPad =
+    smoothstep(-156, -148, x) *
+    (1 - smoothstep(-100, -92, x)) *
+    smoothstep(4, 10, z) *
+    (1 - smoothstep(42, 50, z));
+  if (bankPad > 0) {
+    height = height * (1 - bankPad) + ROAD_BASE_Y * bankPad;
+  }
+
   // Level sand terrace beneath the relocated Great Pyramid plinth
   const pyrBoxDist = Math.max(
     Math.abs(x - DESERT_LANDMARKS.pyramid.x),
@@ -2069,6 +2344,7 @@ export function getRegionAt(x: number, z: number): RegionId {
  * coarse fallbacks), then the legacy mapping decides the central world.
  */
 export function getRegionAtExtended(x: number, z: number): RegionId {
+  if (getCityBlend(x, z) > 0.5) return 'city';
   if (getDesertBlend(x, z) > 0.5) return 'desert';
   if (getDeltaBlend(x, z) > 0.5 && z > 150) return 'delta';
   if (getCanyonBlend(x, z) > 0.5 && z < -150) return 'canyon';

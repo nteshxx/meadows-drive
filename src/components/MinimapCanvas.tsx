@@ -79,6 +79,7 @@ function renderStaticMapLayer(canvasSize: number): HTMLCanvasElement {
   fillBlob(-280, -270, 140, 130, '#6a4733'); // Canyon Mesa
   fillBlob(-210, 285, 115, 120, '#2a533c'); // Delta Village
   fillBlob(35, -245, 105, 85, '#3b4852'); // Alpine Mountains
+  fillBlob(-99, 122, 58, 44, '#363f4a'); // Skyline City
   for (const trap of CIRCUIT_GRAVEL_TRAPS) {
     fillBlob(trap.x, trap.z, trap.radius, trap.radius, '#9e885a');
   }

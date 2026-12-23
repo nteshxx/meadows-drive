@@ -14,6 +14,7 @@ import {
   minDistSqToSamples,
 } from '../../shared/roadBuilder';
 import {
+  CITY_MEADOWS_CONNECTOR_SAMPLES,
   COVERED_BRIDGE_MAX_X,
   COVERED_BRIDGE_MIN_X,
   CURB_WIDTH,
@@ -90,7 +91,8 @@ export function createRoads(scene: THREE.Scene): {
 
   const skipOuterCurb = (a: RoadSample, b: RoadSample): boolean =>
     (isInsideCoveredBridge(a) && isInsideCoveredBridge(b)) ||
-    isCurbInsideRoad(a, b, 1, ROAD_HALF_WIDTH, SOUTH_CONNECTOR_SAMPLES, ROAD_HALF_WIDTH);
+    isCurbInsideRoad(a, b, 1, ROAD_HALF_WIDTH, SOUTH_CONNECTOR_SAMPLES, ROAD_HALF_WIDTH) ||
+    isCurbInsideRoad(a, b, 1, ROAD_HALF_WIDTH, CITY_MEADOWS_CONNECTOR_SAMPLES, ROAD_HALF_WIDTH);
 
   roadReceiverGeos.push(
     createRibbonGeometry(MEADOWS_LOOP_SAMPLES, true, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, 0.03),
@@ -128,7 +130,8 @@ export function createRoads(scene: THREE.Scene): {
       (mz < 0 && mx >= COVERED_BRIDGE_MIN_X && mx <= COVERED_BRIDGE_MAX_X) ||
       minDistSqToSamples(EAST_CONNECTOR_SAMPLES, mx, mz) < junctionDistSq ||
       minDistSqToSamples(WEST_CONNECTOR_SAMPLES, mx, mz) < junctionDistSq ||
-      minDistSqToSamples(SOUTH_CONNECTOR_SAMPLES, mx, mz) < junctionDistSq,
+      minDistSqToSamples(SOUTH_CONNECTOR_SAMPLES, mx, mz) < junctionDistSq ||
+      minDistSqToSamples(CITY_MEADOWS_CONNECTOR_SAMPLES, mx, mz) < junctionDistSq,
   });
 
   // Southern river arch bridge supports & guardrails along the south arc (z > 30)
