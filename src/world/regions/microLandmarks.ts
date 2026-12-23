@@ -209,7 +209,7 @@ export const microLandmarksOverlay: RegionDefinition = {
     // ---- Lake: drifting sailboats ----
     {
       const sailboats: THREE.Group[] = [];
-      for (const [bx, bz] of [[236, -34] as const, [236, 34] as const]) {
+      for (const [bx, bz] of [[168, -32] as const, [202, -18] as const]) {
         const boat = new THREE.Group();
         const hull = new THREE.Mesh(
           new THREE.CylinderGeometry(0.02, 1.8, 4.4, 5).rotateX(Math.PI / 2),

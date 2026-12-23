@@ -139,7 +139,7 @@ const REGION_TELEPORT_TARGETS: Record<RegionId, { x: number; z: number; heading:
   coast: { x: 24, z: 224, heading: Math.PI * 0.5 },
   mountains: { x: 36, z: -212, heading: -Math.PI * 0.5 },
   'pine-forest': { x: -48, z: -216, heading: Math.atan2(20, 12) },
-  lake: { x: 168, z: 0, heading: 0 },
+  lake: { x: 284, z: 54, heading: 0 },
   snow: { x: -168, z: 0, heading: 0 },
   desert: { x: 186, z: 258, heading: -Math.PI * 0.5 },
   delta: { x: -160, z: 276, heading: Math.PI * 0.5 },

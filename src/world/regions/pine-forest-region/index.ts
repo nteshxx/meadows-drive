@@ -237,6 +237,22 @@ export const pineForestRegion: RegionDefinition = {
       tryAddPine(x, z, 16, snowPinePlacements);
     }
 
+    // Pass 5: Fill the NW meadow transition band with blended snow-topped & green pines
+    let transitionPlaced = 0;
+    let transitionAttempts = 0;
+    while (transitionPlaced < 210 && transitionAttempts < 4500) {
+      transitionAttempts++;
+      const x = -185 + rand() * 173;
+      const z = -142 + rand() * 80;
+      if (Math.hypot(x, z) < 94) continue;
+      if (z > -84 && rand() < smoothstep(-84, -60, z)) continue;
+      const snowChance = 1 - smoothstep(-162, -102, x);
+      const target = rand() < snowChance ? snowPinePlacements : pinePlacements;
+      if (tryAddPine(x, z, 15, target)) {
+        transitionPlaced++;
+      }
+    }
+
     colliders.push(
       ...buildPineTrees(
         group,

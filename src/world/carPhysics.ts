@@ -112,8 +112,8 @@ const SPAWN_ROAD_POOLS: RoadSpawnPoint[][] = ALL_ROAD_SPECS.filter(
   (spec) =>
     !spec.isTunnel &&
     spec.id !== 'turtle-crossing' &&
+    spec.id !== 'desert-pier-sandbar' &&
     spec.id !== 'lake-wooden-pier' &&
-    spec.id !== 'lake-plaza' &&
     spec.id !== 'desert-pyramid-ramp' &&
     spec.id !== 'circuit-pit' &&
     spec.id !== 'circuit-paddock-pass',

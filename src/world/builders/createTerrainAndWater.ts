@@ -7,6 +7,7 @@ import {
   getCoastalSandBlend,
   getDeltaBlend,
   getDesertBlend,
+  getLakeBeachBlend,
   getPineForestBlend,
   getSnowBlend,
   getTerrainHeight,
@@ -78,6 +79,7 @@ export function createTerrainAndWater(scene: THREE.Scene, sky: Atmosphere): Terr
       const deltaBlend = getDeltaBlend(avgX, avgZ);
       const canyonBlend = getCanyonBlend(avgX, avgZ);
       const circuitGravelBlend = getCircuitGravelBlend(avgX, avgZ);
+      const lakeBeachBlend = getLakeBeachBlend(avgX, avgZ);
 
       if (avgY < WATER_LEVEL + 0.48) {
         triColor.copy(sandColor);
@@ -114,6 +116,10 @@ export function createTerrainAndWater(scene: THREE.Scene, sky: Atmosphere): Terr
         const baseGreen = rand() > 0.5 ? lushGreenA : lushGreenB;
         const gravelTone = rand() > 0.5 ? beachSandA : beachSandB;
         triColor.copy(baseGreen).lerp(gravelTone, circuitGravelBlend);
+      } else if (lakeBeachBlend > 0.22 && avgY < 1.5) {
+        const baseGreen = rand() > 0.5 ? lushGreenA : lushGreenB;
+        const beachColor = rand() > 0.5 ? beachSandA : beachSandB;
+        triColor.copy(baseGreen).lerp(beachColor, lakeBeachBlend);
       } else if (avgY > 2.2) {
         triColor.copy(hillGreen);
       } else {

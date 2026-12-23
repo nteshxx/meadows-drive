@@ -19,7 +19,7 @@ export const REGION_LABELS: Record<RegionId, string> = {
   coast: 'Coastal Loop',
   mountains: 'Alpine Switchbacks',
   'pine-forest': 'Pine Forest',
-  lake: 'Lakeside Village',
+  lake: 'Lakeshore Estates',
   snow: 'Frost Peak',
   desert: 'Dune Desert',
   delta: 'Delta Village',

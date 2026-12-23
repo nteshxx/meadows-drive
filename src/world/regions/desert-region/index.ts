@@ -13,23 +13,36 @@ import {
 import {
   addGuardrailAlongSamples,
   buildInstancedDashes,
+  buildSandbarChannelMarkers,
   collectDashedLineMatrices,
+  conformBranchRibbonToParents,
+  createCurbGeometry,
   createRibbonGeometry,
+  createSandbarGeometry,
+  isCurbInsideRoad,
   minDistSqToSamples,
+  trimBranchSamples,
 } from '../../shared/roadBuilder';
 import {
   createSeededRandom,
   DESERT_ENTRY_SAMPLES,
   DESERT_HIGHWAY_SAMPLES,
   DESERT_LANDMARKS,
-  DESERT_LOOP_SAMPLES,
-  EAST_CONNECTOR_SAMPLES,
+  DESERT_PIER_ROAD_SAMPLES,
+  DESERT_PIER_TURNAROUND,
+  DESERT_ROUNDABOUT,
+  DESERT_ROUNDABOUT_SAMPLES,
+  EAST_HIGHWAY_ROUNDABOUT,
+  EAST_HIGHWAY_ROUNDABOUT_SAMPLES,
   getDesertBlend,
   getRoadProximity,
   getTerrainHeight,
+  LAKESHORE_SOUTH_BOULEVARD_SAMPLES,
   PLAYABLE_RADIUS,
   PYRAMID_RAMP_SAMPLES,
+  ROAD_BASE_Y,
   ROAD_HALF_WIDTH,
+  SEA_BRIDGE_SAMPLES,
   WATER_LEVEL,
 } from '../../terrainMath';
 import type { RegionDefinition } from '../types';
@@ -93,7 +106,7 @@ function buildPyramid(
       new THREE.BoxGeometry(3.2, 7.2, 2.4),
       new THREE.Matrix4().makeTranslation(PX - half * 0.72, basePos + 4.4, PZ + side * 4.9),
     );
-    const obX = 205;
+    const obX = PX - 41;
     const obZ = PZ + side * 5.2;
     const obY = getTerrainHeight(obX, obZ);
     pushTransformedGeometry(
@@ -159,21 +172,22 @@ function buildPyramid(
       wallColliders,
     );
   }
-  // End-of-terrace parapet so cars stop cleanly at x = 229
+  // End-of-terrace parapet so cars stop cleanly at the overlook edge
+  const endWallX = PX - 17;
   const endWallZ = 3.4;
   wallColliders.push({
-    ax: 229,
-    ay: 8.6,
+    ax: endWallX,
+    ay: basePos + 4.5,
     az: PZ - endWallZ,
-    bx: 229,
-    by: 8.6,
+    bx: endWallX,
+    by: basePos + 4.5,
     bz: PZ + endWallZ,
     halfThickness: 0.3,
   });
   pushTransformedGeometry(
     trimGeos,
     new THREE.BoxGeometry(0.6, 0.9, endWallZ * 2),
-    new THREE.Matrix4().makeTranslation(229.2, 9.05, PZ),
+    new THREE.Matrix4().makeTranslation(endWallX + 0.2, basePos + 4.95, PZ),
   );
 
   addMergedMesh(
@@ -756,7 +770,7 @@ function buildFerryPier(group: THREE.Group, colliders: CircleCollider[]): void {
   const dirX = Math.cos((ferryPier.headingDeg * Math.PI) / 180);
   const dirZ = Math.sin((ferryPier.headingDeg * Math.PI) / 180);
   const shoreY = getTerrainHeight(ferryPier.x, ferryPier.z);
-  const deckY = Math.max(shoreY + 0.15, WATER_LEVEL + 0.72);
+  const deckY = Math.max(shoreY + 0.15, ROAD_BASE_Y + 0.04);
   const planks: THREE.BufferGeometry[] = [];
   const posts: THREE.BufferGeometry[] = [];
   const lanterns: THREE.BufferGeometry[] = [];
@@ -780,6 +794,7 @@ function buildFerryPier(group: THREE.Group, colliders: CircleCollider[]): void {
           new THREE.CylinderGeometry(0.13, 0.16, postH, 5),
           new THREE.Matrix4().makeTranslation(bx, deckY + 0.95 - postH * 0.5, bz),
         );
+        colliders.push({ x: bx, z: bz, radius: 0.25, minY: -3, maxY: deckY + 1.2 });
         if (s === steps - 1) {
           pushTransformedGeometry(
             lanterns,
@@ -817,7 +832,6 @@ function buildFerryPier(group: THREE.Group, colliders: CircleCollider[]): void {
     false,
     false,
   );
-  colliders.push({ x: ferryPier.x, z: ferryPier.z, radius: 2.0, minY: -3, maxY: deckY + 1.2 });
 }
 
 /** Buggy Wash: sandstone canyon-wash markers, pennant poles, and dry stone berms at DESERT_LANDMARKS.buggyWash. */
@@ -947,6 +961,167 @@ function buildFerryBoat(
   };
 }
 
+/** Builds the 4-way Desert Gateway Roundabout and the Turtle-Island-style sandbar road to the Ferry Pier. */
+function buildDesertRoundaboutAndPierRoad(group: THREE.Group, colliders: CircleCollider[]): void {
+  const { x: cx, z: cz, radius, halfWidth } = DESERT_ROUNDABOUT;
+  const roundaboutRoadMat = new THREE.MeshStandardMaterial({
+    color: '#7a7d80',
+    roughness: 0.9,
+    metalness: 0.04,
+    flatShading: true,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  const curbMat = new THREE.MeshStandardMaterial({
+    color: '#d8ceb8',
+    roughness: 0.88,
+    flatShading: true,
+    polygonOffset: true,
+    polygonOffsetFactor: -0.5,
+    polygonOffsetUnits: -0.5,
+  });
+  const dashMat = new THREE.MeshStandardMaterial({
+    color: '#f4f0dc',
+    roughness: 0.75,
+    flatShading: true,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+
+  const roadGeos = [
+    createRibbonGeometry(DESERT_ROUNDABOUT_SAMPLES, true, -halfWidth, halfWidth, 0.032),
+  ];
+  const curbGeos: THREE.BufferGeometry[] = [
+    createCurbGeometry(DESERT_ROUNDABOUT_SAMPLES, true, halfWidth, 1, 0.012),
+    createCurbGeometry(
+      DESERT_ROUNDABOUT_SAMPLES,
+      true,
+      halfWidth,
+      -1,
+      0.012,
+      (a, b) =>
+        isCurbInsideRoad(a, b, -1, halfWidth, LAKESHORE_SOUTH_BOULEVARD_SAMPLES, ROAD_HALF_WIDTH) ||
+        isCurbInsideRoad(a, b, -1, halfWidth, DESERT_ENTRY_SAMPLES, ROAD_HALF_WIDTH) ||
+        isCurbInsideRoad(a, b, -1, halfWidth, SEA_BRIDGE_SAMPLES, ROAD_HALF_WIDTH) ||
+        isCurbInsideRoad(a, b, -1, halfWidth, DESERT_PIER_ROAD_SAMPLES, 3.35),
+    ),
+  ];
+
+  const dashMatrices: THREE.Matrix4[] = [];
+  collectDashedLineMatrices(dashMatrices, DESERT_ROUNDABOUT_SAMPLES, true, {
+    spacing: 4.5,
+    yOffset: 0.048,
+  });
+  addMergedMesh(group, roadGeos, roundaboutRoadMat, false);
+  addMergedMesh(group, curbGeos, curbMat, false);
+  const ringDashes = buildInstancedDashes(dashMatrices, dashMat, 1.9, 0.24);
+  if (ringDashes) group.add(ringDashes);
+
+  // Desert landscaped central island with sandstone plinth, palm cluster & obelisk marker
+  const islandR = radius - halfWidth;
+  const islandBase = new THREE.Mesh(
+    new THREE.CylinderGeometry(islandR, islandR + 0.3, 0.26, 28),
+    new THREE.MeshStandardMaterial({ color: '#d8c394', roughness: 0.92, flatShading: true }),
+  );
+  islandBase.position.set(cx, ROAD_BASE_Y + 0.12, cz);
+  islandBase.receiveShadow = true;
+  group.add(islandBase);
+
+  const islandLawn = new THREE.Mesh(
+    new THREE.CylinderGeometry(islandR - 1.2, islandR - 1.0, 0.12, 24),
+    new THREE.MeshStandardMaterial({ color: '#61a84e', roughness: 0.92, flatShading: true }),
+  );
+  islandLawn.position.set(cx, ROAD_BASE_Y + 0.25, cz);
+  islandLawn.receiveShadow = true;
+  group.add(islandLawn);
+
+  const centerStone = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.55, 0.95, 3.6, 4).rotateY(Math.PI * 0.25),
+    new THREE.MeshStandardMaterial({ color: '#cbb178', roughness: 0.9, flatShading: true }),
+  );
+  centerStone.position.set(cx, ROAD_BASE_Y + 2.05, cz);
+  centerStone.castShadow = true;
+  group.add(centerStone);
+
+  const centerTip = new THREE.Mesh(
+    new THREE.ConeGeometry(0.75, 1.0, 4).rotateY(Math.PI * 0.25),
+    new THREE.MeshStandardMaterial({
+      color: '#f4cc58',
+      roughness: 0.35,
+      metalness: 0.45,
+      flatShading: true,
+    }),
+  );
+  centerTip.position.set(cx, ROAD_BASE_Y + 4.35, cz);
+  centerTip.castShadow = true;
+  group.add(centerTip);
+
+  const islandPalms: PropPlacement[] = [];
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + 0.5;
+    islandPalms.push({
+      x: cx + Math.cos(a) * 4.4,
+      y: ROAD_BASE_Y + 0.28,
+      z: cz + Math.sin(a) * 4.4,
+      scale: 0.85,
+      yaw: a,
+    });
+  }
+  colliders.push(...buildPalmTrees(group, islandPalms, createSeededRandom(9201)));
+  colliders.push({ x: cx, z: cz, radius: islandR, minY: -2, maxY: 6.5 });
+
+  // Turtle-Island-style sandbar road connecting Desert Roundabout ESE to the Ferry Pier
+  const sandHalfW = 3.35;
+  const sandRoadMat = new THREE.MeshStandardMaterial({
+    color: '#e2be79',
+    roughness: 0.91,
+    flatShading: true,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  const sandbarMat = sandRoadMat.clone();
+  sandbarMat.vertexColors = true;
+
+  const trimmedPierRoad = trimBranchSamples(
+    DESERT_PIER_ROAD_SAMPLES,
+    sandHalfW,
+    DESERT_ROUNDABOUT_SAMPLES,
+  );
+  const sandbarGeo = createSandbarGeometry(trimmedPierRoad, sandHalfW, 0.024);
+  conformBranchRibbonToParents(
+    sandbarGeo,
+    [
+      {
+        samples: DESERT_ROUNDABOUT_SAMPLES,
+        closed: true,
+        halfWidth: ROAD_HALF_WIDTH,
+        yOffset: 0.032,
+      },
+    ],
+    2.4,
+  );
+  const sandbarMesh = new THREE.Mesh(sandbarGeo, sandbarMat);
+  sandbarMesh.receiveShadow = true;
+  group.add(sandbarMesh);
+
+  const pierTurnaround = new THREE.Mesh(
+    new THREE.CircleGeometry(DESERT_PIER_TURNAROUND.radius, 36).rotateX(-Math.PI / 2),
+    sandRoadMat,
+  );
+  pierTurnaround.position.set(
+    DESERT_PIER_TURNAROUND.x,
+    DESERT_PIER_TURNAROUND.y + 0.028,
+    DESERT_PIER_TURNAROUND.z,
+  );
+  pierTurnaround.receiveShadow = true;
+  group.add(pierTurnaround);
+
+  buildSandbarChannelMarkers(group, DESERT_PIER_ROAD_SAMPLES, sandHalfW, colliders, 16, 12);
+}
+
 export const desertRegion: RegionDefinition = {
   id: 'desert',
   name: 'Dune Desert',
@@ -966,30 +1141,65 @@ export const desertRegion: RegionDefinition = {
       polygonOffsetUnits: -1,
     });
 
-    for (const [samples, closed] of [
-      [DESERT_ENTRY_SAMPLES, false],
-      [DESERT_LOOP_SAMPLES, true],
-      [DESERT_HIGHWAY_SAMPLES, false],
-    ] as const) {
-      const ribbon = new THREE.Mesh(
-        createRibbonGeometry(samples, closed, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, 0.0, 2),
-        roadMat,
-      );
-      ribbon.receiveShadow = true;
-      group.add(ribbon);
-    }
+    const desertEntryTrimmed = trimBranchSamples(
+      DESERT_ENTRY_SAMPLES,
+      ROAD_HALF_WIDTH,
+      undefined,
+      DESERT_ROUNDABOUT_SAMPLES,
+    );
+    const desertEntryGeo = createRibbonGeometry(
+      desertEntryTrimmed,
+      false,
+      -ROAD_HALF_WIDTH,
+      ROAD_HALF_WIDTH,
+      0.0,
+      2,
+    );
+    conformBranchRibbonToParents(
+      desertEntryGeo,
+      [
+        {
+          samples: DESERT_ROUNDABOUT_SAMPLES,
+          closed: true,
+          halfWidth: ROAD_HALF_WIDTH,
+          yOffset: 0.032,
+        },
+      ],
+      2.6,
+    );
+    const entryMesh = new THREE.Mesh(desertEntryGeo, roadMat);
+    entryMesh.receiveShadow = true;
+    group.add(entryMesh);
+
+    const desertHighwayTrimmed = trimBranchSamples(
+      DESERT_HIGHWAY_SAMPLES,
+      ROAD_HALF_WIDTH,
+      EAST_HIGHWAY_ROUNDABOUT_SAMPLES,
+    );
+    const highwayGeo = conformBranchRibbonToParents(
+      createRibbonGeometry(desertHighwayTrimmed, false, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, 0.01, 2),
+      [
+        {
+          samples: EAST_HIGHWAY_ROUNDABOUT_SAMPLES,
+          closed: true,
+          halfWidth: EAST_HIGHWAY_ROUNDABOUT.halfWidth,
+          yOffset: 0.032,
+        },
+      ],
+      2.4,
+    );
+    const highwayMesh = new THREE.Mesh(highwayGeo, roadMat);
+    highwayMesh.receiveShadow = true;
+    group.add(highwayMesh);
 
     const eastConnEdgeDistSq = (ROAD_HALF_WIDTH + 0.15) ** 2;
     const dashMatrices: THREE.Matrix4[] = [];
-    collectDashedLineMatrices(dashMatrices, DESERT_LOOP_SAMPLES, true, {
-      spacing: 5.4,
-      yOffset: 0.03,
-    });
-    collectDashedLineMatrices(dashMatrices, DESERT_HIGHWAY_SAMPLES, false, {
+    collectDashedLineMatrices(dashMatrices, desertHighwayTrimmed, false, {
       spacing: 5.4,
       yOffset: 0.03,
       skipSample: (mx, mz) =>
-        minDistSqToSamples(EAST_CONNECTOR_SAMPLES, mx, mz) < eastConnEdgeDistSq,
+        minDistSqToSamples(EAST_HIGHWAY_ROUNDABOUT_SAMPLES, mx, mz) < eastConnEdgeDistSq ||
+        minDistSqToSamples(DESERT_ENTRY_SAMPLES, mx, mz) < eastConnEdgeDistSq,
     });
     const dashes = buildInstancedDashes(
       dashMatrices,
@@ -1005,6 +1215,8 @@ export const desertRegion: RegionDefinition = {
       0.3,
     );
     if (dashes) group.add(dashes);
+
+    buildDesertRoundaboutAndPierRoad(group, colliders);
 
     buildPyramid(group, colliders, wallColliders);
     buildOasis(group, colliders);

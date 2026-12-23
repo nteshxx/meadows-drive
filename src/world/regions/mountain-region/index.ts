@@ -13,14 +13,18 @@ import {
   addSplineBridgeSupports,
   buildInstancedDashes,
   collectDashedLineMatrices,
+  conformBranchRibbonToParents,
   createCurbGeometry,
   createRibbonGeometry,
+  isCurbInsideRoad,
   minDistSqToSamples,
+  trimBranchSamples,
 } from '../../shared/roadBuilder';
 import {
   COLOSSAL_HILL_ROAD_SAMPLES,
   createSeededRandom,
-  EAST_CONNECTOR_SAMPLES,
+  EAST_HIGHWAY_ROUNDABOUT,
+  EAST_HIGHWAY_ROUNDABOUT_SAMPLES,
   getRoadProximity,
   getTerrainHeight,
   HILL_TUNNEL_SAMPLES,
@@ -324,51 +328,52 @@ export const mountainRegion: RegionDefinition = {
     }
     addWoodenTrussBridge(group, colossalHillSamples, ROAD_HALF_WIDTH, wallColliders);
 
-    // Elevated Mountain Overpass Bridge curving smoothly into the East Connector road
-    const eastConnEdgeDistSq = (ROAD_HALF_WIDTH + 0.15) ** 2;
-    const isBridgeCurbInsideConnector = (a: RoadSample, b: RoadSample, side: -1 | 1): boolean => {
-      const check = (s: RoadSample): boolean => {
-        const cx = s.x + -s.tz * side * ROAD_HALF_WIDTH;
-        const cz = s.z + s.tx * side * ROAD_HALF_WIDTH;
-        return minDistSqToSamples(EAST_CONNECTOR_SAMPLES, cx, cz) < eastConnEdgeDistSq;
-      };
-      return check(a) || check(b);
-    };
-    const skipBridgeCurb =
-      (side: -1 | 1) =>
-      (a: RoadSample, b: RoadSample): boolean =>
-        isBridgeCurbInsideConnector(a, b, side);
-
-    roadGeos.push(
-      createRibbonGeometry(
-        MOUNTAIN_BRIDGE_SAMPLES,
-        false,
-        -ROAD_HALF_WIDTH,
-        ROAD_HALF_WIDTH,
-        0.026,
-      ),
+    // Elevated Mountain Overpass Bridge curving smoothly into the East Highway Roundabout
+    const roundaboutEdgeDistSq = (ROAD_HALF_WIDTH + 0.15) ** 2;
+    const mountainBridgeTrimmed = trimBranchSamples(
+      MOUNTAIN_BRIDGE_SAMPLES,
+      ROAD_HALF_WIDTH,
+      undefined,
+      EAST_HIGHWAY_ROUNDABOUT_SAMPLES,
     );
+    const mountainBridgeGeo = conformBranchRibbonToParents(
+      createRibbonGeometry(mountainBridgeTrimmed, false, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, 0.026),
+      [
+        {
+          samples: EAST_HIGHWAY_ROUNDABOUT_SAMPLES,
+          closed: true,
+          halfWidth: EAST_HIGHWAY_ROUNDABOUT.halfWidth,
+          yOffset: 0.032,
+        },
+      ],
+      2.4,
+    );
+    roadGeos.push(mountainBridgeGeo);
     curbGeos.push(
-      createCurbGeometry(
-        MOUNTAIN_BRIDGE_SAMPLES,
-        false,
-        ROAD_HALF_WIDTH,
-        -1,
-        0.01,
-        skipBridgeCurb(-1),
+      createCurbGeometry(mountainBridgeTrimmed, false, ROAD_HALF_WIDTH, -1, 0.01, (a, b) =>
+        isCurbInsideRoad(
+          a,
+          b,
+          -1,
+          ROAD_HALF_WIDTH,
+          EAST_HIGHWAY_ROUNDABOUT_SAMPLES,
+          EAST_HIGHWAY_ROUNDABOUT.halfWidth,
+        ),
       ),
-      createCurbGeometry(
-        MOUNTAIN_BRIDGE_SAMPLES,
-        false,
-        ROAD_HALF_WIDTH,
-        1,
-        0.01,
-        skipBridgeCurb(1),
+      createCurbGeometry(mountainBridgeTrimmed, false, ROAD_HALF_WIDTH, 1, 0.01, (a, b) =>
+        isCurbInsideRoad(
+          a,
+          b,
+          1,
+          ROAD_HALF_WIDTH,
+          EAST_HIGHWAY_ROUNDABOUT_SAMPLES,
+          EAST_HIGHWAY_ROUNDABOUT.halfWidth,
+        ),
       ),
     );
-    collectDashedLineMatrices(dashMatrices, MOUNTAIN_BRIDGE_SAMPLES, false, {
+    collectDashedLineMatrices(dashMatrices, mountainBridgeTrimmed, false, {
       skipSample: (mx, mz) =>
-        minDistSqToSamples(EAST_CONNECTOR_SAMPLES, mx, mz) < eastConnEdgeDistSq,
+        minDistSqToSamples(EAST_HIGHWAY_ROUNDABOUT_SAMPLES, mx, mz) < roundaboutEdgeDistSq,
     });
     addSplineBridgeSupports(
       MOUNTAIN_BRIDGE_SAMPLES,

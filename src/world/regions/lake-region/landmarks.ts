@@ -1,15 +1,13 @@
 import * as THREE from 'three';
 import type { CircleCollider, WallCollider } from '../../../types/world';
-import { mergeAndDisposeGeometries } from '../../shared/geometryMerge';
+import { mergeAndDisposeGeometries, pushTransformedGeometry } from '../../shared/geometryMerge';
 import { createRibbonGeometry } from '../../shared/roadBuilder';
 import {
   getTerrainHeight,
+  LAKE_PIER_SAMPLES,
   ROAD_BASE_Y,
-  ROAD_HALF_WIDTH,
   WATER_LEVEL,
   WINDMILL_POS,
-  WOODEN_PIER_END_X,
-  WOODEN_PIER_SAMPLES,
 } from '../../terrainMath';
 
 interface LakeLandmarksRig {
@@ -17,6 +15,11 @@ interface LakeLandmarksRig {
   wallColliders: WallCollider[];
   update: (elapsed: number, reducedMotion: boolean) => void;
 }
+
+const PIER_HALF_WIDTH = 3.4;
+const PIER_START_X = 138;
+const PIER_END_X = 164;
+const PIER_Z = -28;
 
 function createWoodPlankTexture(): THREE.CanvasTexture {
   const size = 128;
@@ -84,7 +87,42 @@ function createBoatMesh(hullColor: string, trimColor: string): THREE.Group {
   return boat;
 }
 
-/** Builds the driveable Wooden Pier & Dock, bobbing moored boats, and rotating-blade Windmill. */
+function addScenicDock(
+  deckGeos: THREE.BufferGeometry[],
+  timberGeos: THREE.BufferGeometry[],
+  colliders: CircleCollider[],
+  x: number,
+  z: number,
+  yaw: number,
+  length: number,
+  width: number,
+): void {
+  const dockY = WATER_LEVEL + 0.55;
+  const mat = new THREE.Matrix4()
+    .makeTranslation(x, dockY, z)
+    .multiply(new THREE.Matrix4().makeRotationY(yaw));
+
+  pushTransformedGeometry(
+    deckGeos,
+    new THREE.BoxGeometry(width, 0.14, length).translate(0, 0, length * 0.5),
+    mat,
+  );
+
+  for (const sz of [0.22 * length, 0.58 * length, 0.94 * length]) {
+    for (const side of [-1, 1] as const) {
+      const sx = side * (width * 0.44);
+      pushTransformedGeometry(
+        timberGeos,
+        new THREE.CylinderGeometry(0.14, 0.17, 2.6, 6).translate(sx, -0.85, sz),
+        mat,
+      );
+      const wp = new THREE.Vector3(sx, dockY, sz).applyMatrix4(mat);
+      colliders.push({ x: wp.x, z: wp.z, radius: 0.28, minY: -2.6, maxY: dockY + 0.6 });
+    }
+  }
+}
+
+/** Builds the driveable main lake pier, scenic docks, moored boats, and rotating Windmill. */
 export function createLakeLandmarks(scene: THREE.Scene): LakeLandmarksRig {
   const group = new THREE.Group();
   group.name = 'LakeLandmarks';
@@ -104,35 +142,37 @@ export function createLakeLandmarks(scene: THREE.Scene): LakeLandmarksRig {
     metalness: 0.02,
   });
 
-  // Driveable Wooden Pier Deck (starts cleanly at loop outer edge; slightly below cobble edge so curved corners show crisp stones)
+  // Driveable Wooden Pier Deck on the NW lake shore
   const pierDeckGeo = createRibbonGeometry(
-    WOODEN_PIER_SAMPLES,
+    LAKE_PIER_SAMPLES,
     false,
-    -ROAD_HALF_WIDTH,
-    ROAD_HALF_WIDTH,
+    -PIER_HALF_WIDTH,
+    PIER_HALF_WIDTH,
     0.028,
   );
   const pierDeckMesh = new THREE.Mesh(pierDeckGeo, deckMat);
   pierDeckMesh.receiveShadow = true;
   group.add(pierDeckMesh);
 
-  // Pier substructure: timber pilings, side railings, and end-of-dock safety bollards
   const timberGeos: THREE.BufferGeometry[] = [];
+  const dockDeckGeos: THREE.BufferGeometry[] = [];
   const dummy = new THREE.Object3D();
 
-  const pierUnderBeam = new THREE.BoxGeometry(WOODEN_PIER_END_X - 205.5, 0.38, ROAD_HALF_WIDTH * 2);
-  dummy.position.set((205.5 + WOODEN_PIER_END_X) * 0.5, 0.51, 0);
+  const pierUnderBeam = new THREE.BoxGeometry(PIER_END_X - 145.5, 0.36, PIER_HALF_WIDTH * 2);
+  dummy.position.set((145.5 + PIER_END_X) * 0.5, 0.48, PIER_Z);
   dummy.rotation.set(0, 0, 0);
   dummy.updateMatrix();
   pierUnderBeam.applyMatrix4(dummy.matrix);
   timberGeos.push(pierUnderBeam);
 
-  // Sloped under-beam supporting the pier ramp without poking through the deck
-  const rampDx = 205.5 - 198.8;
-  const rampDy = 0.72 - ROAD_BASE_Y;
-  const rampLen = Math.hypot(rampDx, rampDy);
-  const rampBeam = new THREE.BoxGeometry(rampLen, 0.28, ROAD_HALF_WIDTH * 2 - 0.1);
-  dummy.position.set((198.8 + 205.5) * 0.5, (ROAD_BASE_Y + 0.72) * 0.5 - 0.16, 0);
+  const rampDx = 145.5 - 139.5;
+  const rampDy = 0.68 - ROAD_BASE_Y;
+  const rampBeam = new THREE.BoxGeometry(
+    Math.hypot(rampDx, rampDy),
+    0.26,
+    PIER_HALF_WIDTH * 2 - 0.1,
+  );
+  dummy.position.set((139.5 + 145.5) * 0.5, (ROAD_BASE_Y + 0.68) * 0.5 - 0.16, PIER_Z);
   dummy.rotation.set(0, 0, Math.atan2(rampDy, rampDx));
   dummy.updateMatrix();
   rampBeam.applyMatrix4(dummy.matrix);
@@ -140,18 +180,17 @@ export function createLakeLandmarks(scene: THREE.Scene): LakeLandmarksRig {
   dummy.rotation.set(0, 0, 0);
 
   const getPierDeckY = (px: number): number => {
-    const t = Math.max(0, Math.min(1, (px - 198.6) / (205.5 - 198.6)));
-    return ROAD_BASE_Y + (0.72 - ROAD_BASE_Y) * t * t * (3 - 2 * t);
+    const t = Math.max(0, Math.min(1, (px - 139.5) / (145.5 - 139.5)));
+    return ROAD_BASE_Y + (0.68 - ROAD_BASE_Y) * t * t * (3 - 2 * t);
   };
 
-  // Pilings and bollards along both pier edges cleanly flush with deck elevation
-  const bollardGeo = new THREE.CylinderGeometry(0.18, 0.22, 0.88, 6);
-  for (const px of [199.5, 204.5, 210, 215.5, 221, 225.5]) {
+  const bollardGeo = new THREE.CylinderGeometry(0.16, 0.2, 0.84, 6);
+  for (const px of [141, 146, 151, 156, 160, 163.5]) {
     const deckY = getPierDeckY(px);
     const pilingH = deckY + 2.75;
-    const pilingGeo = new THREE.CylinderGeometry(0.2, 0.24, pilingH, 6);
+    const pilingGeo = new THREE.CylinderGeometry(0.18, 0.22, pilingH, 6);
     for (const side of [-1, 1] as const) {
-      const pz = side * (ROAD_HALF_WIDTH - 0.15);
+      const pz = PIER_Z + side * (PIER_HALF_WIDTH - 0.15);
       const piling = pilingGeo.clone();
       dummy.position.set(px, -2.75 + pilingH * 0.5 - 0.02, pz);
       dummy.updateMatrix();
@@ -159,7 +198,7 @@ export function createLakeLandmarks(scene: THREE.Scene): LakeLandmarksRig {
       timberGeos.push(piling);
 
       const bollard = bollardGeo.clone();
-      dummy.position.set(px, deckY + 0.42, pz);
+      dummy.position.set(px, deckY + 0.4, pz);
       dummy.updateMatrix();
       bollard.applyMatrix4(dummy.matrix);
       timberGeos.push(bollard);
@@ -175,40 +214,54 @@ export function createLakeLandmarks(scene: THREE.Scene): LakeLandmarksRig {
     pilingGeo.dispose();
   }
 
-  // Side stringer rails + end-of-pier barrier rail
   for (const side of [-1, 1] as const) {
-    const railZ = side * (ROAD_HALF_WIDTH - 0.15);
-    const rail = new THREE.BoxGeometry(WOODEN_PIER_END_X - 205.5, 0.16, 0.16);
-    dummy.position.set((205.5 + WOODEN_PIER_END_X) * 0.5, 1.32, railZ);
+    const railZ = PIER_Z + side * (PIER_HALF_WIDTH - 0.15);
+    const rail = new THREE.BoxGeometry(PIER_END_X - 145.5, 0.16, 0.16);
+    dummy.position.set((145.5 + PIER_END_X) * 0.5, 1.26, railZ);
     dummy.updateMatrix();
     rail.applyMatrix4(dummy.matrix);
     timberGeos.push(rail);
     wallColliders.push({
-      ax: 199,
-      ay: 0.72,
+      ax: PIER_START_X + 2,
+      ay: 0.68,
       az: railZ,
-      bx: WOODEN_PIER_END_X,
-      by: 0.72,
+      bx: PIER_END_X,
+      by: 0.68,
       bz: railZ,
       halfThickness: 0.1,
     });
   }
-  const endRail = new THREE.BoxGeometry(0.24, 0.28, ROAD_HALF_WIDTH * 2);
-  dummy.position.set(WOODEN_PIER_END_X - 0.15, 1.24, 0);
+  const endRail = new THREE.BoxGeometry(0.24, 0.28, PIER_HALF_WIDTH * 2);
+  dummy.position.set(PIER_END_X - 0.15, 1.2, PIER_Z);
   dummy.updateMatrix();
   endRail.applyMatrix4(dummy.matrix);
   timberGeos.push(endRail);
   wallColliders.push({
-    ax: WOODEN_PIER_END_X - 0.15,
-    ay: 0.72,
-    az: -(ROAD_HALF_WIDTH - 0.15),
-    bx: WOODEN_PIER_END_X - 0.15,
-    by: 0.72,
-    bz: ROAD_HALF_WIDTH - 0.15,
+    ax: PIER_END_X - 0.15,
+    ay: 0.68,
+    az: PIER_Z - (PIER_HALF_WIDTH - 0.15),
+    bx: PIER_END_X - 0.15,
+    by: 0.68,
+    bz: PIER_Z + (PIER_HALF_WIDTH - 0.15),
     halfThickness: 0.12,
   });
-
   bollardGeo.dispose();
+
+  // Scenic boat docks around the lake + private beachfront docks in the southern cove
+  addScenicDock(dockDeckGeos, timberGeos, colliders, 232, -47, -Math.PI * 0.78, 12, 2.4);
+  addScenicDock(dockDeckGeos, timberGeos, colliders, 240, -24, -Math.PI * 0.5, 13, 2.6);
+  addScenicDock(dockDeckGeos, timberGeos, colliders, 228, 0, -Math.PI * 0.22, 12, 2.4);
+  addScenicDock(dockDeckGeos, timberGeos, colliders, 194, 110, 0, 12, 2.2);
+  addScenicDock(dockDeckGeos, timberGeos, colliders, 218, 110, 0, 13, 2.2);
+  addScenicDock(dockDeckGeos, timberGeos, colliders, 242, 110, 0, 12, 2.2);
+
+  const mergedDeck = mergeAndDisposeGeometries(dockDeckGeos);
+  if (mergedDeck) {
+    const mesh = new THREE.Mesh(mergedDeck, deckMat);
+    mesh.receiveShadow = true;
+    mesh.castShadow = true;
+    group.add(mesh);
+  }
 
   const mergedTimber = mergeAndDisposeGeometries(timberGeos);
   if (mergedTimber) {
@@ -218,18 +271,23 @@ export function createLakeLandmarks(scene: THREE.Scene): LakeLandmarksRig {
     group.add(timberMesh);
   }
 
-  // Moored wooden rowboats floating alongside the pier
+  // Moored wooden rowboats floating alongside the piers
   const boatA = createBoatMesh('#b8533e', '#d6b488');
-  boatA.position.set(214, WATER_LEVEL + 0.05, -7.2);
+  boatA.position.set(159, WATER_LEVEL + 0.05, -22.2);
   boatA.rotation.y = Math.PI * 0.44;
   group.add(boatA);
 
   const boatB = createBoatMesh('#3e6b8a', '#d6b488');
-  boatB.position.set(221, WATER_LEVEL + 0.05, 7.6);
-  boatB.rotation.y = -Math.PI * 0.48;
+  boatB.position.set(231, WATER_LEVEL + 0.05, -21);
+  boatB.rotation.y = -Math.PI * 0.46;
   group.add(boatB);
 
-  // Windmill with rotating sails on the grassy knoll north of the village
+  const boatC = createBoatMesh('#d9933b', '#f2e6d0');
+  boatC.position.set(223, WATER_LEVEL + 0.05, -6.5);
+  boatC.rotation.y = Math.PI * 0.25;
+  group.add(boatC);
+
+  // Windmill with rotating sails on the grassy knoll NW of the lake
   const wx = WINDMILL_POS.x;
   const wz = WINDMILL_POS.z;
   const wy = getTerrainHeight(wx, wz);
@@ -282,12 +340,12 @@ export function createLakeLandmarks(scene: THREE.Scene): LakeLandmarksRig {
     roughness: 0.25,
     flatShading: true,
   });
-  for (const [wy, wz] of [
+  for (const [winY, winZ] of [
     [3.8, 2.85],
     [6.6, 2.48],
   ] as const) {
     const win = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.88, 0.14), winMat);
-    win.position.set(0, wy, wz);
+    win.position.set(0, winY, winZ);
     windmill.add(win);
   }
   const door = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.55, 0.16), timberMat);
@@ -303,7 +361,6 @@ export function createLakeLandmarks(scene: THREE.Scene): LakeLandmarksRig {
   cap.castShadow = true;
   windmill.add(cap);
 
-  // Rotor hub & 4 framed sails cantilevered forward on a drive beam to clear the tapered tower
   const rotorPivot = new THREE.Group();
   rotorPivot.position.set(0, 9.6, 3.35);
 
@@ -349,6 +406,8 @@ export function createLakeLandmarks(scene: THREE.Scene): LakeLandmarksRig {
         boatA.rotation.z = Math.sin(elapsed * 1.3) * 0.04;
         boatB.position.y = WATER_LEVEL + 0.05 + Math.sin(elapsed * 1.4 + 1.5) * 0.06;
         boatB.rotation.z = Math.cos(elapsed * 1.2) * 0.04;
+        boatC.position.y = WATER_LEVEL + 0.05 + Math.sin(elapsed * 1.5 + 2.8) * 0.06;
+        boatC.rotation.z = Math.sin(elapsed * 1.25 + 1.0) * 0.04;
       }
     },
   };

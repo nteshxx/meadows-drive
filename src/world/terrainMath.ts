@@ -157,23 +157,48 @@ function buildMeadowsLoopSamples(): RoadSample[] {
 /** Single full-circle Sunny Meadows loop crossing the river via the northern Covered Bridge and southern Arch Bridge. */
 export const MEADOWS_LOOP_SAMPLES: RoadSample[] = buildMeadowsLoopSamples();
 
+export const EAST_HIGHWAY_ROUNDABOUT = {
+  x: 110,
+  z: 0,
+  radius: 12,
+  halfWidth: ROAD_HALF_WIDTH,
+} as const;
+
+export const EAST_HIGHWAY_ROUNDABOUT_SAMPLES: RoadSample[] = (() => {
+  const { x: cx, z: cz, radius } = EAST_HIGHWAY_ROUNDABOUT;
+  const count = 64;
+  const samples: RoadSample[] = [];
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * Math.PI * 2;
+    samples.push({
+      x: cx + Math.cos(a) * radius,
+      z: cz + Math.sin(a) * radius,
+      y: ROAD_BASE_Y,
+      tx: -Math.sin(a),
+      tz: Math.cos(a),
+      isBridge: false,
+    });
+  }
+  return samples;
+})();
+
 export const EAST_CONNECTOR_SAMPLES: RoadSample[] = buildRoadSamples(
   [
     [64, 0],
-    [96, 0],
-    [150.4, 0],
+    [82, 0],
+    [99, 0],
   ],
-  30,
+  26,
   false,
 );
 
-const LAKE_CONNECTOR_SAMPLES: RoadSample[] = buildRoadSamples(
+export const EAST_LAKE_CONNECTOR_SAMPLES: RoadSample[] = buildRoadSamples(
   [
-    [150.4, 0],
-    [159, 0],
-    [168, 0],
+    [121, 0],
+    [129, 0],
+    [137, 0],
   ],
-  16,
+  14,
   false,
 );
 
@@ -304,9 +329,9 @@ function buildMountainBridgeSamples(): RoadSample[] {
       [125, 1.9, -118],
       [125.5, 0.42, -104],
       [125.5, ROAD_BASE_Y, -95],
-      [125.8, ROAD_BASE_Y, -68],
-      [126.0, ROAD_BASE_Y, -34],
-      [126.0, ROAD_BASE_Y, 0],
+      [121.0, ROAD_BASE_Y, -64],
+      [114.0, ROAD_BASE_Y, -32],
+      [110.0, ROAD_BASE_Y, -11],
     ],
     156,
     false,
@@ -510,8 +535,14 @@ export const COASTAL_ROUNDABOUT_SAMPLES: RoadSample[] = (() => {
   return samples;
 })();
 
-export const WINDMILL_POS = { x: 186, z: -82 } as const;
-export const WOODEN_PIER_END_X = 226;
+export const WINDMILL_POS = { x: 150, z: 52 } as const;
+export const LAKESHORE_STREET_HALF_WIDTH = 3.5;
+export const LAKESHORE_ROUNDABOUT = {
+  x: 284,
+  z: 28,
+  radius: 12,
+  halfWidth: ROAD_HALF_WIDTH,
+} as const;
 
 /** Coast-to-Turtle-Island sandbar crossing, turnaround pad, and sculpted Turtle Island anchor. */
 export const TURTLE_TURNAROUND = { x: 10, z: 308, y: 0.04, radius: 12 } as const;
@@ -531,8 +562,8 @@ export const TURTLE_CROSSING_SAMPLES: RoadSample[] = buildRoadSamples(
 
 /** Dune Desert landmark anchors (pyramid, oasis, dune camp, ferry pier). */
 export const DESERT_LANDMARKS = {
-  pyramid: { x: 246, z: 214, baseY: 4.1, height: 24, halfBase: 20 } as const,
-  oasis: { x: 205, z: 248, radius: 12 } as const,
+  pyramid: { x: 330, z: 224, baseY: 4.1, height: 24, halfBase: 20 } as const,
+  oasis: { x: 292, z: 254, radius: 12 } as const,
   duneCamp: { x: 224, z: 186 } as const,
   ferryPier: { x: 254, z: 318, length: 24, headingDeg: 90 } as const,
   buggyWash: { x: 202, z: 184 } as const,
@@ -555,54 +586,199 @@ export const CANYON_LANDMARKS = {
   riverbedTo: [-214, -288] as const,
 } as const;
 
-export const LAKE_VILLAGE_LOOP_SAMPLES: RoadSample[] = buildRoadSamples(
-  [
-    [168, 0],
-    [168, -32],
-    [172.7, -43.3],
-    [184, -48],
-    [195.3, -43.3],
-    [200, -32],
-    [194, 0],
-    [200, 32],
-    [195.3, 43.3],
-    [184, 48],
-    [172.7, 43.3],
-    [168, 32],
-  ],
-  148,
-  true,
-);
+/** Redesigned 1.5x expanded Lakeshore Lake perimeter loop with broad smooth SW bridge curve. */
+export const LAKEFRONT_LOOP_SAMPLES: RoadSample[] = (() => {
+  const samples = buildRoadSamples(
+    [
+      [136, 0],
+      [138, -30],
+      [150, -58],
+      [174, -71],
+      [206, -68],
+      [234, -64],
+      [252, -52],
+      [252, -24],
+      [250, 0],
+      [242, 14],
+      [218, 19],
+      [196, 24],
+      [178, 26],
+      [160, 24],
+      [145, 15],
+    ],
+    200,
+    true,
+  );
+  for (const s of samples) {
+    if (s.z > 14 && s.x >= 162 && s.x <= 194) {
+      s.y = getArchDeckY(s.x, 162, 194, 1.95);
+      s.isBridge = s.x >= 165 && s.x <= 191;
+    }
+  }
+  return samples;
+})();
 
-const LAKE_PLAZA_SAMPLES: RoadSample[] = buildRoadSamples(
+/** Lakeshore Central Roundabout connecting the lake avenue and main N-S / E-W boulevards. */
+export const LAKESHORE_ROUNDABOUT_SAMPLES: RoadSample[] = (() => {
+  const { x: cx, z: cz, radius } = LAKESHORE_ROUNDABOUT;
+  const count = 64;
+  const samples: RoadSample[] = [];
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * Math.PI * 2;
+    samples.push({
+      x: cx + Math.cos(a) * radius,
+      z: cz + Math.sin(a) * radius,
+      y: ROAD_BASE_Y,
+      tx: -Math.sin(a),
+      tz: Math.cos(a),
+      isBridge: false,
+    });
+  }
+  return samples;
+})();
+
+/** Lakefront-to-Roundabout diagonal boulevard. */
+export const LAKESHORE_LAKE_AVENUE_SAMPLES: RoadSample[] = buildRoadSamples(
   [
-    [168, 0],
-    [194, 0],
+    [242, 14],
+    [257, 21],
+    [272, 28],
   ],
-  12,
+  24,
   false,
 );
 
-function buildWoodenPierSamples(): RoadSample[] {
+/** Main North-South boulevard from the Central Roundabout north along the residential grid, curving west to the lakefront. */
+export const LAKESHORE_NS_BOULEVARD_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [284, 16],
+    [284, -22],
+    [284, -44],
+    [284, -64],
+    [270, -66],
+    [252, -52],
+  ],
+  64,
+  false,
+);
+
+/** Main East-West boulevard from the Central Roundabout east through the residential city. */
+export const LAKESHORE_EW_BOULEVARD_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [296, 28],
+    [350, 28],
+    [406, 28],
+  ],
+  48,
+  false,
+);
+
+/** Main South boulevard curving gracefully through the western desert dunes to join Desert Roundabout. */
+export const LAKESHORE_SOUTH_BOULEVARD_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [284, 40],
+    [284, 72],
+    [284, 92],
+    [280, 134],
+    [264, 176],
+    [240, 216],
+    [222, 246],
+    [214, 255],
+  ],
+  96,
+  false,
+);
+
+/** East outer residential loop framing the NE and SE blocks. */
+export const LAKESHORE_NE_LOOP_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [284, -44],
+    [350, -44],
+    [390, -44],
+    [404, -32],
+    [406, -10],
+    [406, 28],
+    [406, 70],
+    [398, 88],
+    [382, 92],
+    [350, 92],
+    [298, 92],
+    [284, 86],
+  ],
+  140,
+  false,
+);
+
+/** Middle North-South neighborhood street spanning NE and SE residential blocks. */
+export const LAKESHORE_MID_NS_STREET_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [350, -44],
+    [350, -8],
+    [350, 28],
+    [350, 62],
+    [350, 92],
+  ],
+  56,
+  false,
+);
+
+/** East-West cul-de-sac street in the NE block (with circular turnaround bulbs). */
+export const LAKESHORE_CULDESAC_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [324, -8],
+    [350, -8],
+    [376, -8],
+  ],
+  28,
+  false,
+);
+
+/** Southwest coastal waterfront loop south of the Lake Bridge around the beachfront villas. */
+export const LAKESHORE_SW_COASTAL_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [200, 22],
+    [188, 46],
+    [184, 70],
+    [192, 84],
+    [224, 85],
+    [256, 76],
+    [270, 52],
+    [276, 37],
+  ],
+  76,
+  false,
+);
+
+/** Cross street bisecting the SW waterfront peninsula. */
+export const LAKESHORE_SW_CROSS_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [224, 18],
+    [224, 51],
+    [224, 85],
+  ],
+  28,
+  false,
+);
+
+/** Driveable wooden main lake pier jutting from the NW sandy shore into the expanded lake. */
+export const LAKE_PIER_SAMPLES: RoadSample[] = (() => {
   const samples = buildRoadSamples(
     [
-      [198.2, 0],
-      [201.5, 0],
-      [205.5, 0],
-      [WOODEN_PIER_END_X, 0],
+      [138, -28],
+      [144, -28],
+      [152, -28],
+      [164, -28],
     ],
-    22,
+    18,
     false,
   );
   for (const s of samples) {
-    const smoothU = smoothstep(198.6, 205.5, s.x);
-    s.y = ROAD_BASE_Y + (0.72 - ROAD_BASE_Y) * smoothU;
-    s.isBridge = s.x >= 198.6;
+    const smoothU = smoothstep(139.5, 145.5, s.x);
+    s.y = ROAD_BASE_Y + (0.68 - ROAD_BASE_Y) * smoothU;
+    s.isBridge = s.x >= 139.5;
   }
   return samples;
-}
-
-export const WOODEN_PIER_SAMPLES: RoadSample[] = buildWoodenPierSamples();
+})();
 
 export const SNOWMAN_PLAZA = { x: -232, z: 16 } as const;
 export const SNOW_CABIN_POS = { x: -206, z: -22 } as const;
@@ -624,52 +800,78 @@ export const SNOW_LOOP_SAMPLES: RoadSample[] = buildRoadSamples(
 
 // ---- Expansion region connectors (desert / delta / canyon) ----
 
-/** Coastal Loop SE junction → Dune Desert entry (joins desert loop cleanly at [186, 258]). */
+/** 4-way roundabout connecting Lakeshore South Blvd (N), Desert Entry (WNW), Sea Bridge (SW), and Ferry Pier Sandbar (ESE). */
+export const DESERT_ROUNDABOUT = {
+  x: 214,
+  z: 266,
+  radius: 13,
+  halfWidth: ROAD_HALF_WIDTH,
+} as const;
+
+export const DESERT_ROUNDABOUT_SAMPLES: RoadSample[] = (() => {
+  const { x: cx, z: cz, radius } = DESERT_ROUNDABOUT;
+  const count = 64;
+  const samples: RoadSample[] = [];
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * Math.PI * 2;
+    samples.push({
+      x: cx + Math.cos(a) * radius,
+      z: cz + Math.sin(a) * radius,
+      y: ROAD_BASE_Y,
+      tx: -Math.sin(a),
+      tz: Math.cos(a),
+      isBridge: false,
+    });
+  }
+  return samples;
+})();
+
+export const DESERT_PIER_TURNAROUND = { x: 254, z: 316, y: ROAD_BASE_Y, radius: 7.0 } as const;
+
+/** Turtle-Island-style sandbar road connecting Desert Roundabout ESE to the Ferry Pier at (254, 316). */
+export const DESERT_PIER_ROAD_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [223, 271.5],
+    [234, 281],
+    [246, 297],
+    [253, 308],
+    [DESERT_PIER_TURNAROUND.x, DESERT_PIER_TURNAROUND.z],
+  ],
+  56,
+  false,
+);
+
+/** Coastal Loop SE junction → sweeping Desert Entry meeting Desert Roundabout WNW. */
 export const DESERT_ENTRY_SAMPLES: RoadSample[] = buildRoadSamples(
   [
     [88, 182],
-    [116, 206],
-    [148, 232],
-    [174, 250],
-    [186, 258],
+    [118, 208],
+    [152, 236],
+    [184, 256],
+    [194, 260],
+    [203, 263],
   ],
-  68,
+  80,
   false,
 );
 
-/** Dune Desert main loop (dirt): buggy track around the dunes, pyramid & oasis. */
-export const DESERT_LOOP_SAMPLES: RoadSample[] = buildRoadSamples(
-  [
-    [186, 258],
-    [214, 268],
-    [246, 268],
-    [274, 252],
-    [288, 224],
-    [282, 192],
-    [258, 168],
-    [228, 156],
-    [198, 158],
-    [172, 178],
-  ],
-  168,
-  true,
-);
-
-/** East road branch → Dune Desert (joins the desert loop cleanly at [172, 178]). */
+/** Curved East road branch → Dune Desert (starts at East Highway Roundabout S, sweeps west of Windmill & channel). */
 export const DESERT_HIGHWAY_SAMPLES: RoadSample[] = buildRoadSamples(
   [
-    [140, 0],
-    [144, 24],
-    [158, 66],
-    [164, 108],
-    [164, 148],
-    [172, 178],
+    [110, 11],
+    [111, 40],
+    [115, 74],
+    [124, 110],
+    [138, 146],
+    [162, 188],
+    [184, 226],
+    [194, 260],
   ],
-  74,
+  104,
   false,
 );
 
-/** Coastal Roundabout south arm → open-bay arc east of Sail Rock → around Turtle Island → Desert Loop ocean bridge. */
+/** Coastal Roundabout south arm → open-bay arc east of Sail Rock → around Turtle Island → Desert Roundabout SW. */
 function buildSeaBridgeSamples(): RoadSample[] {
   const samples = buildRoadSamples(
     [
@@ -684,8 +886,8 @@ function buildSeaBridgeSamples(): RoadSample[] {
       [148, 4.4, 360],
       [172, 3.4, 320],
       [186, 1.5, 286],
-      [202, 0.28, 273],
-      [216, ROAD_BASE_Y, 268.5],
+      [198, 0.35, 276],
+      [205, ROAD_BASE_Y, 271],
     ],
     240,
     false,
@@ -751,19 +953,20 @@ export const DELTA_SNOW_LINK_SAMPLES: RoadSample[] = buildDeltaSnowLinkSamples()
 
 /** Great Pyramid west ceremonial ramp climbing onto the mid-pyramid overlook terrace. */
 export const PYRAMID_RAMP_SAMPLES: RoadSample[] = (() => {
+  const { x: px, z: pz } = DESERT_LANDMARKS.pyramid;
   const samples = buildRoadSamples(
     [
-      [198, 3.7, 214],
-      [208, 4.9, 214],
-      [219, 7.2, 214],
-      [226, 8.6, 214],
-      [229, 8.6, 214],
+      [px - 48, 3.7, pz],
+      [px - 38, 4.9, pz],
+      [px - 27, 7.2, pz],
+      [px - 20, 8.6, pz],
+      [px - 17, 8.6, pz],
     ],
     28,
     false,
   );
   for (const s of samples) {
-    s.isBridge = s.x >= 206;
+    s.isBridge = s.x >= px - 40;
   }
   return samples;
 })();
@@ -883,6 +1086,35 @@ if (colossalStart && paddockStart) {
   colossalStart.tz = -paddockStart.tz;
 }
 
+/** Skyline Circuit T1-T2 exit overbridge: flat curve out into the infield before rising cleanly over the track into Lakeshore Estates. */
+export const CIRCUIT_EXIT_OVERBRIDGE_SAMPLES: RoadSample[] = (() => {
+  const samples = buildRoadSamples(
+    [
+      [354, 0.44, -179],
+      [336, 0.48, -184],
+      [316, 0.65, -188],
+      [298, 1.35, -198],
+      [296, 3.2, -216],
+      [308, 5.4, -230],
+      [324, 6.4, -232],
+      [334, 6.5, -230],
+      [352, 6.0, -222],
+      [374, 4.0, -204],
+      [394, 1.6, -176],
+      [404, ROAD_BASE_Y, -142],
+      [406, ROAD_BASE_Y, -96],
+      [406, ROAD_BASE_Y, -56],
+      [404, ROAD_BASE_Y, -30],
+    ],
+    160,
+    false,
+  );
+  for (const s of samples) {
+    s.isBridge = s.y > 1.85 && s.z < -170;
+  }
+  return samples;
+})();
+
 export const CIRCUIT_GRAVEL_TRAPS = [
   { x: 365, z: -146, radius: 14.5 }, // T1 Hairpin runoff
   { x: 248, z: -328, radius: 14.0 }, // T5 Carousel runoff
@@ -898,6 +1130,13 @@ export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
     surface: 'road',
   },
   {
+    id: 'east-highway-roundabout',
+    samples: EAST_HIGHWAY_ROUNDABOUT_SAMPLES,
+    closed: true,
+    halfWidth: EAST_HIGHWAY_ROUNDABOUT.halfWidth,
+    surface: 'road',
+  },
+  {
     id: 'east-connector',
     samples: EAST_CONNECTOR_SAMPLES,
     closed: false,
@@ -905,11 +1144,11 @@ export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
     surface: 'road',
   },
   {
-    id: 'lake-connector',
-    samples: LAKE_CONNECTOR_SAMPLES,
+    id: 'east-lake-connector',
+    samples: EAST_LAKE_CONNECTOR_SAMPLES,
     closed: false,
     halfWidth: ROAD_HALF_WIDTH,
-    surface: 'cobblestone',
+    surface: 'road',
   },
   {
     id: 'west-connector',
@@ -983,24 +1222,87 @@ export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
     surface: 'sand',
   },
   {
-    id: 'lake-village-loop',
-    samples: LAKE_VILLAGE_LOOP_SAMPLES,
+    id: 'lakefront-loop',
+    samples: LAKEFRONT_LOOP_SAMPLES,
     closed: true,
     halfWidth: ROAD_HALF_WIDTH,
-    surface: 'cobblestone',
+    surface: 'road',
   },
   {
-    id: 'lake-plaza',
-    samples: LAKE_PLAZA_SAMPLES,
+    id: 'lakeshore-roundabout',
+    samples: LAKESHORE_ROUNDABOUT_SAMPLES,
+    closed: true,
+    halfWidth: LAKESHORE_ROUNDABOUT.halfWidth,
+    surface: 'road',
+  },
+  {
+    id: 'lakeshore-lake-avenue',
+    samples: LAKESHORE_LAKE_AVENUE_SAMPLES,
     closed: false,
-    halfWidth: 11.5,
-    surface: 'cobblestone',
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'lakeshore-ns-boulevard',
+    samples: LAKESHORE_NS_BOULEVARD_SAMPLES,
+    closed: false,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'lakeshore-ew-boulevard',
+    samples: LAKESHORE_EW_BOULEVARD_SAMPLES,
+    closed: false,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'lakeshore-south-boulevard',
+    samples: LAKESHORE_SOUTH_BOULEVARD_SAMPLES,
+    closed: false,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'lakeshore-ne-loop',
+    samples: LAKESHORE_NE_LOOP_SAMPLES,
+    closed: false,
+    halfWidth: LAKESHORE_STREET_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'lakeshore-mid-ns-street',
+    samples: LAKESHORE_MID_NS_STREET_SAMPLES,
+    closed: false,
+    halfWidth: LAKESHORE_STREET_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'lakeshore-culdesac',
+    samples: LAKESHORE_CULDESAC_SAMPLES,
+    closed: false,
+    halfWidth: LAKESHORE_STREET_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'lakeshore-sw-coastal',
+    samples: LAKESHORE_SW_COASTAL_SAMPLES,
+    closed: false,
+    halfWidth: LAKESHORE_STREET_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'lakeshore-sw-cross',
+    samples: LAKESHORE_SW_CROSS_SAMPLES,
+    closed: false,
+    halfWidth: LAKESHORE_STREET_HALF_WIDTH,
+    surface: 'road',
   },
   {
     id: 'lake-wooden-pier',
-    samples: WOODEN_PIER_SAMPLES,
+    samples: LAKE_PIER_SAMPLES,
     closed: false,
-    halfWidth: 4.2,
+    halfWidth: 3.4,
     surface: 'cobblestone',
   },
   {
@@ -1033,18 +1335,25 @@ export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
     surface: 'snow',
   },
   {
+    id: 'desert-roundabout',
+    samples: DESERT_ROUNDABOUT_SAMPLES,
+    closed: true,
+    halfWidth: DESERT_ROUNDABOUT.halfWidth,
+    surface: 'road',
+  },
+  {
+    id: 'desert-pier-sandbar',
+    samples: DESERT_PIER_ROAD_SAMPLES,
+    closed: false,
+    halfWidth: 3.35,
+    surface: 'sand',
+  },
+  {
     id: 'desert-entry',
     samples: DESERT_ENTRY_SAMPLES,
     closed: false,
     halfWidth: ROAD_HALF_WIDTH,
     surface: 'road',
-  },
-  {
-    id: 'desert-loop',
-    samples: DESERT_LOOP_SAMPLES,
-    closed: true,
-    halfWidth: ROAD_HALF_WIDTH,
-    surface: 'dirt',
   },
   {
     id: 'desert-highway',
@@ -1100,6 +1409,13 @@ export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
     samples: CIRCUIT_PADDOCK_PASS_SAMPLES,
     closed: false,
     halfWidth: ROAD_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'circuit-exit-overbridge',
+    samples: CIRCUIT_EXIT_OVERBRIDGE_SAMPLES,
+    closed: false,
+    halfWidth: LAKESHORE_STREET_HALF_WIDTH,
     surface: 'road',
   },
 ];
@@ -1317,19 +1633,31 @@ function queryRoadGridInto(
 export function getRoadProximity(x: number, z: number, referenceY?: number): RoadProximity {
   queryRoadGridInto(x, z, ALL_ROAD_GRID, PROXIMITY_ROAD_SCRATCH, referenceY);
   const best = PROXIMITY_ROAD_SCRATCH;
-  const turnDist = Math.hypot(x - TURTLE_TURNAROUND.x, z - TURTLE_TURNAROUND.z);
-  const useTurnaround =
-    turnDist <= TURTLE_TURNAROUND.radius + 1.5 &&
+  const turtleTurnDist = Math.hypot(x - TURTLE_TURNAROUND.x, z - TURTLE_TURNAROUND.z);
+  const desertTurnDist = Math.hypot(x - DESERT_PIER_TURNAROUND.x, z - DESERT_PIER_TURNAROUND.z);
+  const useTurtleTurn =
+    turtleTurnDist <= TURTLE_TURNAROUND.radius + 1.5 &&
     (referenceY === undefined || Math.abs(TURTLE_TURNAROUND.y - referenceY) <= 3.0) &&
-    turnDist - TURTLE_TURNAROUND.radius < best.distance - best.halfWidth;
-  const distance = useTurnaround ? turnDist : best.distance;
-  const halfWidth = useTurnaround ? TURTLE_TURNAROUND.radius : best.halfWidth;
-  const closestX = useTurnaround ? TURTLE_TURNAROUND.x : best.closestX;
-  const closestZ = useTurnaround ? TURTLE_TURNAROUND.z : best.closestZ;
-  const y = useTurnaround ? TURTLE_TURNAROUND.y + 0.025 : best.y;
-  const surface = useTurnaround ? 'sand' : best.surface;
-  const isBridge = useTurnaround ? false : best.isBridge;
-  const isTunnel = useTurnaround ? false : best.isTunnel;
+    turtleTurnDist - TURTLE_TURNAROUND.radius < best.distance - best.halfWidth;
+  const useDesertTurn =
+    !useTurtleTurn &&
+    desertTurnDist <= DESERT_PIER_TURNAROUND.radius + 1.5 &&
+    (referenceY === undefined || Math.abs(DESERT_PIER_TURNAROUND.y - referenceY) <= 3.0) &&
+    desertTurnDist - DESERT_PIER_TURNAROUND.radius < best.distance - best.halfWidth;
+  const activeTurn = useTurtleTurn
+    ? { pad: TURTLE_TURNAROUND, dist: turtleTurnDist }
+    : useDesertTurn
+      ? { pad: DESERT_PIER_TURNAROUND, dist: desertTurnDist }
+      : null;
+
+  const distance = activeTurn ? activeTurn.dist : best.distance;
+  const halfWidth = activeTurn ? activeTurn.pad.radius : best.halfWidth;
+  const closestX = activeTurn ? activeTurn.pad.x : best.closestX;
+  const closestZ = activeTurn ? activeTurn.pad.z : best.closestZ;
+  const y = activeTurn ? activeTurn.pad.y + 0.025 : best.y;
+  const surface = activeTurn ? 'sand' : best.surface;
+  const isBridge = activeTurn ? false : best.isBridge;
+  const isTunnel = activeTurn ? false : best.isTunnel;
   const onRoad = distance <= halfWidth + CURB_WIDTH;
   const onBridge = isBridge && distance <= halfWidth + 0.35;
 
@@ -1421,6 +1749,42 @@ export function getCircuitGravelBlend(x: number, z: number): number {
   return maxW;
 }
 
+function distToSegment2D(
+  px: number,
+  pz: number,
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+): number {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const lenSq = dx * dx + dz * dz;
+  const t = lenSq > 1e-6 ? Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / lenSq)) : 0;
+  return Math.hypot(px - (ax + dx * t), pz - (az + dz * t));
+}
+
+function getLakeshoreWaterNorm(x: number, z: number): number {
+  if (x < 120 || x > 268 || z < -78 || z > 152) return 99;
+  const westLobe = Math.hypot((x - 173) / 30, (z + 27) / 30);
+  const eastLobe = Math.hypot((x - 222) / 19, (z + 28) / 22);
+  const southBasin = Math.hypot((x - 198) / 34, (z + 14) / 20);
+  const cove = Math.hypot((x - 204) / 39, (z - 127) / 14);
+
+  const chA = distToSegment2D(x, z, 192, -2, 178, 26) / 10.0;
+  const chB = distToSegment2D(x, z, 178, 26, 167, 52) / 9.5;
+  const chC = distToSegment2D(x, z, 167, 52, 167, 94) / 9.5;
+  const chD = distToSegment2D(x, z, 167, 94, 178, 122) / 10.0;
+
+  return Math.min(westLobe, eastLobe, southBasin, cove, chA, chB, chC, chD);
+}
+
+/** Returns 0..1 blend weight for sandy beaches around the redesigned Lakeshore lake and southern cove. */
+export function getLakeBeachBlend(x: number, z: number): number {
+  const norm = getLakeshoreWaterNorm(x, z);
+  return 1 - smoothstep(0.95, 1.32, norm);
+}
+
 /** Underlying natural terrain height (riverbed, lake basin, southern sea, northern mountains, snow plateau, desert dunes, delta stream, canyon mesas). */
 export function getTerrainHeight(x: number, z: number): number {
   const gentleRoll =
@@ -1487,9 +1851,9 @@ export function getTerrainHeight(x: number, z: number): number {
     (1 - boreSlotMask) *
     (1 - bridgeGorgeMask * 0.85);
 
-  // Windmill knoll overlooking Lakeside Village & Lake
+  // Windmill knoll overlooking the Lakeshore channel & bridge
   const windmillDist = Math.hypot(x - WINDMILL_POS.x, z - WINDMILL_POS.z);
-  const windmillKnoll = (1 - smoothstep(6, 20, windmillDist)) * 2.8;
+  const windmillKnoll = (1 - smoothstep(5, 13, windmillDist)) * 2.4;
 
   // Western snowy highland plateau & broad Snow Mountain spanning between the Snow Tunnel and Yeti Cave
   const snowBlend = getSnowBlend(x, z);
@@ -1545,6 +1909,26 @@ export function getTerrainHeight(x: number, z: number): number {
     height = height * (1 - paddockPad) + ROAD_BASE_Y * paddockPad;
   }
 
+  // Level residential city pad so walled bungalow lots, pools, and tennis courts sit cleanly at road grade
+  const lakeshorePad =
+    smoothstep(248, 260, x) *
+    (1 - smoothstep(408, 422, x)) *
+    smoothstep(-68, -56, z) *
+    (1 - smoothstep(118, 130, z));
+  if (lakeshorePad > 0) {
+    height = height * (1 - lakeshorePad) + ROAD_BASE_Y * lakeshorePad;
+  }
+
+  // Level sand terrace beneath the relocated Great Pyramid plinth
+  const pyrBoxDist = Math.max(
+    Math.abs(x - DESERT_LANDMARKS.pyramid.x),
+    Math.abs(z - DESERT_LANDMARKS.pyramid.z),
+  );
+  const pyramidPad = 1 - smoothstep(22, 30, pyrBoxDist);
+  if (pyramidPad > 0) {
+    height = height * (1 - pyramidPad) + DESERT_LANDMARKS.pyramid.baseY * pyramidPad;
+  }
+
   // Grade terrain safely beneath road decks (0.16 m recess) while meeting the shoulder cleanly outside 0.6..3.6 m
   queryRoadGridInto(x, z, LAND_ROAD_GRID, TERRAIN_ROAD_SCRATCH);
   const edgeDist = Math.max(0, TERRAIN_ROAD_SCRATCH.distance - TERRAIN_ROAD_SCRATCH.halfWidth);
@@ -1564,9 +1948,9 @@ export function getTerrainHeight(x: number, z: number): number {
   const lakeDist = Math.hypot(x * 1.05, (z - 40) * 0.85);
   const lakeCarve = 1 - smoothstep(8.5, 14.5, lakeDist);
 
-  // Carve wide Eastern Lake basin east of Lakeside Village (shoreline around x ≈ 199)
-  const easternLakeEllip = Math.hypot((x - 242) / 48, z / 66);
-  const easternLakeCarve = 1 - smoothstep(0.68, 1.0, easternLakeEllip);
+  // Carve redesigned heart-shaped Lakeshore Lake, SW outlet channel, and Southern Waterfront Cove
+  const lakeshoreWaterNorm = getLakeshoreWaterNorm(x, z);
+  const easternLakeCarve = 1 - smoothstep(0.72, 1.0, lakeshoreWaterNorm);
 
   // Carve meandering west stream through the Delta Village wetlands (x ≈ -200, z ∈ [150, 440])
   const deltaStreamCenterX = -196 + 14 * Math.sin(z * 0.026);
@@ -1620,22 +2004,26 @@ export function getTerrainHeight(x: number, z: number): number {
   const southwestSeaCarve = smoothstep(370, 400, z) * (1 - smoothstep(-212, -150, x));
 
   // Keep solid terrain embankments underneath non-bridge ground roads beside lakes/rivers
-  const rawWaterCarve = Math.max(
-    riverCarve,
-    lakeCarve,
-    easternLakeCarve,
-    deltaStreamCarve,
-    seaCarve,
-    oasisCarve,
-    desertSeaCarve,
-    southwestSeaCarve,
-  );
-  const waterCarve = rawWaterCarve * (1 - flatten);
+  // Use tight embankment protection (0.6..3.8 m) for Lakeshore water so the channel under the SW Lake Bridge stays flooded
+  const lakeEmbankmentClear = smoothstep(0.6, 3.8, edgeDist);
+  const easternLakeFinal = easternLakeCarve * lakeEmbankmentClear;
+  const otherWaterCarve =
+    Math.max(
+      riverCarve,
+      lakeCarve,
+      deltaStreamCarve,
+      seaCarve,
+      oasisCarve,
+      desertSeaCarve,
+      southwestSeaCarve,
+    ) *
+    (1 - flatten);
+  const waterCarve = Math.max(easternLakeFinal, otherWaterCarve);
   if (waterCarve > 0) {
     const bedHeight =
       seaCarve > 0.5
         ? -2.4
-        : easternLakeCarve > 0.4
+        : easternLakeFinal > 0.35
           ? -2.35
           : oasisCarve > 0.4
             ? WATER_LEVEL - 0.55
@@ -1778,6 +2166,9 @@ export function getDriveableSurfaceHeight(
     return { y: surfaceY, surface: 'sand' };
   }
   if (getCoastalSandBlend(x, z) > 0.45 && terrainY < 2.35) {
+    return { y: surfaceY, surface: 'sand' };
+  }
+  if (getLakeBeachBlend(x, z) > 0.45 && terrainY < 1.5) {
     return { y: surfaceY, surface: 'sand' };
   }
   if (getCircuitGravelBlend(x, z) > 0.45) {

@@ -1,7 +1,11 @@
 import * as THREE from 'three';
-import type { CircleCollider, RoadSplineSpec } from '../../../types/world';
+import type { CircleCollider } from '../../../types/world';
 import { buildInstancedMesh } from '../../shared/foliageFactory';
-import { createRibbonGeometry, trimBranchSamples } from '../../shared/roadBuilder';
+import {
+  buildSandbarChannelMarkers,
+  createSandbarGeometry,
+  trimBranchSamples,
+} from '../../shared/roadBuilder';
 import {
   COASTAL_LOOP_SAMPLES,
   getTerrainHeight,
@@ -13,39 +17,14 @@ import {
 const TAU = Math.PI * 2;
 const SAND_COLOR = '#e2be79';
 
-/** Builds the sandbar road ribbon with soft beveled outer shoulders and twin wheel-rut shading. */
-function createSandbarGeometry(road: RoadSplineSpec): THREE.BufferGeometry {
-  const { samples, halfWidth: w } = road;
-  const geometry = createRibbonGeometry(samples, false, -w, w, 0.022, 16);
-  const position = geometry.getAttribute('position');
-  const colors: number[] = [];
-  for (let i = 0; i < samples.length; i++) {
-    const wear = THREE.MathUtils.smoothstep(Math.min(i - 2, samples.length - i - 4), 0, 6);
-    for (let col = 0; col <= 16; col++) {
-      const index = i * 17 + col;
-      const lateral = Math.abs(col - 8);
-      const isRut = lateral === 2 || lateral === 3;
-      const rut = isRut ? wear * (0.28 + 0.06 * Math.sin(i * 0.41 + col)) : 0;
-      const tint = 1 + 0.035 * Math.sin(index * 7.12) - rut;
-      colors.push(tint, tint - rut * 0.22, tint - rut * 0.4);
-      // Round the loose outside shoulder gently down into the beach sand.
-      if (lateral === 8) position.setY(index, position.getY(index) - 0.14);
-    }
-  }
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  geometry.computeVertexNormals();
-  return geometry;
-}
-
 /** Builds Turtle Island's sandbar crossing road, turnaround pad, channel bollards, mossy turtle rock formation, and fan palms. */
 export function buildTurtleIsland(group: THREE.Group, colliders: CircleCollider[]): void {
-  const roadSpec: RoadSplineSpec = {
-    id: 'turtle-crossing',
-    samples: trimBranchSamples(TURTLE_CROSSING_SAMPLES, 3.35, COASTAL_LOOP_SAMPLES),
-    closed: false,
-    halfWidth: 3.35,
-    surface: 'sand',
-  };
+  const halfWidth = 3.35;
+  const trimmedSamples = trimBranchSamples(
+    TURTLE_CROSSING_SAMPLES,
+    halfWidth,
+    COASTAL_LOOP_SAMPLES,
+  );
 
   const sandRoadMat = new THREE.MeshStandardMaterial({
     color: SAND_COLOR,
@@ -58,7 +37,10 @@ export function buildTurtleIsland(group: THREE.Group, colliders: CircleCollider[
   const sandbarMat = sandRoadMat.clone();
   sandbarMat.vertexColors = true;
 
-  const sandbarRibbon = new THREE.Mesh(createSandbarGeometry(roadSpec), sandbarMat);
+  const sandbarRibbon = new THREE.Mesh(
+    createSandbarGeometry(trimmedSamples, halfWidth),
+    sandbarMat,
+  );
   sandbarRibbon.name = 'Turtle crossing sandbar';
   sandbarRibbon.receiveShadow = true;
   group.add(sandbarRibbon);
@@ -73,62 +55,7 @@ export function buildTurtleIsland(group: THREE.Group, colliders: CircleCollider[
   turnaround.receiveShadow = true;
   group.add(turnaround);
 
-  // Paired wooden channel marker bollards flanking the sandbar (leaving both ends open)
-  const bollardMatrices: THREE.Matrix4[] = [];
-  const bollardColors: THREE.Color[] = [];
-  const markerObj = new THREE.Object3D();
-  const pushMarker = (
-    px: number,
-    py: number,
-    pz: number,
-    lift: number,
-    w: number,
-    h: number,
-    d: number,
-    color: string,
-    yaw: number,
-  ) => {
-    markerObj.position.set(px, py + lift, pz);
-    markerObj.rotation.set(0, yaw, 0, 'YXZ');
-    markerObj.scale.set(w, h, d);
-    markerObj.updateMatrix();
-    bollardMatrices.push(markerObj.matrix.clone());
-    bollardColors.push(new THREE.Color(color));
-  };
-
-  const start = TURTLE_CROSSING_SAMPLES[0];
-  const end = TURTLE_CROSSING_SAMPLES.at(-1);
-  if (start && end) {
-    for (let i = 0; i < TURTLE_CROSSING_SAMPLES.length; i += 8) {
-      const s = TURTLE_CROSSING_SAMPLES[i];
-      if (!s || Math.hypot(s.x - start.x, s.z - start.z) < 12) continue;
-      if (Math.hypot(s.x - end.x, s.z - end.z) < 15) break;
-      const yaw = Math.atan2(s.tx, s.tz);
-      const offset = roadSpec.halfWidth + 0.7;
-      for (const side of [-1, 1] as const) {
-        const px = s.x + side * s.tz * offset;
-        const pz = s.z - side * s.tx * offset;
-        const top = 0.89 + 0.06 * Math.sin(px);
-        pushMarker(px, s.y, pz, top - 0.9, 0.22, 1.8, 0.22, i % 16 ? '#977358' : '#a48368', yaw);
-        pushMarker(px, s.y, pz, top - 0.14, 0.235, 0.27, 0.235, '#f4ebcf', yaw);
-        pushMarker(px, s.y, pz, top - 0.17, 0.24, 0.12, 0.24, '#c75d3f', yaw);
-        colliders.push({ x: px, z: pz, radius: 0.14, minY: s.y - 0.9, maxY: s.y + top });
-      }
-    }
-  }
-  const woodMat = new THREE.MeshStandardMaterial({ roughness: 0.94, flatShading: true });
-  const markerMesh = buildInstancedMesh(
-    new THREE.BoxGeometry(),
-    woodMat,
-    bollardMatrices,
-    bollardColors,
-  );
-  if (markerMesh) {
-    markerMesh.name = 'Sandbar channel markers';
-    markerMesh.castShadow = true;
-    markerMesh.receiveShadow = true;
-    group.add(markerMesh);
-  }
+  buildSandbarChannelMarkers(group, TURTLE_CROSSING_SAMPLES, halfWidth, colliders);
 
   // Sculpted v3 Turtle Island monoliths & leaning fan palms
   const center = {

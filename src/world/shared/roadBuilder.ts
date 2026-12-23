@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { CircleCollider, RoadSample, WallCollider } from '../../types/world';
 import { CURB_WIDTH } from '../terrainMath';
+import { buildInstancedMesh } from './foliageFactory';
 
 /** Returns the minimum squared XZ distance from `(x, z)` to any sample in `samples`. */
 export function minDistSqToSamples(samples: readonly RoadSample[], x: number, z: number): number {
@@ -550,4 +551,97 @@ export function buildInstancedDashes(
   mesh.computeBoundingSphere();
   mesh.frustumCulled = true;
   return mesh;
+}
+
+/** Builds a sandbar road ribbon with soft beveled outer shoulders and twin wheel-rut shading. */
+export function createSandbarGeometry(
+  samples: readonly RoadSample[],
+  halfWidth: number,
+  yOffset = 0.022,
+): THREE.BufferGeometry {
+  const geometry = createRibbonGeometry(samples, false, -halfWidth, halfWidth, yOffset, 16);
+  const position = geometry.getAttribute('position');
+  const colors: number[] = [];
+  for (let i = 0; i < samples.length; i++) {
+    const wear = THREE.MathUtils.smoothstep(Math.min(i - 2, samples.length - i - 4), 0, 6);
+    for (let col = 0; col <= 16; col++) {
+      const index = i * 17 + col;
+      const lateral = Math.abs(col - 8);
+      const isRut = lateral === 2 || lateral === 3;
+      const rut = isRut ? wear * (0.28 + 0.06 * Math.sin(i * 0.41 + col)) : 0;
+      const tint = 1 + 0.035 * Math.sin(index * 7.12) - rut;
+      colors.push(tint, tint - rut * 0.22, tint - rut * 0.4);
+      if (lateral === 8) position.setY(index, position.getY(index) - 0.14);
+    }
+  }
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+/** Builds paired wooden channel marker bollards flanking a sandbar road, leaving both ends clear. */
+export function buildSandbarChannelMarkers(
+  group: THREE.Group,
+  samples: readonly RoadSample[],
+  halfWidth: number,
+  colliders: CircleCollider[],
+  startClearance = 12,
+  endClearance = 15,
+): void {
+  const start = samples[0];
+  const end = samples.at(-1);
+  if (!start || !end) return;
+
+  const bollardMatrices: THREE.Matrix4[] = [];
+  const bollardColors: THREE.Color[] = [];
+  const markerObj = new THREE.Object3D();
+  const pushMarker = (
+    px: number,
+    py: number,
+    pz: number,
+    lift: number,
+    w: number,
+    h: number,
+    d: number,
+    color: string,
+    yaw: number,
+  ) => {
+    markerObj.position.set(px, py + lift, pz);
+    markerObj.rotation.set(0, yaw, 0, 'YXZ');
+    markerObj.scale.set(w, h, d);
+    markerObj.updateMatrix();
+    bollardMatrices.push(markerObj.matrix.clone());
+    bollardColors.push(new THREE.Color(color));
+  };
+
+  for (let i = 0; i < samples.length; i += 8) {
+    const s = samples[i];
+    if (!s || Math.hypot(s.x - start.x, s.z - start.z) < startClearance) continue;
+    if (Math.hypot(s.x - end.x, s.z - end.z) < endClearance) break;
+    const yaw = Math.atan2(s.tx, s.tz);
+    const offset = halfWidth + 0.7;
+    for (const side of [-1, 1] as const) {
+      const px = s.x + side * s.tz * offset;
+      const pz = s.z - side * s.tx * offset;
+      const top = 0.89 + 0.06 * Math.sin(px);
+      pushMarker(px, s.y, pz, top - 0.9, 0.22, 1.8, 0.22, i % 16 ? '#977358' : '#a48368', yaw);
+      pushMarker(px, s.y, pz, top - 0.14, 0.235, 0.27, 0.235, '#f4ebcf', yaw);
+      pushMarker(px, s.y, pz, top - 0.17, 0.24, 0.12, 0.24, '#c75d3f', yaw);
+      colliders.push({ x: px, z: pz, radius: 0.14, minY: s.y - 0.9, maxY: s.y + top });
+    }
+  }
+
+  const woodMat = new THREE.MeshStandardMaterial({ roughness: 0.94, flatShading: true });
+  const markerMesh = buildInstancedMesh(
+    new THREE.BoxGeometry(),
+    woodMat,
+    bollardMatrices,
+    bollardColors,
+  );
+  if (markerMesh) {
+    markerMesh.name = 'Sandbar channel markers';
+    markerMesh.castShadow = true;
+    markerMesh.receiveShadow = true;
+    group.add(markerMesh);
+  }
 }
