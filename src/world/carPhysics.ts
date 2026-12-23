@@ -111,8 +111,6 @@ interface RoadSpawnPoint {
 const SPAWN_ROAD_POOLS: RoadSpawnPoint[][] = ALL_ROAD_SPECS.filter(
   (spec) =>
     !spec.isTunnel &&
-    spec.id !== 'meadows-bridge' &&
-    spec.id !== 'meadows-red-footbridge' &&
     spec.id !== 'turtle-crossing' &&
     spec.id !== 'lake-wooden-pier' &&
     spec.id !== 'lake-plaza' &&
@@ -141,7 +139,7 @@ const SPAWN_ROAD_POOLS: RoadSpawnPoint[][] = ALL_ROAD_SPECS.filter(
 function pickRandomRoadSpawn(): RoadSpawnPoint {
   const pool = SPAWN_ROAD_POOLS[Math.floor(Math.random() * SPAWN_ROAD_POOLS.length)];
   const pt = pool ? pool[Math.floor(Math.random() * pool.length)] : undefined;
-  return pt ?? { x: 18, z: 24, heading: 0 };
+  return pt ?? { x: 55.43, z: 32, heading: -Math.PI / 6 };
 }
 
 /** Picks a random spawn point biased toward pools near (refX, refZ). */
@@ -153,7 +151,13 @@ function pickRegionWeightedSpawn(refX: number, refZ: number): RoadSpawnPoint {
     }
   }
   if (nearPools.length === 0) return pickRandomRoadSpawn();
-  return nearPools[Math.floor(Math.random() * nearPools.length)] ?? { x: 18, z: 24, heading: 0 };
+  return (
+    nearPools[Math.floor(Math.random() * nearPools.length)] ?? {
+      x: 55.43,
+      z: 32,
+      heading: -Math.PI / 6,
+    }
+  );
 }
 
 export function createInitialCarState(preferRegion?: { x: number; z: number }): CarState {

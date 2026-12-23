@@ -135,7 +135,7 @@ const KEY_BINDINGS: Record<string, BinaryDriveControl> = {
 };
 
 const REGION_TELEPORT_TARGETS: Record<RegionId, { x: number; z: number; heading: number }> = {
-  meadows: { x: 18, z: 24, heading: 0 },
+  meadows: { x: 55.43, z: 32, heading: -Math.PI / 6 },
   coast: { x: 24, z: 224, heading: Math.PI * 0.5 },
   mountains: { x: 36, z: -212, heading: -Math.PI * 0.5 },
   'pine-forest': { x: -48, z: -216, heading: Math.atan2(20, 12) },

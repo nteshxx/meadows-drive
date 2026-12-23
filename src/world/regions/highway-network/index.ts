@@ -13,7 +13,7 @@ import {
   COASTAL_LOOP_SAMPLES,
   DESERT_HIGHWAY_SAMPLES,
   EAST_CONNECTOR_SAMPLES,
-  EAST_LOOP_SAMPLES,
+  MEADOWS_LOOP_SAMPLES,
   MOUNTAIN_BRIDGE_SAMPLES,
   ROAD_HALF_WIDTH,
   SNOW_LOOP_SAMPLES,
@@ -93,10 +93,10 @@ export const highwayNetworkRegion: RegionDefinition = {
       {
         samples: SOUTH_CONNECTOR_SAMPLES,
         insideJunction: (x, z) =>
-          minDistSqToSamples(EAST_LOOP_SAMPLES, x, z) < roadEdgeDistSq ||
+          minDistSqToSamples(MEADOWS_LOOP_SAMPLES, x, z) < roadEdgeDistSq ||
           minDistSqToSamples(COASTAL_LOOP_SAMPLES, x, z) < roadEdgeDistSq,
         targetSamples: COASTAL_LOOP_SAMPLES,
-        extraJunctionSamples: [EAST_LOOP_SAMPLES],
+        extraJunctionSamples: [MEADOWS_LOOP_SAMPLES],
       },
     ];
 

@@ -11,12 +11,12 @@ export const CURB_WIDTH = 0.45;
 export const ROAD_BASE_Y = 0.08;
 export const CIRCUIT_START_LINE = { x: 252, z: -118 } as const;
 
-const BRIDGE_START_X = -20;
-const BRIDGE_END_X = 18;
-export const BRIDGE_ARCH_START_X = BRIDGE_START_X + ROAD_HALF_WIDTH + CURB_WIDTH;
-export const BRIDGE_ARCH_END_X = BRIDGE_END_X - ROAD_HALF_WIDTH - CURB_WIDTH;
-export const BRIDGE_FLARE_LEN = 3.0;
+export const COVERED_BRIDGE_Z = -64;
+export const COVERED_BRIDGE_MIN_X = -17;
+export const COVERED_BRIDGE_MAX_X = 15;
 
+const SOUTH_BRIDGE_ARCH_START_X = -16;
+const SOUTH_BRIDGE_ARCH_END_X = 18;
 const BRIDGE_PEAK_Y = 2.15;
 
 interface RoadProximity {
@@ -67,11 +67,6 @@ function getArchDeckY(x: number, startX: number, endX: number, peakY: number): n
   return ROAD_BASE_Y + (peakY - ROAD_BASE_Y) * arch ** 1.35;
 }
 
-/** Bridge deck elevation along X between BRIDGE_ARCH_START_X and BRIDGE_ARCH_END_X. */
-export function getBridgeDeckY(x: number): number {
-  return getArchDeckY(x, BRIDGE_ARCH_START_X, BRIDGE_ARCH_END_X, BRIDGE_PEAK_Y);
-}
-
 function buildRoadSamples(
   controlPoints: readonly ([number, number] | [number, number, number])[],
   segments: number,
@@ -103,69 +98,64 @@ function buildRoadSamples(
   return samples;
 }
 
-function buildBridgeSamples(segments: number): RoadSample[] {
-  const samples: RoadSample[] = [];
-  const pushSample = (x: number, isBridge: boolean): void => {
-    samples.push({
-      x,
-      z: 0,
-      y: getBridgeDeckY(x),
-      tx: 1,
-      tz: 0,
-      isBridge,
-    });
-  };
+function buildMeadowsLoopSamples(): RoadSample[] {
+  const samples = buildRoadSamples(
+    [
+      [64, 0],
+      [59.13, -24.49],
+      [45.25, -45.25],
+      [29, -57.05],
+      [17, -63.8],
+      [15, COVERED_BRIDGE_Z],
+      [8, COVERED_BRIDGE_Z],
+      [0, COVERED_BRIDGE_Z],
+      [-8, COVERED_BRIDGE_Z],
+      [-17, COVERED_BRIDGE_Z],
+      [-19, -63.8],
+      [-29, -57.05],
+      [-45.25, -45.25],
+      [-59.13, -24.49],
+      [-64, 0],
+      [-59.13, 24.49],
+      [-45.25, 45.25],
+      [-24.49, 59.13],
+      [0, 64],
+      [24.49, 59.13],
+      [45.25, 45.25],
+      [59.13, 24.49],
+    ],
+    192,
+    true,
+  );
 
-  // West flat T-junction throat (connects West Loop at x = -20 to bridge arch start)
-  pushSample(BRIDGE_START_X, false);
-  // Bridge arch span (BRIDGE_ARCH_START_X .. BRIDGE_ARCH_END_X)
-  for (let i = 0; i <= segments; i++) {
-    const u = i / segments;
-    const x = BRIDGE_ARCH_START_X + (BRIDGE_ARCH_END_X - BRIDGE_ARCH_START_X) * u;
-    pushSample(x, true);
+  for (const s of samples) {
+    if (s.z < 0) {
+      if (s.x >= COVERED_BRIDGE_MIN_X && s.x <= COVERED_BRIDGE_MAX_X) {
+        s.y = 1.75;
+        s.z = COVERED_BRIDGE_Z;
+        s.tx = -1;
+        s.tz = 0;
+        s.isBridge = true;
+      } else if (s.x >= -27 && s.x < COVERED_BRIDGE_MIN_X) {
+        const u = smoothstep(-27, COVERED_BRIDGE_MIN_X, s.x);
+        s.y = ROAD_BASE_Y + (1.75 - ROAD_BASE_Y) * u;
+        s.isBridge = s.x >= -21;
+      } else if (s.x > COVERED_BRIDGE_MAX_X && s.x <= 25) {
+        const u = 1 - smoothstep(COVERED_BRIDGE_MAX_X, 25, s.x);
+        s.y = ROAD_BASE_Y + (1.75 - ROAD_BASE_Y) * u;
+        s.isBridge = s.x <= 19;
+      }
+    } else if (s.z > 30 && s.x >= SOUTH_BRIDGE_ARCH_START_X && s.x <= SOUTH_BRIDGE_ARCH_END_X) {
+      s.y = getArchDeckY(s.x, SOUTH_BRIDGE_ARCH_START_X, SOUTH_BRIDGE_ARCH_END_X, BRIDGE_PEAK_Y);
+      s.isBridge = s.x >= -12.5 && s.x <= 14.5;
+    }
   }
-  // East flat T-junction throat (connects bridge arch end to East Loop at x = 18)
-  pushSample(BRIDGE_END_X, false);
+
   return samples;
 }
 
-export const EAST_LOOP_SAMPLES: RoadSample[] = buildRoadSamples(
-  [
-    [18, -28],
-    [18, 0],
-    [18, 28],
-    [25, 45],
-    [42, 51],
-    [59, 36],
-    [64, 0],
-    [58, -36],
-    [44, -50],
-    [34, -50],
-    [23, -43],
-  ],
-  112,
-  true,
-);
-
-export const WEST_LOOP_SAMPLES: RoadSample[] = buildRoadSamples(
-  [
-    [-20, 28],
-    [-20, 0],
-    [-20, -28],
-    [-25, -42],
-    [-36, -48],
-    [-54, -36],
-    [-64, 0],
-    [-58, 28],
-    [-49, 44],
-    [-36, 48],
-    [-23, 40],
-  ],
-  112,
-  true,
-);
-
-export const BRIDGE_SAMPLES: RoadSample[] = buildBridgeSamples(28);
+/** Single full-circle Sunny Meadows loop crossing the river via the northern Covered Bridge and southern Arch Bridge. */
+export const MEADOWS_LOOP_SAMPLES: RoadSample[] = buildMeadowsLoopSamples();
 
 export const EAST_CONNECTOR_SAMPLES: RoadSample[] = buildRoadSamples(
   [
@@ -454,8 +444,8 @@ export const SNOW_COAST_BRIDGE_SAMPLES: RoadSample[] = buildSnowCoastBridgeSampl
 
 export const SOUTH_CONNECTOR_SAMPLES: RoadSample[] = buildRoadSamples(
   [
-    [42, 51],
-    [50, 92],
+    [36, 52.92],
+    [45, 88],
     [57, 134],
     [64, 160],
     [76, 174],
@@ -519,67 +509,6 @@ export const COASTAL_ROUNDABOUT_SAMPLES: RoadSample[] = (() => {
   }
   return samples;
 })();
-
-export const COVERED_BRIDGE_Z = -64;
-export const COVERED_BRIDGE_MIN_X = -17;
-export const COVERED_BRIDGE_MAX_X = 15;
-
-function buildCoveredBridgeSamples(): RoadSample[] {
-  const samples = buildRoadSamples(
-    [
-      [34, -50],
-      [26, -61],
-      [16, COVERED_BRIDGE_Z],
-      [14, COVERED_BRIDGE_Z],
-      [0, COVERED_BRIDGE_Z],
-      [-16, COVERED_BRIDGE_Z],
-      [-18, COVERED_BRIDGE_Z],
-      [-28, -60],
-      [-36, -48],
-    ],
-    64,
-    false,
-  );
-  for (const s of samples) {
-    if (s.x >= COVERED_BRIDGE_MIN_X && s.x <= COVERED_BRIDGE_MAX_X) {
-      s.y = 1.75;
-      s.z = COVERED_BRIDGE_Z;
-      s.isBridge = true;
-    } else if (s.x >= -27 && s.x < COVERED_BRIDGE_MIN_X) {
-      const u = smoothstep(-27, COVERED_BRIDGE_MIN_X, s.x);
-      s.y = ROAD_BASE_Y + (1.75 - ROAD_BASE_Y) * u;
-      s.isBridge = s.x >= -22;
-    } else if (s.x > COVERED_BRIDGE_MAX_X && s.x <= 25) {
-      const u = 1 - smoothstep(COVERED_BRIDGE_MAX_X, 25, s.x);
-      s.y = ROAD_BASE_Y + (1.75 - ROAD_BASE_Y) * u;
-      s.isBridge = s.x <= 20;
-    }
-  }
-  return samples;
-}
-
-export const COVERED_BRIDGE_SAMPLES: RoadSample[] = buildCoveredBridgeSamples();
-
-function buildRedFootbridgeSamples(): RoadSample[] {
-  const samples: RoadSample[] = [];
-  const count = 38;
-  for (let i = 0; i <= count; i++) {
-    const x = -20 + (38 * i) / count;
-    const absX = Math.abs(x);
-    const u = absX <= 7 ? 1 : 1 - smoothstep(7, 13.5, absX);
-    samples.push({
-      x,
-      z: 40,
-      y: ROAD_BASE_Y + (1.05 - ROAD_BASE_Y) * u,
-      tx: 1,
-      tz: 0,
-      isBridge: absX <= 11.5,
-    });
-  }
-  return samples;
-}
-
-export const RED_FOOTBRIDGE_SAMPLES: RoadSample[] = buildRedFootbridgeSamples();
 
 export const WINDMILL_POS = { x: 186, z: -82 } as const;
 export const WOODEN_PIER_END_X = 226;
@@ -962,23 +891,9 @@ export const CIRCUIT_GRAVEL_TRAPS = [
 
 export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
   {
-    id: 'meadows-east-loop',
-    samples: EAST_LOOP_SAMPLES,
+    id: 'meadows-loop',
+    samples: MEADOWS_LOOP_SAMPLES,
     closed: true,
-    halfWidth: ROAD_HALF_WIDTH,
-    surface: 'road',
-  },
-  {
-    id: 'meadows-west-loop',
-    samples: WEST_LOOP_SAMPLES,
-    closed: true,
-    halfWidth: ROAD_HALF_WIDTH,
-    surface: 'road',
-  },
-  {
-    id: 'meadows-bridge',
-    samples: BRIDGE_SAMPLES,
-    closed: false,
     halfWidth: ROAD_HALF_WIDTH,
     surface: 'road',
   },
@@ -1058,20 +973,6 @@ export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
     samples: MOUNTAIN_BRIDGE_SAMPLES,
     closed: false,
     halfWidth: ROAD_HALF_WIDTH,
-    surface: 'road',
-  },
-  {
-    id: 'meadows-covered-bridge',
-    samples: COVERED_BRIDGE_SAMPLES,
-    closed: false,
-    halfWidth: ROAD_HALF_WIDTH,
-    surface: 'road',
-  },
-  {
-    id: 'meadows-red-footbridge',
-    samples: RED_FOOTBRIDGE_SAMPLES,
-    closed: false,
-    halfWidth: 2.6,
     surface: 'road',
   },
   {
@@ -1847,10 +1748,6 @@ export function getDriveableSurfaceHeight(
 
   const road = getRoadProximity(x, z, referenceY);
   if (road.onBridge) {
-    // Keep exact analytical arch on central meadows bridge
-    if (Math.abs(z) < 6 && x >= BRIDGE_START_X && x <= BRIDGE_END_X) {
-      return { y: getBridgeDeckY(x), surface: 'bridge' };
-    }
     return { y: road.y, surface: 'bridge' };
   }
   if (road.onRoad && !road.isBridge) {

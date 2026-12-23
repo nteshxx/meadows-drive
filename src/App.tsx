@@ -73,9 +73,9 @@ export function App() {
     gear: 'N',
     surface: 'road',
     region: 'meadows',
-    x: 18,
-    z: 24,
-    heading: 0,
+    x: 55.43,
+    z: 32,
+    heading: -Math.PI / 6,
   });
   const [raceTelemetry, setRaceTelemetry] = useState<RaceTelemetry>({
     active: false,
