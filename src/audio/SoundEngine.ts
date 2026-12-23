@@ -8,6 +8,7 @@ const SAMPLE_RATE = 22050;
 const HARD_SKID_SURFACES: ReadonlySet<SurfaceType> = new Set([
   'road',
   'highway',
+  'track',
   'bridge',
   'tunnel',
   'cobblestone',
@@ -312,6 +313,10 @@ export class SoundEngine {
   private hidden = false;
   private lastImpactAt = -1;
   private engineRate = 0.75;
+  private lastAppliedRate = -1;
+  private lastBaseVol = -1;
+  private lastLoadVol = -1;
+  private lastSkidVol = -1;
   private throttleBlend = 0;
   private wasShifting = false;
   private skidVolume = 0;
@@ -405,6 +410,9 @@ export class SoundEngine {
     this.activeEngine = kind;
     const spec = ENGINE_SPECS[kind];
     this.engineRate = spec.idleRate;
+    this.lastAppliedRate = -1;
+    this.lastBaseVol = -1;
+    this.lastLoadVol = -1;
     if (this.started) {
       const next = this.engineLoops[kind];
       next.base.rate(spec.idleRate);
@@ -496,10 +504,19 @@ export class SoundEngine {
     const loadVol =
       spec.loadVol * (0.25 + 0.75 * loadNorm) * (0.35 + 0.65 * this.throttleBlend) * shiftDuck;
 
-    active.base.rate(this.engineRate);
-    active.load.rate(this.engineRate);
-    active.base.volume(baseVol);
-    active.load.volume(loadVol);
+    if (Math.abs(this.engineRate - this.lastAppliedRate) > 0.002) {
+      this.lastAppliedRate = this.engineRate;
+      active.base.rate(this.engineRate);
+      active.load.rate(this.engineRate);
+    }
+    if (Math.abs(baseVol - this.lastBaseVol) > 0.002) {
+      this.lastBaseVol = baseVol;
+      active.base.volume(baseVol);
+    }
+    if (Math.abs(loadVol - this.lastLoadVol) > 0.002) {
+      this.lastLoadVol = loadVol;
+      active.load.volume(loadVol);
+    }
 
     // Subtle tire skid sound from braking and lateral drift slip (kept below engine level)
     const brakeSkid =
@@ -508,7 +525,10 @@ export class SoundEngine {
     const driftSkid = grounded ? driftIntensity * 0.085 * surfaceSkidScale : 0;
     const targetSkid = Math.max(brakeSkid, driftSkid);
     this.skidVolume += (targetSkid - this.skidVolume) * (1 - Math.exp(-12 * dt));
-    this.skidHowl.volume(this.skidVolume);
+    if (Math.abs(this.skidVolume - this.lastSkidVol) > 0.002) {
+      this.lastSkidVol = this.skidVolume;
+      this.skidHowl.volume(this.skidVolume);
+    }
   }
 
   public dispose(): void {

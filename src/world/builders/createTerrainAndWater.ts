@@ -3,6 +3,7 @@ import { type Atmosphere, createWater } from '../atmosphere';
 import {
   createSeededRandom,
   getCanyonBlend,
+  getCircuitGravelBlend,
   getCoastalSandBlend,
   getDeltaBlend,
   getDesertBlend,
@@ -23,7 +24,7 @@ export function createTerrainAndWater(scene: THREE.Scene, sky: Atmosphere): Terr
   const group = new THREE.Group();
   group.name = 'TerrainAndWater';
 
-  const segments = 224;
+  const segments = 168;
   const baseGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, segments, segments);
   baseGeo.rotateX(-Math.PI / 2);
 
@@ -79,6 +80,7 @@ export function createTerrainAndWater(scene: THREE.Scene, sky: Atmosphere): Terr
       const desertBlend = getDesertBlend(avgX, avgZ);
       const deltaBlend = getDeltaBlend(avgX, avgZ);
       const canyonBlend = getCanyonBlend(avgX, avgZ);
+      const circuitGravelBlend = getCircuitGravelBlend(avgX, avgZ);
 
       if (avgY < WATER_LEVEL + 0.48) {
         triColor.copy(sandColor);
@@ -114,6 +116,10 @@ export function createTerrainAndWater(scene: THREE.Scene, sky: Atmosphere): Terr
         const baseGreen = rand() > 0.5 ? lushGreenA : lushGreenB;
         const pineFloor = rand() > 0.5 ? pineFloorA : pineFloorB;
         triColor.copy(baseGreen).lerp(pineFloor, pineBlend);
+      } else if (circuitGravelBlend > 0.25) {
+        const baseGreen = rand() > 0.5 ? lushGreenA : lushGreenB;
+        const gravelTone = rand() > 0.5 ? beachSandA : beachSandB;
+        triColor.copy(baseGreen).lerp(gravelTone, circuitGravelBlend);
       } else if (avgY > 2.2) {
         triColor.copy(hillGreen);
       } else {
@@ -145,7 +151,7 @@ export function createTerrainAndWater(scene: THREE.Scene, sky: Atmosphere): Terr
 
   // Depth-aware animated water plane synced to the sky dome (shoreline foam + sun/moon reflections)
   const { material: waterMat, clock } = createWater(sky);
-  const waterSegs = 224;
+  const waterSegs = 168;
   const waterGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, waterSegs, waterSegs);
   waterGeo.rotateX(-Math.PI / 2);
   waterGeo.translate(0, WATER_LEVEL, 0);

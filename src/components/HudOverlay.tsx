@@ -14,6 +14,7 @@ import {
   type DriveConditions,
   type DriveInput,
   type GearLabel,
+  type RaceTelemetry,
   type RegionId,
   type SurfaceType,
   TIME_MODES,
@@ -29,6 +30,7 @@ interface HudOverlayProps {
   gear: GearLabel;
   surface: SurfaceType;
   region: RegionId;
+  race: RaceTelemetry;
   carX: number;
   carZ: number;
   carHeading: number;
@@ -77,6 +79,7 @@ const GAUGE_TICKS = Array.from({ length: 9 }, (_, i) => {
 const SURFACE_LABELS: Record<SurfaceType, string> = {
   road: 'Concrete Road',
   highway: 'Main Highway',
+  track: 'Race Tarmac',
   bridge: 'River Bridge',
   cobblestone: 'Cobblestone',
   meadow: 'Green Meadow',
@@ -86,6 +89,16 @@ const SURFACE_LABELS: Record<SurfaceType, string> = {
   tunnel: 'Hill Tunnel',
   dirt: 'Dirt Trail',
 };
+
+function formatLapTime(ms: number | null): string {
+  if (ms === null || !Number.isFinite(ms)) return '--:--.--';
+  const totalCentis = Math.floor(ms / 10);
+  const centis = totalCentis % 100;
+  const totalSeconds = Math.floor(totalCentis / 100);
+  const seconds = totalSeconds % 60;
+  const minutes = Math.floor(totalSeconds / 60);
+  return `${minutes}:${String(seconds).padStart(2, '0')}.${String(centis).padStart(2, '0')}`;
+}
 
 const PEDAL_CONTROLS: {
   control: TouchControlKey;
@@ -114,6 +127,7 @@ export function HudOverlay({
   gear,
   surface,
   region,
+  race,
   carX,
   carZ,
   carHeading,
@@ -474,10 +488,59 @@ export function HudOverlay({
             {toastMessage}
           </div>
         )}
+        {isTouchDevice && race.active && (
+          <section
+            className="hud-card hud-race-timer is-compact"
+            aria-label="Skyline Circuit lap timer"
+          >
+            <div className="race-timer-head">
+              <span className="race-lap-tag">{race.lap === 0 ? 'OUT LAP' : `LAP ${race.lap}`}</span>
+              <span className="race-sector-tag">S{race.currentSector}</span>
+              {race.offTrack && <span className="race-offtrack-tag">OFF TRACK</span>}
+            </div>
+            <div className="race-current-time">
+              {race.lap === 0 ? 'CROSS START' : formatLapTime(race.currentLapMs)}
+            </div>
+            <div className="race-splits-row">
+              <span>BEST {formatLapTime(race.bestLapMs)}</span>
+            </div>
+          </section>
+        )}
       </div>
 
-      {/* Top-right: empty on desktop; single Settings button on touch devices */}
+      {/* Top-right: lap timer on desktop when on Skyline Circuit; Settings button on touch devices */}
       <div className="hud-actions">
+        {!isTouchDevice && race.active && (
+          <section className="hud-card hud-race-timer" aria-label="Skyline Circuit lap timer">
+            <div className="race-timer-head">
+              <span className="race-lap-tag">{race.lap === 0 ? 'OUT LAP' : `LAP ${race.lap}`}</span>
+              <span className="race-sector-tag">SECTOR {race.currentSector}</span>
+              {race.offTrack && <span className="race-offtrack-tag">OFF TRACK</span>}
+            </div>
+            <div className="race-current-time">
+              {race.lap === 0 ? 'Cross Start Line' : formatLapTime(race.currentLapMs)}
+            </div>
+            <div className="race-splits-row">
+              <span>LAST {formatLapTime(race.lastLapMs)}</span>
+              <span>BEST {formatLapTime(race.bestLapMs)}</span>
+            </div>
+            <div className="race-sectors-row">
+              {[0, 1, 2].map((idx) => {
+                const secMs = race.lastSectorsMs[idx] ?? null;
+                const bestMs = race.bestSectorsMs[idx] ?? null;
+                const isBest = secMs !== null && bestMs !== null && secMs <= bestMs;
+                return (
+                  <span
+                    key={idx}
+                    className={`race-sector-pill${isBest ? ' is-best' : secMs !== null ? ' is-done' : ''}`}
+                  >
+                    S{idx + 1} {secMs !== null ? `${(secMs / 1000).toFixed(1)}s` : '--'}
+                  </span>
+                );
+              })}
+            </div>
+          </section>
+        )}
         {isTouchDevice && (
           <button
             type="button"

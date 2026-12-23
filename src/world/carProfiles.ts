@@ -88,7 +88,14 @@ export const CAR_PROFILES: Record<CarModelId, CarProfile> = {
     topGearPull: 0.68,
     // Open-top agility: zero penalty on road surfaces, light body floats slightly
     dragMul: { meadow: 1.3, shore: 1.15 },
-    gripMul: { road: 1.06, highway: 1.06, bridge: 1.06, cobblestone: 1.04, tunnel: 1.06 },
+    gripMul: {
+      road: 1.06,
+      highway: 1.06,
+      track: 1.06,
+      bridge: 1.06,
+      cobblestone: 1.04,
+      tunnel: 1.06,
+    },
     accelMul: 1.04,
     reverseMul: 1,
     steerMul: 1.12,

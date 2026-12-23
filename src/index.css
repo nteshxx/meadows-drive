@@ -387,11 +387,10 @@ kbd {
 }
 
 .hud-card {
-  background: linear-gradient(180deg, rgba(22, 36, 44, 0.82), rgba(12, 21, 27, 0.82));
+  background: linear-gradient(180deg, rgba(20, 33, 41, 0.88), rgba(11, 19, 25, 0.88));
   color: var(--hud-text);
   border: 1px solid var(--hud-border);
   border-radius: 0.85rem;
-  backdrop-filter: blur(12px);
   padding: 0.65rem 0.9rem;
   box-shadow:
     inset 0 1px 0 var(--hud-highlight),
@@ -460,6 +459,10 @@ kbd {
   background: #64748b;
 }
 
+.surface-dot[data-surface='track'] {
+  background: #f26444;
+}
+
 .surface-dot[data-surface='cobblestone'] {
   background: #a8a29e;
 }
@@ -487,13 +490,12 @@ kbd {
 .hud-toast {
   padding: 0.42rem 0.95rem;
   border-radius: 999px;
-  background: linear-gradient(180deg, rgba(22, 36, 44, 0.9), rgba(12, 21, 27, 0.9));
+  background: linear-gradient(180deg, rgba(20, 33, 41, 0.94), rgba(11, 19, 25, 0.94));
   color: #ffffff;
   border: 1px solid rgba(245, 185, 66, 0.36);
   font-size: 0.82rem;
   font-weight: 700;
   letter-spacing: 0.01em;
-  backdrop-filter: blur(12px);
   box-shadow:
     inset 0 1px 0 var(--hud-highlight),
     0 8px 20px rgba(0, 0, 0, 0.32);
@@ -509,13 +511,12 @@ kbd {
   padding: 0.38rem 0.78rem;
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.24);
-  background: linear-gradient(180deg, rgba(22, 36, 44, 0.84), rgba(12, 21, 27, 0.84));
+  background: linear-gradient(180deg, rgba(20, 33, 41, 0.9), rgba(11, 19, 25, 0.9));
   color: var(--hud-text);
   font: inherit;
   font-size: 0.75rem;
   font-weight: 700;
   white-space: nowrap;
-  backdrop-filter: blur(12px);
   cursor: pointer;
   box-shadow:
     inset 0 1px 0 var(--hud-highlight),
@@ -540,6 +541,101 @@ kbd {
   z-index: 4;
 }
 
+.hud-race-timer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+  min-width: 11.8rem;
+  padding: 0.55rem 0.85rem;
+  border-color: rgba(245, 185, 66, 0.34);
+  pointer-events: none;
+}
+
+.hud-race-timer.is-compact {
+  min-width: 8.2rem;
+  padding: 0.34rem 0.65rem;
+  align-items: center;
+}
+
+.race-timer-head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.race-lap-tag {
+  color: var(--accent-gold);
+}
+
+.race-sector-tag {
+  color: var(--hud-muted);
+}
+
+.race-offtrack-tag {
+  margin-left: auto;
+  padding: 0.04rem 0.34rem;
+  border-radius: 999px;
+  background: rgba(242, 100, 68, 0.24);
+  border: 1px solid rgba(242, 100, 68, 0.65);
+  color: #ffb49e;
+  font-size: 0.58rem;
+}
+
+.race-current-time {
+  font-size: 1.18rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  color: #ffffff;
+}
+
+.hud-race-timer.is-compact .race-current-time {
+  font-size: 0.92rem;
+}
+
+.race-splits-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 0.68rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--hud-muted);
+}
+
+.race-sectors-row {
+  display: flex;
+  gap: 0.3rem;
+  margin-top: 0.08rem;
+}
+
+.race-sector-pill {
+  flex: 1;
+  padding: 0.08rem 0.28rem;
+  border-radius: 0.32rem;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 0.6rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  color: var(--hud-muted);
+}
+
+.race-sector-pill.is-done {
+  border-color: rgba(245, 185, 66, 0.5);
+  color: #fde68a;
+}
+
+.race-sector-pill.is-best {
+  border-color: rgba(105, 216, 100, 0.68);
+  background: rgba(105, 216, 100, 0.18);
+  color: #a7f3a0;
+}
+
 .hud-button {
   position: relative;
   width: 2.75rem;
@@ -551,11 +647,10 @@ kbd {
   place-items: center;
   border-radius: 0.75rem;
   border: 1px solid var(--hud-border);
-  background: linear-gradient(180deg, rgba(22, 36, 44, 0.84), rgba(12, 21, 27, 0.84));
+  background: linear-gradient(180deg, rgba(20, 33, 41, 0.9), rgba(11, 19, 25, 0.9));
   color: var(--hud-text);
   font: inherit;
   cursor: pointer;
-  backdrop-filter: blur(12px);
   box-shadow:
     inset 0 1px 0 var(--hud-highlight),
     0 8px 20px rgba(7, 14, 19, 0.28);
@@ -781,11 +876,10 @@ kbd {
   gap: 0.35rem 0.65rem;
   padding: 0.28rem 0.72rem;
   border-radius: 999px;
-  background: rgba(13, 23, 29, 0.66);
+  background: rgba(13, 23, 29, 0.82);
   border: 1px solid rgba(255, 255, 255, 0.15);
-  color: rgba(244, 247, 248, 0.86);
+  color: rgba(244, 247, 248, 0.88);
   font-size: 0.69rem;
-  backdrop-filter: blur(10px);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   pointer-events: none;
 }
@@ -1223,11 +1317,10 @@ kbd {
   height: 4.2rem;
   border-radius: 999px;
   border: 1.5px solid rgba(255, 255, 255, 0.24);
-  background: rgba(16, 25, 32, 0.72);
+  background: rgba(16, 25, 32, 0.84);
   color: var(--hud-text);
   display: grid;
   place-items: center;
-  backdrop-filter: blur(12px);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.12),
     0 10px 24px rgba(8, 15, 22, 0.34);
@@ -1336,9 +1429,8 @@ kbd {
   padding: 0.35rem;
   border-radius: 0.85rem;
   border: 1.5px solid rgba(255, 255, 255, 0.24);
-  background: rgba(16, 25, 32, 0.72);
+  background: rgba(16, 25, 32, 0.84);
   color: var(--hud-text);
-  backdrop-filter: blur(12px);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.1),
     0 10px 22px rgba(8, 15, 22, 0.32);

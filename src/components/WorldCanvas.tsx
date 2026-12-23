@@ -1,9 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import type { CameraMode, CarModelId, TelemetrySnapshot, WorldControlsApi } from '../types/world';
+import type {
+  CameraMode,
+  CarModelId,
+  RaceTelemetry,
+  TelemetrySnapshot,
+  WorldControlsApi,
+} from '../types/world';
 import { WorldEngine } from '../world/WorldEngine';
 
 export interface WorldCanvasProps {
   onTelemetry: (telemetry: TelemetrySnapshot) => void;
+  onRaceTelemetry: (race: RaceTelemetry) => void;
   onCameraModeChange: (mode: CameraMode) => void;
   onMuteChange: (muted: boolean) => void;
   onCarModelChange: (model: CarModelId) => void;
@@ -16,6 +23,7 @@ export interface WorldCanvasProps {
 /** Mounts and disposes the Three.js open-world engine cleanly inside React StrictMode. */
 export function WorldCanvas({
   onTelemetry,
+  onRaceTelemetry,
   onCameraModeChange,
   onMuteChange,
   onCarModelChange,
@@ -27,6 +35,7 @@ export function WorldCanvas({
   const containerRef = useRef<HTMLElement | null>(null);
   const callbacksRef = useRef({
     onTelemetry,
+    onRaceTelemetry,
     onCameraModeChange,
     onMuteChange,
     onCarModelChange,
@@ -40,6 +49,7 @@ export function WorldCanvas({
   useEffect(() => {
     callbacksRef.current = {
       onTelemetry,
+      onRaceTelemetry,
       onCameraModeChange,
       onMuteChange,
       onCarModelChange,
@@ -50,6 +60,7 @@ export function WorldCanvas({
     };
   }, [
     onTelemetry,
+    onRaceTelemetry,
     onCameraModeChange,
     onMuteChange,
     onCarModelChange,
@@ -71,6 +82,7 @@ export function WorldCanvas({
       {
         container,
         onTelemetry: (snapshot) => callbacksRef.current.onTelemetry(snapshot),
+        onRaceTelemetry: (race) => callbacksRef.current.onRaceTelemetry(race),
         onCameraModeChange: (mode) => callbacksRef.current.onCameraModeChange(mode),
         onMuteChange: (muted) => callbacksRef.current.onMuteChange(muted),
         onCarModelChange: (model) => callbacksRef.current.onCarModelChange(model),

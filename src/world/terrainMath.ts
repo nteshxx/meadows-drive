@@ -6,8 +6,11 @@ export const PLAYABLE_RADIUS = 440;
 export const WATER_LEVEL = -0.65;
 export const ROAD_HALF_WIDTH = 4.2;
 export const HIGHWAY_HALF_WIDTH = 8.4;
+export const CIRCUIT_HALF_WIDTH = 6.5;
+export const CIRCUIT_PIT_HALF_WIDTH = 3.2;
 export const CURB_WIDTH = 0.45;
 export const ROAD_BASE_Y = 0.08;
+export const CIRCUIT_START_LINE = { x: 252, z: -118 } as const;
 
 const BRIDGE_START_X = -20;
 const BRIDGE_END_X = 18;
@@ -861,6 +864,87 @@ export const CANYON_OVERLOOK_SAMPLES: RoadSample[] = buildRoadSamples(
   false,
 );
 
+/** Skyline Circuit (northeast): counter-clockwise GP loop with elevated Carousel & Overpass Bridge. */
+export const CIRCUIT_LOOP_SAMPLES: RoadSample[] = (() => {
+  const samples = buildRoadSamples(
+    [
+      [192, ROAD_BASE_Y, -118], // Pit Straight entry
+      [252, ROAD_BASE_Y, -118], // Start/Finish Line
+      [314, ROAD_BASE_Y, -118], // T1 braking zone
+      [352, 0.14, -138], // T1 Hairpin entry
+      [358, 0.38, -174], // T1 Exit
+      [330, 0.78, -208], // T2 Fast Left (Esses)
+      [336, 1.35, -248], // T3 Fast Right
+      [298, 2.25, -288], // T4 Climb
+      [248, 3.15, -314], // T5 Summit Carousel (+3.15m)
+      [202, 3.65, -296], // Overpass north approach
+      [176, 4.45, -266], // Back Straight Overpass north deck
+      [174, 4.45, -238], // Back Straight Overpass south deck (over paddock road)
+      [182, 1.55, -212], // T6 Chicane entry (descent)
+      [162, 0.42, -176], // T7 Chicane exit
+      [166, ROAD_BASE_Y, -138], // T8 Final Sweeper onto Straight
+    ],
+    260,
+    true,
+  );
+  for (const s of samples) {
+    s.isBridge = s.x < 198 && s.z <= -224 && s.z >= -284 && s.y > 1.85;
+  }
+  return samples;
+})();
+
+/** Parallel Pit Lane running south/outside of the Skyline Circuit Main Straight. */
+export const CIRCUIT_PIT_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [186, -116.5],
+    [198, -106],
+    [222, -104],
+    [252, -104],
+    [282, -104],
+    [302, -106],
+    [312, -116.5],
+  ],
+  56,
+  false,
+);
+
+const circuitHwyMerge1 = getHighwayOuterLanePoint(138.0, -34.0);
+const circuitHwyMerge2 = getHighwayOuterLanePoint(136.0, -44.0);
+
+/** Highway-to-Circuit spur connecting Grand Highway directly onto the Start Straight entry. */
+export const CIRCUIT_CONNECTOR_SAMPLES: RoadSample[] = buildRoadSamples(
+  [circuitHwyMerge1, circuitHwyMerge2, [146, -68], [146, -102], [166, -115], [190, -118]],
+  64,
+  false,
+);
+
+/** Paddock pass road running under the Back Straight Overpass through the infield onto the Start Line approach. */
+export const CIRCUIT_PADDOCK_PASS_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [146, -102],
+    [140, -142],
+    [131, -180], // Curves smoothly west around the T6-T7 gravel trap & tire barriers
+    [136, -218],
+    [146, -250],
+    [175, -252], // Passes directly under the Back Straight Overpass bridge
+    [214, -250],
+    [232, -224],
+    [228, -178],
+    [216, -144],
+    [200, -130],
+    [200, -119],
+    [212, -118], // Merges onto Start Straight facing the Starting Grid & Start/Finish Line
+  ],
+  160,
+  false,
+);
+
+export const CIRCUIT_GRAVEL_TRAPS = [
+  { x: 365, z: -146, radius: 14.5 }, // T1 Hairpin runoff
+  { x: 248, z: -328, radius: 14.0 }, // T5 Carousel runoff
+  { x: 150, z: -180, radius: 10.5 }, // T6-T7 Chicane runoff
+] as const;
+
 export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
   {
     id: 'meadows-east-loop',
@@ -1107,6 +1191,34 @@ export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
     closed: false,
     halfWidth: 2.8,
     surface: 'dirt',
+  },
+  {
+    id: 'circuit-loop',
+    samples: CIRCUIT_LOOP_SAMPLES,
+    closed: true,
+    halfWidth: CIRCUIT_HALF_WIDTH,
+    surface: 'track',
+  },
+  {
+    id: 'circuit-pit',
+    samples: CIRCUIT_PIT_SAMPLES,
+    closed: false,
+    halfWidth: CIRCUIT_PIT_HALF_WIDTH,
+    surface: 'track',
+  },
+  {
+    id: 'circuit-connector',
+    samples: CIRCUIT_CONNECTOR_SAMPLES,
+    closed: false,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'circuit-paddock-pass',
+    samples: CIRCUIT_PADDOCK_PASS_SAMPLES,
+    closed: false,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'road',
   },
 ];
 
@@ -1408,6 +1520,24 @@ export function getCanyonBlend(x: number, z: number): number {
   return xFade * zFade;
 }
 
+/** Skyline Circuit (northeast): racing paddock & track zone. */
+export function getCircuitBlend(x: number, z: number): number {
+  const xFade = smoothstep(134, 152, x);
+  const zFade = 1 - smoothstep(-108, -88, z);
+  return xFade * zFade;
+}
+
+/** Returns 0..1 blend weight for gravel runoff traps around Skyline Circuit corners. */
+export function getCircuitGravelBlend(x: number, z: number): number {
+  let maxW = 0;
+  for (const trap of CIRCUIT_GRAVEL_TRAPS) {
+    const d = Math.hypot(x - trap.x, z - trap.z);
+    const w = 1 - smoothstep(trap.radius - 3.5, trap.radius + 2.5, d);
+    if (w > maxW) maxW = w;
+  }
+  return maxW;
+}
+
 /** Underlying natural terrain height (riverbed, lake basin, southern sea, northern mountains, snow plateau, desert dunes, delta stream, canyon mesas). */
 export function getTerrainHeight(x: number, z: number): number {
   const gentleRoll =
@@ -1491,6 +1621,16 @@ export function getTerrainHeight(x: number, z: number): number {
   if (overlookPlateau > 0) {
     const plateauY = MOUNTAIN_OVERLOOK.y - ROAD_BASE_Y;
     height = height * (1 - overlookPlateau) + Math.max(height, plateauY) * overlookPlateau;
+  }
+
+  // Keep Skyline Circuit south pit paddock & grandstand pad level with the Pit Straight
+  const paddockPad =
+    smoothstep(186, 196, x) *
+    (1 - smoothstep(304, 314, x)) *
+    smoothstep(-114, -104, z) *
+    (1 - smoothstep(-86, -78, z));
+  if (paddockPad > 0) {
+    height = height * (1 - paddockPad) + ROAD_BASE_Y * paddockPad;
   }
 
   // Grade terrain safely beneath road decks (0.16 m recess) while meeting the shoulder cleanly outside 0.6..3.6 m
@@ -1639,6 +1779,7 @@ export function getRegionAtExtended(x: number, z: number): RegionId {
   if (getDesertBlend(x, z) > 0.5) return 'desert';
   if (getDeltaBlend(x, z) > 0.5 && z > 150) return 'delta';
   if (getCanyonBlend(x, z) > 0.5 && z < -150) return 'canyon';
+  if (getCircuitBlend(x, z) > 0.5) return 'circuit';
   return getRegionAt(x, z);
 }
 
@@ -1688,6 +1829,9 @@ export function getDriveableSurfaceHeight(
     return { y: surfaceY, surface: 'sand' };
   }
   if (getCoastalSandBlend(x, z) > 0.45 && terrainY < 2.35) {
+    return { y: surfaceY, surface: 'sand' };
+  }
+  if (getCircuitGravelBlend(x, z) > 0.45) {
     return { y: surfaceY, surface: 'sand' };
   }
   return { y: surfaceY, surface: 'meadow' };
