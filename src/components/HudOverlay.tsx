@@ -2,18 +2,21 @@ import {
   type CSSProperties,
   type MouseEvent,
   type PointerEvent,
+  useCallback,
   useEffect,
   useRef,
   useState,
 } from 'react';
-import { useGamePreferencesStore } from '../state/useGamePreferencesStore';
 import {
   CAMERA_MODES,
   type CameraMode,
   type CarModelId,
+  type DriveConditions,
   type DriveInput,
+  type GearLabel,
   type RegionId,
   type SurfaceType,
+  TIME_MODES,
 } from '../types/world';
 import { CAR_MODELS } from '../world/builders/createCar';
 import { MAX_SPEED_KMH } from '../world/carPhysics';
@@ -23,6 +26,7 @@ import { MinimapCanvas } from './MinimapCanvas';
 
 interface HudOverlayProps {
   speedKmh: number;
+  gear: GearLabel;
   surface: SurfaceType;
   region: RegionId;
   carX: number;
@@ -31,11 +35,19 @@ interface HudOverlayProps {
   cameraMode: CameraMode;
   carModel: CarModelId;
   audioMuted: boolean;
+  conditions: DriveConditions;
+  isTouchDevice: boolean;
+  isFullscreen: boolean;
+  canFullscreen: boolean;
+  worldReady: boolean;
   onSelectCamera: (mode: CameraMode) => void;
+  onCycleCamera: () => void;
   onToggleMute: () => void;
   onResetCar: () => void;
   onTeleportRegion: (region: RegionId) => void;
   onSelectCar: (model: CarModelId) => void;
+  onSetConditions: (conditions: DriveConditions) => void;
+  onRequestFullscreen: () => void;
   onTouchControl: (control: keyof Omit<DriveInput, 'steerAxis'>, active: boolean) => void;
   onTouchSteer: (axis: number) => void;
 }
@@ -86,16 +98,20 @@ const PEDAL_CONTROLS: {
   { control: 'forward', label: 'Accelerate', shortLabel: 'GAS', className: 'pedal-gas' },
 ];
 
-function isCompactViewport(): boolean {
+function isEditableElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
   return (
-    typeof window !== 'undefined' &&
-    window.matchMedia('(pointer: coarse), (max-width: 720px)').matches
+    target.tagName === 'INPUT' ||
+    target.tagName === 'TEXTAREA' ||
+    target.tagName === 'SELECT' ||
+    target.isContentEditable
   );
 }
 
-/** Accessible translucent HUD for vehicle telemetry, keyboard legend, and mobile wheel/pedals. */
+/** Translucent HUD for vehicle telemetry, desktop shortcut overlays, and touch Settings & driving controls. */
 export function HudOverlay({
   speedKmh,
+  gear,
   surface,
   region,
   carX,
@@ -104,11 +120,19 @@ export function HudOverlay({
   cameraMode,
   carModel,
   audioMuted,
+  conditions,
+  isTouchDevice,
+  isFullscreen,
+  canFullscreen,
+  worldReady,
   onSelectCamera,
+  onCycleCamera,
   onToggleMute,
   onResetCar,
   onTeleportRegion,
   onSelectCar,
+  onSetConditions,
+  onRequestFullscreen,
   onTouchControl,
   onTouchSteer,
 }: HudOverlayProps) {
@@ -117,73 +141,211 @@ export function HudOverlay({
   const meterStyle: SpeedMeterStyle = { '--speed-ratio': speedRatio.toFixed(3) };
 
   const [carMenuOpen, setCarMenuOpen] = useState(false);
-  const [cameraMenuOpen, setCameraMenuOpen] = useState(false);
   const [mapMenuOpen, setMapMenuOpen] = useState(false);
-  const desktopHelpVisible = useGamePreferencesStore((s) => s.desktopHelpVisible);
-  const setDesktopHelpVisible = useGamePreferencesStore((s) => s.setDesktopHelpVisible);
-  const [mobileHelpOpen, setMobileHelpOpen] = useState(false);
-  const helpOpen = isCompactViewport() ? mobileHelpOpen : desktopHelpVisible;
-  const carPickerRef = useRef<HTMLDivElement | null>(null);
-  const cameraPickerRef = useRef<HTMLDivElement | null>(null);
-  const mapPickerRef = useRef<HTMLDivElement | null>(null);
-  const helpCardRef = useRef<HTMLElement | null>(null);
-  const helpBtnRef = useRef<HTMLButtonElement | null>(null);
-  const activeCar = CAR_MODELS.find((m) => m.id === carModel) ?? CAR_MODELS[0];
-  const activeCamera = CAMERA_MODES.find((m) => m.id === cameraMode) ?? CAMERA_MODES[0];
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<'main' | 'map'>('main');
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const toastTimerRef = useRef<number | null>(null);
+  const desktopCarPanelRef = useRef<HTMLDivElement | null>(null);
+  const desktopMapPanelRef = useRef<HTMLDivElement | null>(null);
+  const settingsDialogRef = useRef<HTMLDialogElement | null>(null);
+
+  const showToast = useCallback((message: string) => {
+    setToastMessage(message);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastMessage(null);
+      toastTimerRef.current = null;
+    }, 1700);
+  }, []);
 
   useEffect(() => {
-    const handleHelpShortcut = (event: globalThis.KeyboardEvent) => {
-      if (event.ctrlKey && !event.altKey && !event.metaKey && event.key.toLowerCase() === 'h') {
-        event.preventDefault();
-        if (isCompactViewport()) {
-          setMobileHelpOpen((open) => !open);
-        } else {
-          setDesktopHelpVisible(!desktopHelpVisible);
-        }
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
       }
     };
-    window.addEventListener('keydown', handleHelpShortcut);
-    return () => window.removeEventListener('keydown', handleHelpShortcut);
-  }, [desktopHelpVisible, setDesktopHelpVisible]);
+  }, []);
 
+  // Desktop keyboard shortcuts: C (car menu), M (mute), N (map), R (reset), V (camera), Ctrl+Z (time), Ctrl+X (weather)
   useEffect(() => {
-    const isMobileHelpOpen = mobileHelpOpen && isCompactViewport();
-    if (!carMenuOpen && !cameraMenuOpen && !mapMenuOpen && !isMobileHelpOpen) return;
+    if (isTouchDevice || !worldReady) return;
+
+    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.repeat) return;
+      if (isEditableElement(event.target)) return;
+
+      if (event.ctrlKey && !event.metaKey && !event.altKey) {
+        if (event.code === 'KeyZ') {
+          event.preventDefault();
+          const idx = TIME_MODES.findIndex((m) => m.id === conditions.time);
+          const next = TIME_MODES[(idx + 1) % TIME_MODES.length] ?? TIME_MODES[0];
+          if (next) {
+            onSetConditions({ ...conditions, time: next.id });
+            showToast(`Time: ${next.label}`);
+          }
+          return;
+        }
+        if (event.code === 'KeyX') {
+          event.preventDefault();
+          const nextWeather = !conditions.weather;
+          onSetConditions({ ...conditions, weather: nextWeather });
+          showToast(`Weather: ${nextWeather ? 'On' : 'Off'}`);
+          return;
+        }
+        return;
+      }
+
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+
+      const key = event.key.toLowerCase();
+      if (key === 'c') {
+        event.preventDefault();
+        setMapMenuOpen(false);
+        setCarMenuOpen((open) => {
+          const next = !open;
+          showToast(next ? 'Select car' : 'Car menu closed');
+          return next;
+        });
+        return;
+      }
+      if (key === 'm') {
+        event.preventDefault();
+        const nextMuted = !audioMuted;
+        onToggleMute();
+        showToast(nextMuted ? 'Sound off' : 'Sound on');
+        return;
+      }
+      if (key === 'n') {
+        event.preventDefault();
+        setCarMenuOpen(false);
+        setMapMenuOpen((open) => {
+          const next = !open;
+          showToast(next ? 'World map' : 'Map closed');
+          return next;
+        });
+        return;
+      }
+      if (key === 'r') {
+        event.preventDefault();
+        onResetCar();
+        showToast('Car reset');
+        return;
+      }
+      if (key === 'v') {
+        event.preventDefault();
+        const idx = CAMERA_MODES.findIndex((m) => m.id === cameraMode);
+        const next = CAMERA_MODES[(idx + 1) % CAMERA_MODES.length];
+        onCycleCamera();
+        if (next) showToast(`Camera: ${next.label}`);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    audioMuted,
+    cameraMode,
+    conditions,
+    isTouchDevice,
+    onCycleCamera,
+    onResetCar,
+    onSetConditions,
+    onToggleMute,
+    showToast,
+    worldReady,
+  ]);
+
+  // Dismiss desktop car/map panels on outside click or Escape
+  useEffect(() => {
+    if (isTouchDevice || (!carMenuOpen && !mapMenuOpen)) return;
+
     const handlePointerDown = (event: globalThis.PointerEvent) => {
       const target = event.target as Node;
-      if (carPickerRef.current && !carPickerRef.current.contains(target)) {
+      if (
+        carMenuOpen &&
+        desktopCarPanelRef.current &&
+        !desktopCarPanelRef.current.contains(target)
+      ) {
         setCarMenuOpen(false);
-      }
-      if (cameraPickerRef.current && !cameraPickerRef.current.contains(target)) {
-        setCameraMenuOpen(false);
-      }
-      if (mapPickerRef.current && !mapPickerRef.current.contains(target)) {
-        setMapMenuOpen(false);
       }
       if (
-        isMobileHelpOpen &&
-        helpCardRef.current &&
-        !helpCardRef.current.contains(target) &&
-        !helpBtnRef.current?.contains(target)
+        mapMenuOpen &&
+        desktopMapPanelRef.current &&
+        !desktopMapPanelRef.current.contains(target)
       ) {
-        setMobileHelpOpen(false);
+        setMapMenuOpen(false);
       }
     };
-    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
+    const handleEsc = (event: globalThis.KeyboardEvent) => {
       if (event.key === 'Escape') {
         setCarMenuOpen(false);
-        setCameraMenuOpen(false);
         setMapMenuOpen(false);
-        if (isMobileHelpOpen) setMobileHelpOpen(false);
       }
     };
     document.addEventListener('pointerdown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('keydown', handleEsc);
     return () => {
       document.removeEventListener('pointerdown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('keydown', handleEsc);
     };
-  }, [carMenuOpen, cameraMenuOpen, mapMenuOpen, mobileHelpOpen]);
+  }, [carMenuOpen, isTouchDevice, mapMenuOpen]);
+
+  // Manage native modal <dialog> for mobile Settings panel (with light-dismiss fallback for iOS Safari)
+  useEffect(() => {
+    const dialog = settingsDialogRef.current;
+    if (!dialog) return;
+
+    if (settingsOpen && isTouchDevice) {
+      if (!dialog.open) {
+        dialog.showModal();
+      }
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [isTouchDevice, settingsOpen]);
+
+  useEffect(() => {
+    const dialog = settingsDialogRef.current;
+    if (!dialog) return;
+
+    const handleClose = () => {
+      setSettingsOpen(false);
+      setSettingsTab('main');
+    };
+    dialog.addEventListener('close', handleClose);
+
+    // Light-dismiss fallback when closedby="any" is unsupported (iOS Safari)
+    if (!('closedBy' in HTMLDialogElement.prototype)) {
+      let pressedOutside = false;
+      const isOutside = (e: globalThis.PointerEvent) => {
+        const r = dialog.getBoundingClientRect();
+        return (
+          e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom
+        );
+      };
+      const onDown = (e: globalThis.PointerEvent) => {
+        pressedOutside = isOutside(e);
+      };
+      const onUp = (e: globalThis.PointerEvent) => {
+        if (pressedOutside && isOutside(e)) dialog.close();
+      };
+      dialog.addEventListener('pointerdown', onDown);
+      dialog.addEventListener('pointerup', onUp);
+      return () => {
+        dialog.removeEventListener('close', handleClose);
+        dialog.removeEventListener('pointerdown', onDown);
+        dialog.removeEventListener('pointerup', onUp);
+      };
+    }
+
+    return () => {
+      dialog.removeEventListener('close', handleClose);
+    };
+  }, []);
 
   const wheelPointerIdRef = useRef<number | null>(null);
   const pedalPointersRef = useRef<Record<TouchControlKey, number | null>>({
@@ -197,9 +359,21 @@ export function HudOverlay({
   const [steerAxis, setSteerAxis] = useState(0);
   const [activePedals, setActivePedals] = useState<Partial<Record<TouchControlKey, boolean>>>({});
 
+  const releaseAllTouchInputs = useCallback(() => {
+    wheelPointerIdRef.current = null;
+    for (const key of Object.keys(pedalPointersRef.current) as TouchControlKey[]) {
+      pedalPointersRef.current[key] = null;
+      onTouchControl(key, false);
+    }
+    setActivePedals({});
+    setSteerAxis(0);
+    onTouchSteer(0);
+  }, [onTouchControl, onTouchSteer]);
+
   const updateWheelFromEvent = (event: PointerEvent<HTMLDivElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
-    const halfSpan = Math.max(24, rect.width * 0.42);
+    const knobRadius = Math.min(28, rect.height * 0.42);
+    const halfSpan = Math.max(36, rect.width * 0.5 - knobRadius - 8);
     const dx = event.clientX - (rect.left + rect.width * 0.5);
     const axis = Math.max(-1, Math.min(1, -dx / halfSpan));
     setSteerAxis(axis);
@@ -257,6 +431,8 @@ export function HudOverlay({
     };
   };
 
+  const minimapSize = isTouchDevice ? 84 : 132;
+
   return (
     <aside className="hud-layer" aria-label="Driving controls and telemetry">
       <header className="hud-card hud-brand">
@@ -269,18 +445,50 @@ export function HudOverlay({
         </p>
       </header>
 
+      {/* Top-center: confirmation toast and touch fullscreen re-entry pill */}
+      <div className="hud-top-center">
+        {isTouchDevice && canFullscreen && !isFullscreen && (
+          <button
+            type="button"
+            className="hud-pill-btn"
+            onClick={onRequestFullscreen}
+            aria-label="Enter Fullscreen"
+          >
+            <svg
+              className="hud-pill-icon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />
+            </svg>
+            <span>Fullscreen</span>
+          </button>
+        )}
+        {toastMessage && (
+          <div className="hud-toast" role="status" aria-live="polite">
+            {toastMessage}
+          </div>
+        )}
+      </div>
+
+      {/* Top-right: empty on desktop; single Settings button on touch devices */}
       <div className="hud-actions">
-        <div ref={carPickerRef} className="car-picker">
+        {isTouchDevice && (
           <button
             type="button"
             className="hud-button"
-            aria-haspopup="menu"
-            aria-expanded={carMenuOpen}
-            title={`Car: ${activeCar?.name ?? 'Apex GT'} (V)`}
+            aria-haspopup="dialog"
+            aria-expanded={settingsOpen}
+            aria-label="Settings"
             onClick={() => {
-              setCameraMenuOpen(false);
-              setMapMenuOpen(false);
-              setCarMenuOpen((open) => !open);
+              releaseAllTouchInputs();
+              setSettingsTab('main');
+              setSettingsOpen(true);
             }}
           >
             <svg
@@ -293,196 +501,296 @@ export function HudOverlay({
               strokeLinejoin="round"
               aria-hidden="true"
             >
-              <path d="M5 17h14v-5l-2-5H7L5 12v5z" />
-              <circle cx="7.5" cy="17.5" r="1.5" />
-              <circle cx="16.5" cy="17.5" r="1.5" />
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
             </svg>
-            <span className="hud-btn-text">Select Car (V)</span>
           </button>
+        )}
+      </div>
 
-          {carMenuOpen && (
-            <div className="hud-card car-menu" role="menu" aria-label="Select car model">
-              {CAR_MODELS.map((model) => {
-                const selected = model.id === carModel;
-                return (
-                  <button
-                    key={model.id}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={selected}
-                    className={`car-menu-item${selected ? ' is-selected' : ''}`}
-                    onClick={() => {
-                      onSelectCar(model.id);
-                      setCarMenuOpen(false);
-                    }}
-                  >
-                    <span
-                      className="car-swatch"
-                      style={{ backgroundColor: model.swatch }}
-                      aria-hidden="true"
-                    />
-                    <span className="car-menu-label">
-                      <span className="car-menu-name">{model.name}</span>
-                      <span className="car-menu-tagline">{model.tagline}</span>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        <button
-          type="button"
-          className="hud-button"
-          aria-pressed={audioMuted}
-          title={`Sound: ${audioMuted ? 'Muted' : 'On'} (M)`}
-          onClick={onToggleMute}
+      {/* Desktop car selection menu (toggled by C) */}
+      {!isTouchDevice && carMenuOpen && (
+        <div
+          ref={desktopCarPanelRef}
+          className="hud-card desktop-floating-panel desktop-car-panel"
+          role="dialog"
+          aria-label="Select car model"
         >
-          <svg
-            className="hud-btn-icon"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-            {audioMuted ? (
-              <path d="M22 9l-6 6M16 9l6 6" />
-            ) : (
-              <path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14" />
-            )}
-          </svg>
-          <span className="hud-btn-text">
-            Sound: {audioMuted ? 'Muted' : 'On'} (<kbd>M</kbd>)
-          </span>
-        </button>
-        <div ref={cameraPickerRef} className="car-picker">
-          <button
-            type="button"
-            className="hud-button"
-            aria-haspopup="menu"
-            aria-expanded={cameraMenuOpen}
-            title={`Camera: ${activeCamera?.label ?? 'Chase'} (C)`}
-            onClick={() => {
-              setCarMenuOpen(false);
-              setMapMenuOpen(false);
-              setCameraMenuOpen((open) => !open);
-            }}
-          >
-            <svg
-              className="hud-btn-icon"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
+          <div className="panel-header">
+            <h2 className="panel-title">Select Car</h2>
+            <button
+              type="button"
+              className="panel-close-btn"
+              aria-label="Close car menu"
+              onClick={() => setCarMenuOpen(false)}
             >
-              {cameraMode === 'overhead' ? (
-                <>
-                  <circle cx="12" cy="12" r="9" />
-                  <circle cx="12" cy="12" r="3" />
-                </>
-              ) : (
-                <>
-                  <path d="M23 7l-7 5 7 5V7z" />
-                  <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
-                </>
-              )}
-            </svg>
-            <span className="hud-btn-text">
-              Camera: {activeCamera?.label ?? 'Chase'} (<kbd>C</kbd>)
-            </span>
-          </button>
-
-          {cameraMenuOpen && (
-            <div className="hud-card car-menu" role="menu" aria-label="Select camera angle">
-              {CAMERA_MODES.map((mode) => {
-                const selected = mode.id === cameraMode;
-                return (
-                  <button
-                    key={mode.id}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={selected}
-                    className={`car-menu-item${selected ? ' is-selected' : ''}`}
-                    onClick={() => {
-                      onSelectCamera(mode.id);
-                      setCameraMenuOpen(false);
-                    }}
-                  >
-                    <span className="car-menu-label">
-                      <span className="car-menu-name">{mode.label}</span>
-                      <span className="car-menu-tagline">{mode.tagline}</span>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
+              ×
+            </button>
+          </div>
+          <div className="panel-list" role="menu">
+            {CAR_MODELS.map((model) => {
+              const selected = model.id === carModel;
+              return (
+                <button
+                  key={model.id}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={selected}
+                  className={`car-menu-item${selected ? ' is-selected' : ''}`}
+                  onClick={() => {
+                    onSelectCar(model.id);
+                    setCarMenuOpen(false);
+                    showToast(`Car: ${model.name}`);
+                  }}
+                >
+                  <span
+                    className="car-swatch"
+                    style={{ backgroundColor: model.swatch }}
+                    aria-hidden="true"
+                  />
+                  <span className="car-menu-label">
+                    <span className="car-menu-name">{model.name}</span>
+                    <span className="car-menu-tagline">{model.tagline}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
-        <div ref={mapPickerRef} className="car-picker">
-          <button
-            type="button"
-            className="hud-button"
-            aria-haspopup="menu"
-            aria-expanded={mapMenuOpen}
-            title="World Map & Region Jump"
-            onClick={() => {
-              setCarMenuOpen(false);
-              setCameraMenuOpen(false);
-              setMapMenuOpen((open) => !open);
-            }}
-          >
-            <svg
-              className="hud-btn-icon"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6" />
-              <line x1="8" y1="2" x2="8" y2="18" />
-              <line x1="16" y1="6" x2="16" y2="22" />
-            </svg>
-            <span className="hud-btn-text">World Map &amp; Regions</span>
-          </button>
+      )}
 
-          {mapMenuOpen && (
-            <div className="hud-card car-menu map-menu" role="menu" aria-label="Jump to region">
+      {/* Desktop full map panel (toggled by N) */}
+      {!isTouchDevice && mapMenuOpen && (
+        <div
+          ref={desktopMapPanelRef}
+          className="hud-card desktop-floating-panel desktop-map-panel"
+          role="dialog"
+          aria-label="World map and region jump"
+        >
+          <div className="panel-header">
+            <h2 className="panel-title">World Map</h2>
+            <button
+              type="button"
+              className="panel-close-btn"
+              aria-label="Close world map"
+              onClick={() => setMapMenuOpen(false)}
+            >
+              ×
+            </button>
+          </div>
+          <div className="map-menu-preview">
+            <MinimapCanvas
+              carX={carX}
+              carZ={carZ}
+              carHeading={carHeading}
+              size={220}
+              followCar={false}
+            />
+          </div>
+          <div className="map-region-grid">
+            {(Object.keys(REGION_LABELS) as RegionId[]).map((id) => {
+              const selected = id === region;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  className={`car-menu-item${selected ? ' is-selected' : ''}`}
+                  onClick={() => {
+                    onTeleportRegion(id);
+                    setMapMenuOpen(false);
+                    showToast(`Moved to ${REGION_LABELS[id]}`);
+                  }}
+                >
+                  <span className="car-menu-name">{REGION_LABELS[id]}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Touch device Settings dialog */}
+      <dialog
+        ref={settingsDialogRef}
+        className="settings-dialog"
+        aria-labelledby="settings-dialog-title"
+        {...({ closedby: 'any' } as Record<string, string>)}
+      >
+        <div className="settings-sheet">
+          <header className="settings-header">
+            {settingsTab === 'map' ? (
+              <button
+                type="button"
+                className="settings-back-btn"
+                onClick={() => setSettingsTab('main')}
+              >
+                ← Back
+              </button>
+            ) : null}
+            <h2 id="settings-dialog-title" className="settings-title">
+              {settingsTab === 'map' ? 'World Map' : 'Settings'}
+            </h2>
+            <button
+              type="button"
+              className="panel-close-btn"
+              aria-label="Close settings"
+              onClick={() => setSettingsOpen(false)}
+            >
+              ×
+            </button>
+          </header>
+
+          {settingsTab === 'main' ? (
+            <div className="settings-body">
+              <section className="settings-section">
+                <h3 className="settings-label">Car</h3>
+                <div className="settings-grid-2">
+                  {CAR_MODELS.map((model) => {
+                    const selected = model.id === carModel;
+                    return (
+                      <button
+                        key={model.id}
+                        type="button"
+                        aria-pressed={selected}
+                        className={`settings-choice${selected ? ' is-selected' : ''}`}
+                        onClick={() => {
+                          onSelectCar(model.id);
+                          showToast(`Car: ${model.name}`);
+                        }}
+                      >
+                        <span
+                          className="car-swatch"
+                          style={{ backgroundColor: model.swatch }}
+                          aria-hidden="true"
+                        />
+                        <span>{model.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              <section className="settings-section">
+                <h3 className="settings-label">Camera View</h3>
+                <div className="settings-grid-3">
+                  {CAMERA_MODES.map((mode) => {
+                    const selected = mode.id === cameraMode;
+                    return (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        aria-pressed={selected}
+                        className={`settings-choice${selected ? ' is-selected' : ''}`}
+                        onClick={() => {
+                          onSelectCamera(mode.id);
+                          showToast(`Camera: ${mode.label}`);
+                        }}
+                      >
+                        <span>{mode.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              <section className="settings-section">
+                <h3 className="settings-label">Time of Day</h3>
+                <div className="settings-grid-4">
+                  {TIME_MODES.map((mode) => {
+                    const selected = mode.id === conditions.time;
+                    return (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        aria-pressed={selected}
+                        className={`settings-choice${selected ? ' is-selected' : ''}`}
+                        onClick={() => {
+                          onSetConditions({ ...conditions, time: mode.id });
+                          showToast(`Time: ${mode.label}`);
+                        }}
+                      >
+                        <span>{mode.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              <section className="settings-actions-row">
+                <button
+                  type="button"
+                  className="settings-action-btn"
+                  aria-pressed={!audioMuted}
+                  onClick={() => {
+                    const nextMuted = !audioMuted;
+                    onToggleMute();
+                    showToast(nextMuted ? 'Sound off' : 'Sound on');
+                  }}
+                >
+                  <span>Sound: {audioMuted ? 'Off' : 'On'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className={`settings-action-btn${conditions.weather ? ' is-selected' : ''}`}
+                  aria-pressed={conditions.weather}
+                  onClick={() => {
+                    const nextWeather = !conditions.weather;
+                    onSetConditions({ ...conditions, weather: nextWeather });
+                    showToast(`Weather: ${nextWeather ? 'On' : 'Off'}`);
+                  }}
+                >
+                  <span>Weather: {conditions.weather ? 'On' : 'Off'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="settings-action-btn"
+                  onClick={() => setSettingsTab('map')}
+                >
+                  <span>Open Map</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="settings-action-btn is-danger"
+                  onClick={() => {
+                    onResetCar();
+                    setSettingsOpen(false);
+                    showToast('Car reset');
+                  }}
+                >
+                  <span>Reset Car</span>
+                </button>
+              </section>
+            </div>
+          ) : (
+            <div className="settings-body settings-map-body">
               <div className="map-menu-preview">
                 <MinimapCanvas
                   carX={carX}
                   carZ={carZ}
                   carHeading={carHeading}
-                  size={136}
+                  size={168}
                   followCar={false}
                 />
               </div>
-              <div className="map-region-grid">
+              <div className="settings-grid-2">
                 {(Object.keys(REGION_LABELS) as RegionId[]).map((id) => {
                   const selected = id === region;
                   return (
                     <button
                       key={id}
                       type="button"
-                      role="menuitemradio"
-                      aria-checked={selected}
-                      className={`car-menu-item${selected ? ' is-selected' : ''}`}
+                      aria-pressed={selected}
+                      className={`settings-choice${selected ? ' is-selected' : ''}`}
                       onClick={() => {
                         onTeleportRegion(id);
-                        setMapMenuOpen(false);
+                        setSettingsOpen(false);
+                        showToast(`Moved to ${REGION_LABELS[id]}`);
                       }}
                     >
-                      <span className="car-menu-name">{REGION_LABELS[id]}</span>
+                      <span>{REGION_LABELS[id]}</span>
                     </button>
                   );
                 })}
@@ -490,148 +798,164 @@ export function HudOverlay({
             </div>
           )}
         </div>
+      </dialog>
 
-        <button type="button" className="hud-button" title="Reset Car (R)" onClick={onResetCar}>
-          <svg
-            className="hud-btn-icon"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
-            <path d="M3 3v5h5" />
-          </svg>
-          <span className="hud-btn-text">
-            Reset Car (<kbd>R</kbd>)
-          </span>
-        </button>
-
-        <button
-          ref={helpBtnRef}
-          type="button"
-          className="hud-button help-info-btn"
-          aria-expanded={helpOpen}
-          title="Help & Controls (Ctrl+H)"
-          onClick={() => {
-            setCarMenuOpen(false);
-            setCameraMenuOpen(false);
-            setMapMenuOpen(false);
-            if (isCompactViewport()) {
-              setMobileHelpOpen((open) => !open);
-            } else {
-              setDesktopHelpVisible(!desktopHelpVisible);
-            }
-          }}
-        >
-          <svg
-            className="hud-btn-icon"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <circle cx="12" cy="12" r="9" />
-            <line x1="12" y1="16" x2="12" y2="12" />
-            <line x1="12" y1="8" x2="12.01" y2="8" />
-          </svg>
-          <span className="hud-btn-text">Help &amp; Controls</span>
-        </button>
-      </div>
-
-      <div className={`hud-bottom-left${helpOpen ? ' has-help-open' : ''}`}>
+      <div className="hud-bottom-left">
         <section className="hud-card hud-minimap" aria-label="Live minimap">
-          <MinimapCanvas carX={carX} carZ={carZ} carHeading={carHeading} size={132} />
+          <span className="minimap-north" aria-hidden="true">
+            N
+          </span>
+          <MinimapCanvas carX={carX} carZ={carZ} carHeading={carHeading} size={minimapSize} />
         </section>
-
-        {helpOpen && (
-          <section
-            ref={helpCardRef}
-            className="hud-card hud-controls"
-            aria-label="Keyboard controls"
-          >
-            <ul className="key-list">
-              <li>
-                <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or <kbd>↑</kbd> <kbd>←</kbd>{' '}
-                <kbd>↓</kbd> <kbd>→</kbd> <span>Drive &amp; Steer</span>
-              </li>
-              <li>
-                <kbd>Space</kbd> <span>Handbrake / Drift</span>
-              </li>
-              <li>
-                <kbd>Drag</kbd> / <kbd>Scroll</kbd> <span>Look &amp; Zoom</span>
-              </li>
-              <li>
-                <kbd>Ctrl</kbd>+<kbd>Z</kbd> <span>Cycle Time / Weather</span>
-              </li>
-              <li>
-                <kbd>Ctrl</kbd>+<kbd>X</kbd> <span>Regional Weather</span>
-              </li>
-              <li>
-                <kbd>Ctrl</kbd>+<kbd>H</kbd> <span>Toggle Help</span>
-              </li>
-            </ul>
-          </section>
-        )}
       </div>
 
-      <section className="hud-touch-pad" aria-label="Touch driving controls">
-        <div
-          className={`steering-wheel-pad${steerAxis !== 0 ? ' is-active' : ''}`}
-          role="slider"
-          tabIndex={0}
-          aria-label="Steering wheel"
-          aria-valuemin={-100}
-          aria-valuemax={100}
-          aria-valuenow={Math.round(-steerAxis * 100)}
-          onPointerDown={handleWheelDown}
-          onPointerMove={handleWheelMove}
-          onPointerUp={handleWheelRelease}
-          onPointerCancel={handleWheelRelease}
-          onLostPointerCapture={handleWheelRelease}
-          onContextMenu={(event) => event.preventDefault()}
-        >
-          <svg
-            className="steering-wheel-svg"
-            viewBox="0 0 100 100"
-            aria-hidden="true"
-            style={{ transform: `rotate(${(-steerAxis * 95).toFixed(1)}deg)` }}
-          >
-            <circle cx="50" cy="50" r="40" fill="none" stroke="currentColor" strokeWidth="9" />
-            <path d="M50 10 L50 18" stroke="#f5a524" strokeWidth="7" strokeLinecap="round" />
-            <path
-              d="M13 52 L39 48 M87 52 L61 48 M50 61 L50 88"
-              stroke="currentColor"
-              strokeWidth="7.5"
-              strokeLinecap="round"
-            />
-            <circle cx="50" cy="52" r="12" fill="currentColor" opacity="0.92" />
-            <circle cx="50" cy="52" r="5" fill="#d94f30" />
-          </svg>
-        </div>
+      {/* Desktop-only unobtrusive shortcut hint */}
+      {!isTouchDevice && (
+        <section className="hud-shortcut-hint" aria-label="Shortcut keys">
+          <span>
+            <kbd>C</kbd> Car
+          </span>
+          <span>
+            <kbd>V</kbd> Camera
+          </span>
+          <span>
+            <kbd>M</kbd> Sound
+          </span>
+          <span>
+            <kbd>N</kbd> Map
+          </span>
+          <span>
+            <kbd>R</kbd> Reset
+          </span>
+          <span>
+            <kbd>Ctrl</kbd>+<kbd>Z</kbd> Time
+          </span>
+          <span>
+            <kbd>Ctrl</kbd>+<kbd>X</kbd> Weather
+          </span>
+        </section>
+      )}
 
-        <div className="pedal-cluster">
-          {PEDAL_CONTROLS.map(({ control, label, shortLabel, className }) => (
-            <button
-              key={control}
-              type="button"
-              className={`pedal-btn ${className}${activePedals[control] ? ' is-active' : ''}`}
-              aria-label={label}
-              aria-pressed={Boolean(activePedals[control])}
-              {...bindPedal(control)}
+      {/* Touch driving controls (rendered only on touch devices) */}
+      {isTouchDevice && (
+        <section className="hud-touch-pad" aria-label="Touch driving controls">
+          <div
+            className={`steer-slider-track${steerAxis !== 0 ? ' is-active' : ''}`}
+            role="slider"
+            tabIndex={0}
+            aria-label="Steering slider"
+            aria-valuemin={-100}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(-steerAxis * 100)}
+            onPointerDown={handleWheelDown}
+            onPointerMove={handleWheelMove}
+            onPointerUp={handleWheelRelease}
+            onPointerCancel={handleWheelRelease}
+            onLostPointerCapture={handleWheelRelease}
+            onContextMenu={(event) => event.preventDefault()}
+          >
+            <span className="steer-slider-center-tick" aria-hidden="true" />
+            <span className="steer-slider-rail" aria-hidden="true" />
+            <svg
+              className="steer-slider-chevron is-left"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
             >
-              <span className="pedal-treads" aria-hidden="true" />
-              <span className="pedal-label">{shortLabel}</span>
-            </button>
-          ))}
-        </div>
-      </section>
+              <polyline points="10 3 5 8 10 13" />
+            </svg>
+            <svg
+              className="steer-slider-chevron is-right"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <polyline points="6 3 11 8 6 13" />
+            </svg>
+            <div
+              className="steer-slider-knob"
+              aria-hidden="true"
+              style={{
+                transform: `translateX(calc(${(-steerAxis).toFixed(3)} * var(--steer-travel, 3.6rem)))`,
+              }}
+            >
+              <svg
+                className="steer-slider-wheel-icon"
+                viewBox="0 0 100 100"
+                aria-hidden="true"
+                style={{ transform: `rotate(${(-steerAxis * 42).toFixed(1)}deg)` }}
+              >
+                <circle cx="50" cy="50" r="38" fill="none" stroke="currentColor" strokeWidth="9" />
+                <path
+                  d="M16 52 L39 48 M84 52 L61 48 M50 61 L50 86"
+                  stroke="currentColor"
+                  strokeWidth="8"
+                  strokeLinecap="round"
+                />
+                <circle cx="50" cy="52" r="10" fill="currentColor" />
+              </svg>
+            </div>
+          </div>
+
+          <div className="pedal-cluster">
+            {PEDAL_CONTROLS.map(({ control, label, shortLabel, className }) => (
+              <button
+                key={control}
+                type="button"
+                className={`pedal-btn ${className}${activePedals[control] ? ' is-active' : ''}`}
+                aria-label={label}
+                aria-pressed={Boolean(activePedals[control])}
+                {...bindPedal(control)}
+              >
+                {control === 'backward' ? (
+                  <svg
+                    className="pedal-icon"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <circle cx="12" cy="12" r="6.5" />
+                    <path d="M4.2 6.8a9.5 9.5 0 0 0 0 10.4" />
+                    <path d="M19.8 6.8a9.5 9.5 0 0 1 0 10.4" />
+                    <line x1="12" y1="8.8" x2="12" y2="12.2" />
+                    <circle cx="12" cy="15" r="0.6" fill="currentColor" />
+                  </svg>
+                ) : control === 'brake' ? (
+                  <svg
+                    className="pedal-icon"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M5 17c2-4 5-6 8-6s5 2 6 6" />
+                    <path d="M4 11c2.5-3.5 5.5-5 8.5-5s5 1.5 6.5 4.5" />
+                    <line x1="4" y1="19.5" x2="20" y2="19.5" />
+                  </svg>
+                ) : (
+                  <span className="pedal-treads" aria-hidden="true" />
+                )}
+                <span className="pedal-label">{shortLabel}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section
         className={`hud-card hud-speedometer${speedRatio > 0.86 ? ' is-redline' : ''}`}
@@ -674,7 +998,12 @@ export function HudOverlay({
         </svg>
         <div className="speed-readout">
           <span className="speed-number">{speedKmh}</span>
-          <span className="speed-unit">km/h</span>
+          <div className="speed-subrow">
+            <span className="speed-unit">km/h</span>
+            <span className="speed-gear" data-gear={gear} title={`Gear ${gear}`}>
+              {gear}
+            </span>
+          </div>
         </div>
       </section>
     </aside>

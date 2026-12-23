@@ -16,6 +16,7 @@ const VALID_CAMERAS: ReadonlySet<CameraMode> = new Set([
   'chase',
   'close',
   'hood',
+  'cockpit',
   'far',
   'overhead',
 ]);

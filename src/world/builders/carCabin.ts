@@ -143,7 +143,7 @@ export function addCabin(
   paint: THREE.MeshPhysicalMaterial,
   trim: THREE.MeshStandardMaterial,
   chrome: THREE.MeshStandardMaterial,
-) {
+): { glass: THREE.MeshPhysicalMaterial } {
   const suv = model === 'offroad-4x4',
     open = model === 'roadster',
     coupe = model === 'sport-coupe';
@@ -299,4 +299,5 @@ export function addCabin(
   rod(trim, point(0, top - 0.018, a), point(0, top - 0.093, a + 0.075), 0.012);
   bevel(trim, 0.219, 0.072, 0.036, 0.014, 0, top - 0.086, a + 0.079, -0.11);
   bevel(lens, 0.2, 0.058, 0.008, 0.004, 0, top - 0.086, a + 0.099, -0.11);
+  return { glass };
 }

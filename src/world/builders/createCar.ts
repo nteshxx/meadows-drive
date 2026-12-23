@@ -49,10 +49,21 @@ export interface CarRig {
   /** Front left, front right, rear left, rear right. Rear mounts are in car space. */
   wheels: [THREE.Mesh, THREE.Mesh, THREE.Mesh, THREE.Mesh];
   steerDriver: (angle: number) => void;
+  setCockpitView: (enabled: boolean) => void;
+  setDashboardSpeed: (speedRatio: number, nightStrength: number) => void;
+  setHeadlights: (strength: number, steerAngle: number) => void;
+  cockpitEyeY: number;
   contactShadow: THREE.Mesh;
   brakeMaterial: THREE.MeshStandardMaterial;
   reverseMaterial: THREE.MeshStandardMaterial;
 }
+
+const HEADLAMP_SPECS: Record<CarModelId, { x: number; y: number; z: number }> = {
+  'sport-coupe': { x: 0.654, y: 0.586, z: -2.12 },
+  'rally-hatch': { x: 0.659, y: 0.668, z: -2.01 },
+  roadster: { x: 0.607, y: 0.589, z: -2.06 },
+  'offroad-4x4': { x: 0.674, y: 0.768, z: -2.05 },
+};
 
 interface SharedCarMaterials {
   trim: THREE.MeshStandardMaterial;
@@ -1301,10 +1312,24 @@ export function createCar(scene: THREE.Scene, modelId: CarModelId = 'sport-coupe
   addDoors(bodyGroup, modelId, mats, paint);
   addFrontFascia(bodyGroup, modelId, mats, paint);
   addRearDetails(bodyGroup, modelId, mats, paint);
-  addCabin(bodyGroup, modelId, paint, mats.trim, mats.chrome);
-  const steerDriver = addInterior(bodyGroup, modelId);
+  const { glass } = addCabin(bodyGroup, modelId, paint, mats.trim, mats.chrome);
+  const exteriorGlassOpacity = glass.opacity;
+  const interior = addInterior(bodyGroup, modelId);
   const { frontLeftPivot, frontRightPivot, wheels } = addWheelSet(root, wheelFactory, tireRadius);
   batchCarParts(bodyGroup);
+
+  const lampSpec = HEADLAMP_SPECS[modelId];
+  const makeHeadlamp = (side: -1 | 1) => {
+    const light = new THREE.SpotLight('#fff4d6', 0, 82, 0.33, 0.95, 1.18);
+    light.castShadow = false;
+    light.visible = false;
+    light.position.set(side * lampSpec.x, lampSpec.y, lampSpec.z);
+    light.target.position.set(side * lampSpec.x * 0.68, -0.14, lampSpec.z - 28);
+    bodyGroup.add(light, light.target);
+    return light;
+  };
+  const leftBeam = makeHeadlamp(-1);
+  const rightBeam = makeHeadlamp(1);
 
   scene.add(root);
 
@@ -1315,7 +1340,30 @@ export function createCar(scene: THREE.Scene, modelId: CarModelId = 'sport-coupe
     frontLeftPivot,
     frontRightPivot,
     wheels,
-    steerDriver,
+    steerDriver: interior.steer,
+    setCockpitView(enabled: boolean) {
+      interior.setCockpitView(enabled);
+      glass.opacity = enabled ? 0.08 : exteriorGlassOpacity;
+    },
+    setDashboardSpeed(speedRatio: number, nightStrength: number) {
+      interior.setSpeedRatio(speedRatio, nightStrength);
+    },
+    setHeadlights(strength: number, steerAngle: number) {
+      const clamped = Math.max(0, Math.min(1, strength));
+      const active = clamped > 0.01;
+      const intensity = 128 * clamped;
+      const steerOffsetX = -Math.sin(steerAngle * 0.22) * 28;
+      leftBeam.visible = active;
+      rightBeam.visible = active;
+      leftBeam.intensity = intensity;
+      rightBeam.intensity = intensity;
+      if (active) {
+        leftBeam.target.position.x = -lampSpec.x * 0.68 + steerOffsetX;
+        rightBeam.target.position.x = lampSpec.x * 0.68 + steerOffsetX;
+      }
+      mats.headlight.emissiveIntensity = 0.85 + 1.55 * clamped;
+    },
+    cockpitEyeY: 1.095 + interior.rise,
     brakeMaterial: mats.brake,
     reverseMaterial: mats.reverse,
   };

@@ -73,8 +73,6 @@ export function createEnvironment(scene: THREE.Scene): EnvironmentRig {
 
   const sky = createAtmosphere();
   const weather = precipitation(group);
-  const headlights = new THREE.SpotLight('#fff2cc', 0, 49, 0.49, 0.69, 1.35);
-  group.add(headlights, headlights.target);
   addSky(group, sky);
 
   // Drifting fog clouds made of layered soft wisps
@@ -185,17 +183,6 @@ export function createEnvironment(scene: THREE.Scene): EnvironmentRig {
       fogCloudMat.opacity = 0.2016 * (1 - night * 0.95);
       groundFogMat.opacity = 0.108 * (1 - night * 0.91);
       cloudGroup.visible = fogCloudMat.opacity > 0.008 || groundFogMat.opacity > 0.008;
-
-      // Single broad headlight beam following the pitch of the car/road at night
-      const dx = -Math.sin(car.heading);
-      const dz = -Math.cos(car.heading);
-      const slope = THREE.MathUtils.clamp(Math.tan(car.pitch), -0.19, 0.19);
-      headlights.intensity = (car.surface === 'tunnel' ? 0 : 190) * night * night;
-      headlights.visible = headlights.intensity > 0.05;
-      if (headlights.visible) {
-        headlights.position.set(carX + 2.15 * dx, carY + 1.02 + 2.15 * slope, carZ + 2.15 * dz);
-        headlights.target.position.set(carX + 19 * dx, carY + 19 * slope, carZ + 19 * dz);
-      }
 
       if (lastLight !== c.light) {
         lastLight = c.light;

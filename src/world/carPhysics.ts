@@ -3,6 +3,7 @@ import type {
   CarState,
   CircleCollider,
   DriveInput,
+  GearLabel,
   WallCollider,
 } from '../types/world';
 import { BASELINE_PROFILE } from './carProfiles';
@@ -172,6 +173,9 @@ export function createInitialCarState(preferRegion?: { x: number; z: number }): 
     grounded: true,
     heading: spawn.heading,
     speed: 0,
+    gear: 'N',
+    rpmRatio: 0.18,
+    isShifting: false,
     driftIntensity: 0,
     steerAngle: 0,
     wheelSpin: 0,
@@ -207,6 +211,21 @@ interface SurfaceFeelState {
 }
 
 const surfaceFeelCache = new WeakMap<CarState, SurfaceFeelState>();
+const shiftTimerCache = new WeakMap<CarState, number>();
+
+function computeRpmTorqueMultiplier(engine: CarProfile['engine'], rpmRatio: number): number {
+  const band = Math.max(0, Math.min(1, (rpmRatio - 0.22) / 0.76));
+  if (engine === 'peaky') {
+    return 0.68 + 0.52 * Math.sin(band * Math.PI * 0.76);
+  }
+  if (engine === 'gravel') {
+    return 0.84 + 0.34 * Math.sin(band * Math.PI * 0.88);
+  }
+  if (engine === 'throb') {
+    return 1.14 - 0.28 * band * band;
+  }
+  return 0.8 + 0.28 * Math.sin(band * Math.PI * 0.82);
+}
 
 /** Advances arcade car driving physics, surface alignment, water drag, and obstacle collisions. */
 export function stepCarPhysics(
@@ -234,9 +253,7 @@ export function stepCarPhysics(
 
   const maxForwardSpeed = (MAX_FORWARD_SPEED_MPS * profile.maxSpeedKmh) / MAX_SPEED_KMH;
   const maxReverseSpeed = 14 * profile.reverseMul;
-  const minLaunchAccel = 6 * profile.accelMul * MASS_INERTIA_INV;
-  const cruiseAccel = 9 * profile.accelMul * MASS_INERTIA_INV;
-  const topEndAccel = 6.3 * profile.accelMul * MASS_INERTIA_INV;
+  const baseDriveAccel = 8.4 * profile.accelMul * MASS_INERTIA_INV;
   const reverseAccel = 6 * profile.accelMul * MASS_INERTIA_INV;
   const brakeDecel = 78 * MASS_INERTIA_INV;
   const coastDrag = 8.5 * MASS_INERTIA_INV;
@@ -262,6 +279,62 @@ export function stepCarPhysics(
   const totalSpeed = Math.hypot(state.vx, state.vz);
   const speedNorm = Math.min(1, totalSpeed / 7.5);
 
+  // Automatic gearbox state, upshift clutch-cut timer, and per-gear RPM
+  const upshifts =
+    profile.gearUpshiftNorms.length > 0
+      ? profile.gearUpshiftNorms
+      : BASELINE_PROFILE.gearUpshiftNorms;
+  const forwardNorm = Math.max(0, Math.min(1, forwardSpeed / Math.max(1, maxForwardSpeed)));
+  const prevGear = state.gear;
+  let gearIdx = 0;
+  let shiftTimer = Math.max(0, (shiftTimerCache.get(state) ?? 0) - clampedDt);
+
+  if (forwardSpeed < -0.4 || (Math.abs(forwardSpeed) <= 0.4 && throttle < 0 && !input.brake)) {
+    state.gear = 'R';
+    shiftTimer = 0;
+    const revNorm = Math.min(1, Math.abs(forwardSpeed) / Math.max(1, maxReverseSpeed));
+    state.rpmRatio = 0.22 + revNorm * 0.73;
+  } else if (Math.abs(forwardSpeed) < 0.4 && throttle <= 0) {
+    state.gear = 'N';
+    shiftTimer = 0;
+    state.rpmRatio = 0.18;
+  } else {
+    gearIdx =
+      prevGear === 'N' || prevGear === 'R'
+        ? 0
+        : Math.min(upshifts.length - 1, Math.max(0, Number(prevGear) - 1));
+    while (gearIdx < upshifts.length - 1 && forwardNorm >= (upshifts[gearIdx] ?? 1)) {
+      gearIdx += 1;
+    }
+    while (shiftTimer <= 0 && gearIdx > 0 && forwardNorm < (upshifts[gearIdx - 1] ?? 0) * 0.74) {
+      gearIdx -= 1;
+    }
+    state.gear = String(gearIdx + 1) as GearLabel;
+    if (
+      state.grounded &&
+      throttle > 0 &&
+      !input.brake &&
+      prevGear !== 'N' &&
+      prevGear !== 'R' &&
+      Number(state.gear) > Number(prevGear)
+    ) {
+      shiftTimer = profile.shiftTimeSec;
+    }
+    const bandLow = gearIdx === 0 ? 0 : (upshifts[gearIdx - 1] ?? 0) * 0.72;
+    const bandHigh = upshifts[gearIdx] ?? 1;
+    const bandProgress = Math.max(
+      0,
+      Math.min(1, (forwardNorm - bandLow) / Math.max(0.05, bandHigh - bandLow)),
+    );
+    state.rpmRatio = 0.22 + bandProgress * 0.76;
+  }
+
+  if (!state.grounded || throttle <= 0 || input.brake) {
+    shiftTimer = 0;
+  }
+  shiftTimerCache.set(state, shiftTimer);
+  state.isShifting = shiftTimer > 0;
+
   const isHandbrakeDrift =
     state.grounded && input.brake && totalSpeed > 4.5 && Math.abs(steerInput) > 0.05;
   const isPowersliding =
@@ -270,6 +343,7 @@ export function stepCarPhysics(
     (Math.abs(preLateralSpeed) > (state.driftIntensity > 0.08 ? 2.4 : 4.6) || isHandbrakeDrift);
 
   let braking = false;
+  let activeGearPull = 1;
   if (state.grounded) {
     if (input.brake) {
       braking = true;
@@ -284,20 +358,21 @@ export function stepCarPhysics(
       if (forwardSpeed < -0.5) {
         braking = true;
         forwardSpeed += brakeDecel * clampedDt;
+      } else if (state.isShifting) {
+        // Momentum loss while clutch is disengaged during an upshift
+        const shiftDecel = 3 * (coastDrag * 0.75 + Math.abs(forwardSpeed) * 0.24) * clampedDt;
+        const minShiftFloor =
+          gearIdx > 0 ? (upshifts[gearIdx - 1] ?? 0) * 0.78 * maxForwardSpeed : 0;
+        forwardSpeed = Math.max(minShiftFloor, approachZero(forwardSpeed, shiftDecel));
+        activeGearPull = -0.45;
       } else {
-        // Calm launch acceleration, peaking through mid-range and tapering smoothly near top speed
-        const rampEnd = maxForwardSpeed * 0.33;
-        const fadeStart = maxForwardSpeed * 0.62;
-        const ramp = Math.min(1, Math.max(0, forwardSpeed) / rampEnd);
-        const smoothRamp = ramp * ramp * (3 - 2 * ramp);
-        const highFade = Math.min(
-          1,
-          Math.max(0, forwardSpeed - fadeStart) / (maxForwardSpeed - fadeStart),
-        );
-        const currentAccel =
-          minLaunchAccel +
-          (cruiseAccel - minLaunchAccel) * smoothRamp -
-          (cruiseAccel - topEndAccel) * highFade;
+        const gearProgress = gearIdx / Math.max(1, upshifts.length - 1);
+        const gearPull =
+          profile.lowGearPull - gearProgress * (profile.lowGearPull - profile.topGearPull);
+        const rpmCurve = computeRpmTorqueMultiplier(profile.engine, state.rpmRatio);
+        const topFade = forwardNorm > 0.93 ? Math.max(0.22, 1 - (forwardNorm - 0.93) / 0.085) : 1;
+        const currentAccel = baseDriveAccel * gearPull * rpmCurve * topFade;
+        activeGearPull = gearPull;
         forwardSpeed = Math.min(maxForwardSpeed, forwardSpeed + currentAccel * clampedDt);
       }
     } else if (throttle < 0) {
@@ -707,11 +782,12 @@ export function stepCarPhysics(
     state.roll += (0 - state.roll) * Math.min(1, clampedDt * 2.5);
   }
 
-  // Weight transfer squat/dive & cornering/drift body roll scaled by car mass
+  // Weight transfer squat/dive & cornering/drift body roll scaled by car mass & gear torque
+  const squatScale = throttle > 0 ? Math.max(-0.5, Math.min(1.28, activeGearPull)) : 1;
   const targetBodyPitch = state.grounded
-    ? (braking ? -0.045 : throttle * 0.025) *
+    ? (braking ? -0.045 : throttle * 0.025 * squatScale) *
       CAR_WEIGHT_MULTIPLIER *
-      (Math.abs(state.speed) > 0.5 ? 1 : 0)
+      (Math.abs(state.speed) > 0.5 || throttle !== 0 ? 1 : 0)
     : 0;
   const driftRoll = state.grounded
     ? Math.max(-0.14, Math.min(0.14, finalLateral * 0.0085 * CAR_WEIGHT_MULTIPLIER))
