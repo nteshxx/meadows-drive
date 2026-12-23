@@ -58,7 +58,9 @@ export function WorldCanvas({
       });
 
       callbacksRef.current.onReady({
+        setConditions: (settings) => engine?.setConditions(settings),
         resetCar: () => engine?.resetCar(),
+        teleportToRegion: (region) => engine?.teleportToRegion(region),
         toggleCamera: () => engine?.toggleCameraMode(),
         setCameraMode: (mode) => engine?.setCameraMode(mode),
         toggleMute: () => engine?.toggleMute(),

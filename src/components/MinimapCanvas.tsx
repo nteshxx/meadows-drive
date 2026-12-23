@@ -1,0 +1,200 @@
+import { useEffect, useRef } from 'react';
+import { ALL_ROAD_SPECS, PLAYABLE_RADIUS } from '../world/terrainMath';
+
+interface MinimapCanvasProps {
+  carX: number;
+  carZ: number;
+  carHeading: number;
+  size?: number;
+  followCar?: boolean;
+}
+
+const MAP_EXTENT = PLAYABLE_RADIUS + 38;
+
+function toMapCoord(worldVal: number, canvasSize: number): number {
+  return ((worldVal + MAP_EXTENT) / (MAP_EXTENT * 2)) * canvasSize;
+}
+
+function renderStaticMapLayer(canvasSize: number): HTMLCanvasElement {
+  const offscreen = document.createElement('canvas');
+  offscreen.width = canvasSize;
+  offscreen.height = canvasSize;
+  const ctx = offscreen.getContext('2d');
+  if (!ctx) return offscreen;
+
+  const cx = canvasSize * 0.5;
+  const cy = canvasSize * 0.5;
+  const playRadiusPx = (PLAYABLE_RADIUS / (MAP_EXTENT * 2)) * canvasSize;
+
+  ctx.clearRect(0, 0, canvasSize, canvasSize);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, playRadiusPx, 0, Math.PI * 2);
+  ctx.clip();
+
+  // Base meadow ground
+  ctx.fillStyle = '#25422d';
+  ctx.fillRect(0, 0, canvasSize, canvasSize);
+
+  // Subtle biome tint zones
+  const fillBlob = (wx: number, wz: number, rx: number, rz: number, color: string) => {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.ellipse(
+      toMapCoord(wx, canvasSize),
+      toMapCoord(wz, canvasSize),
+      (rx / (MAP_EXTENT * 2)) * canvasSize,
+      (rz / (MAP_EXTENT * 2)) * canvasSize,
+      0,
+      0,
+      Math.PI * 2,
+    );
+    ctx.fill();
+  };
+
+  fillBlob(0, 355, 195, 120, '#1e4e6e'); // Southern Sea
+  fillBlob(242, 0, 52, 68, '#1e4e6e'); // Eastern Lake
+  fillBlob(-235, 0, 95, 125, '#466173'); // Frost Peak
+  fillBlob(260, 240, 145, 125, '#7c6438'); // Dune Desert
+  fillBlob(-280, -270, 140, 130, '#6a4733'); // Canyon Mesa
+  fillBlob(-210, 285, 115, 120, '#2a533c'); // Delta Village
+  fillBlob(35, -245, 105, 85, '#3b4852'); // Alpine Mountains
+
+  // Road network splines
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const spec of ALL_ROAD_SPECS) {
+    if (spec.samples.length < 2) continue;
+    ctx.beginPath();
+    for (let i = 0; i < spec.samples.length; i++) {
+      const s = spec.samples[i];
+      if (!s) continue;
+      const px = toMapCoord(s.x, canvasSize);
+      const py = toMapCoord(s.z, canvasSize);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    if (spec.closed) ctx.closePath();
+
+    if (spec.surface === 'highway') {
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = Math.max(2.5, canvasSize * 0.015);
+    } else if (spec.surface === 'dirt') {
+      ctx.strokeStyle = '#e0b878';
+      ctx.lineWidth = Math.max(1.4, canvasSize * 0.009);
+    } else if (spec.surface === 'snow') {
+      ctx.strokeStyle = '#dbeafe';
+      ctx.lineWidth = Math.max(1.5, canvasSize * 0.009);
+    } else if (spec.surface === 'cobblestone') {
+      ctx.strokeStyle = '#d6d3d1';
+      ctx.lineWidth = Math.max(1.5, canvasSize * 0.009);
+    } else {
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = Math.max(1.5, canvasSize * 0.009);
+    }
+    ctx.stroke();
+  }
+
+  ctx.restore();
+
+  // Playable perimeter ring
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+  ctx.lineWidth = Math.max(2, canvasSize * 0.007);
+  ctx.beginPath();
+  ctx.arc(cx, cy, playRadiusPx - 1, 0, Math.PI * 2);
+  ctx.stroke();
+
+  return offscreen;
+}
+
+/** Lightweight HiDPI 2D canvas minimap showing roads, biomes, and live player heading. */
+export function MinimapCanvas({
+  carX,
+  carZ,
+  carHeading,
+  size = 140,
+  followCar = true,
+}: MinimapCanvasProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const bgRef = useRef<HTMLCanvasElement | null>(null);
+  const backingSize = size * 2;
+  const zoom = followCar ? 2.5 : 1;
+  const offscreenSize = Math.round(backingSize * zoom);
+
+  useEffect(() => {
+    bgRef.current = renderStaticMapLayer(offscreenSize);
+  }, [offscreenSize]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    if (!bgRef.current || bgRef.current.width !== offscreenSize) {
+      bgRef.current = renderStaticMapLayer(offscreenSize);
+    }
+    const bg = bgRef.current;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const cx = backingSize * 0.5;
+    const cy = backingSize * 0.5;
+    ctx.clearRect(0, 0, backingSize, backingSize);
+
+    if (followCar) {
+      const carOffX = toMapCoord(carX, offscreenSize);
+      const carOffZ = toMapCoord(carZ, offscreenSize);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, cx - 1, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.fillStyle = '#18384e';
+      ctx.fillRect(0, 0, backingSize, backingSize);
+      ctx.drawImage(bg, cx - carOffX, cy - carOffZ);
+      ctx.restore();
+
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, cx - 1, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(-carHeading);
+    } else {
+      ctx.drawImage(bg, 0, 0);
+      const px = toMapCoord(carX, backingSize);
+      const pz = toMapCoord(carZ, backingSize);
+      ctx.save();
+      ctx.translate(px, pz);
+      ctx.rotate(-carHeading);
+    }
+
+    // Car heading arrow: 0 = facing -Z (up on map), positive yaw turns left (-X)
+    const arrowScale = followCar ? 2.5 : 1;
+    ctx.fillStyle = '#ffe066';
+    ctx.strokeStyle = '#121c22';
+    ctx.lineWidth = followCar ? 3.0 : 2.4;
+    ctx.beginPath();
+    ctx.moveTo(0, -10 * arrowScale);
+    ctx.lineTo(7 * arrowScale, 8 * arrowScale);
+    ctx.lineTo(0, 4.5 * arrowScale);
+    ctx.lineTo(-7 * arrowScale, 8 * arrowScale);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }, [backingSize, carHeading, carX, carZ, followCar, offscreenSize]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      width={backingSize}
+      height={backingSize}
+      className="minimap-canvas"
+      style={{ width: size, height: size }}
+      aria-label="World minimap"
+    />
+  );
+}

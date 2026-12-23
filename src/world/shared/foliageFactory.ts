@@ -39,7 +39,7 @@ export function buildInstancedMesh(
   mesh.instanceMatrix.needsUpdate = true;
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   mesh.computeBoundingSphere();
-  mesh.frustumCulled = false;
+  mesh.frustumCulled = true;
   return mesh;
 }
 

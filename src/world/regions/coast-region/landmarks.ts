@@ -168,6 +168,20 @@ export function createCoastLandmarks(scene: THREE.Scene): CoastLandmarksRig {
   cottageRoof.castShadow = true;
   cottage.add(cottageRoof);
 
+  const door = new THREE.Mesh(new THREE.BoxGeometry(0.82, 1.4, 0.1), darkIronMat);
+  door.position.set(0, 0.72, 1.73);
+  cottage.add(door);
+
+  for (const wx of [-1.25, 1.25]) {
+    const win = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.65, 0.08), lanternGlassMat);
+    win.position.set(wx, 1.25, 1.72);
+    cottage.add(win);
+  }
+  const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.2, 0.45), stoneMat);
+  chimney.position.set(1.1, 3.0, -0.7);
+  chimney.castShadow = true;
+  cottage.add(chimney);
+
   group.add(cottage);
   colliders.push({ x: cx, z: cz, radius: 2.75 });
 

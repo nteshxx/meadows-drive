@@ -15,9 +15,11 @@ import {
   isCurbInsideRoad,
 } from '../../shared/roadBuilder';
 import {
+  CANYON_ENTRY_SAMPLES,
   createSeededRandom,
   getRoadProximity,
   getTerrainHeight,
+  isNearPineRangerTrail,
   NORTH_WEST_CONNECTOR_SAMPLES,
   PINE_FOREST_LOOP_SAMPLES,
   ROAD_HALF_WIDTH,
@@ -75,7 +77,9 @@ export const pineForestRegion: RegionDefinition = {
     ];
 
     const curbGeos: THREE.BufferGeometry[] = [
-      createCurbGeometry(PINE_FOREST_LOOP_SAMPLES, true, ROAD_HALF_WIDTH, 1, 0.01),
+      createCurbGeometry(PINE_FOREST_LOOP_SAMPLES, true, ROAD_HALF_WIDTH, 1, 0.01, (a, b) =>
+        isCurbInsideRoad(a, b, 1, ROAD_HALF_WIDTH, CANYON_ENTRY_SAMPLES, ROAD_HALF_WIDTH),
+      ),
       createCurbGeometry(
         PINE_FOREST_LOOP_SAMPLES,
         true,
@@ -123,6 +127,7 @@ export const pineForestRegion: RegionDefinition = {
 
       const road = getRoadProximity(x, z);
       if (road.distance < road.halfWidth + 3.8) continue;
+      if (isNearPineRangerTrail(x, z, 4.2)) continue;
 
       const y = getTerrainHeight(x, z);
       if (y < WATER_LEVEL + 0.5 || y > 13.5) continue;
@@ -166,6 +171,7 @@ export const pineForestRegion: RegionDefinition = {
       const z = -272 + rand() * 110;
       const road = getRoadProximity(x, z);
       if (road.distance < road.halfWidth + 2.8) continue;
+      if (isNearPineRangerTrail(x, z, 3.2)) continue;
 
       const y = getTerrainHeight(x, z);
       if (y < WATER_LEVEL + 0.2) continue;

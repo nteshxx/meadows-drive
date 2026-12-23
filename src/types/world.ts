@@ -1,8 +1,26 @@
 export type RegionId =
-  'meadows' | 'highway' | 'coast' | 'mountains' | 'pine-forest' | 'lake' | 'snow';
+  | 'meadows'
+  | 'highway'
+  | 'coast'
+  | 'mountains'
+  | 'pine-forest'
+  | 'lake'
+  | 'snow'
+  | 'desert'
+  | 'delta'
+  | 'canyon';
 
 export type SurfaceType =
-  'road' | 'highway' | 'bridge' | 'cobblestone' | 'meadow' | 'shore' | 'sand' | 'snow' | 'tunnel';
+  | 'road'
+  | 'highway'
+  | 'bridge'
+  | 'cobblestone'
+  | 'meadow'
+  | 'shore'
+  | 'sand'
+  | 'snow'
+  | 'tunnel'
+  | 'dirt';
 
 export type CameraMode = 'chase' | 'close' | 'hood' | 'far' | 'overhead';
 
@@ -26,6 +44,9 @@ export interface TelemetrySnapshot {
   speedKmh: number;
   surface: SurfaceType;
   region: RegionId;
+  x: number;
+  z: number;
+  heading: number;
 }
 
 export interface DriveInput {
@@ -58,6 +79,7 @@ export interface CarState {
   suspensionY: number;
   suspensionVel: number;
   isBraking: boolean;
+  impactYaw: number;
   surface: SurfaceType;
 }
 
@@ -99,14 +121,74 @@ export interface WallCollider {
   maxYOffset?: number;
 }
 
+export type TimeMode = 'day' | 'sunset' | 'night' | 'cycle';
+
+export interface DriveConditions {
+  time: TimeMode;
+  weather: boolean;
+}
+
+/** Serialized tire rubber quad: [ax, ay, az, ageSec, bx, by, bz, opacity, edgeX, edgeZ, nx, nz]. */
+export type DriftMarkTuple = [
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+];
+
 export interface WorldControlsApi {
+  setConditions: (settings: DriveConditions) => void;
   resetCar: () => void;
+  teleportToRegion: (region: RegionId) => void;
   toggleCamera: () => void;
   setCameraMode: (mode: CameraMode) => void;
   toggleMute: () => void;
   setCarModel: (model: CarModelId) => void;
   setTouchControl: (control: keyof Omit<DriveInput, 'steerAxis'>, active: boolean) => void;
   setTouchSteer: (axis: number) => void;
+}
+
+/** Per-car driving feature set (see plan.md §3). */
+export interface CarProfile {
+  id: CarModelId;
+  name: string;
+  /** Display top speed used for the HUD redline. */
+  maxSpeedKmh: number;
+  /** Multiplier applied to surface drag per surface (road-adjacent surfaces excluded). */
+  dragMul: Partial<Record<SurfaceType, number>>;
+  /** Multiplier applied to surface grip per surface. */
+  gripMul: Partial<Record<SurfaceType, number>>;
+  /** Global accel multiplier on launch/cruise constants. */
+  accelMul: number;
+  /** Reverse speed multiplier (fraction of baseline 14 m/s). */
+  reverseMul: number;
+  /** Steering rate multiplier. */
+  steerMul: number;
+  /** Lateral tire grip multiplier (grounded cornering). */
+  lateralGripMul: number;
+  /** Handbrake drift speed scrub fraction kept while sliding (higher = keeps momentum). */
+  driftKeep: number;
+  /** Handbrake yaw boost multiplier. */
+  driftYawMul: number;
+  /** Air drag multiplier (airborne). */
+  airDragMul: number;
+  /** Landing impact damp bonus applied on sand-like surfaces (0 = baseline 0.65). */
+  sandLandingDamp: number;
+  /** Suspension travel limits [min, max] (metres of body offset). */
+  suspensionTravel: [number, number];
+  /** Extra yaw rate when this profile's signature speed condition is met. */
+  aeroGripBonusSpeed?: number;
+  aeroGripBonus?: number;
+  /** Engine sound pitch curve character: 'peaky' | 'gravel' | 'cruise' | 'throb'. */
+  engine: 'peaky' | 'gravel' | 'cruise' | 'throb';
 }
 
 export interface WorldEngineOptions {

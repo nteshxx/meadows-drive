@@ -17,6 +17,7 @@ import {
 import { buildHighwayGantries } from '../../shared/signageBuilder';
 import {
   COASTAL_LOOP_SAMPLES,
+  DESERT_HIGHWAY_SAMPLES,
   EAST_CONNECTOR_SAMPLES,
   HIGHWAY_HALF_WIDTH,
   HIGHWAY_RING_SAMPLES,
@@ -161,6 +162,7 @@ export const highwayNetworkRegion: RegionDefinition = {
       NORTH_WEST_CONNECTOR_SAMPLES,
       SOUTH_CONNECTOR_SAMPLES,
       MOUNTAIN_BRIDGE_SAMPLES,
+      DESERT_HIGHWAY_SAMPLES,
     ];
 
     const junctionOpenRadius = ROAD_HALF_WIDTH + 1.1;
@@ -281,13 +283,21 @@ export const highwayNetworkRegion: RegionDefinition = {
         createRibbonGeometry(cfg.samples, false, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, 0.025),
       );
       const makeSkipCurb = (side: -1 | 1) => (a: RoadSample, b: RoadSample) => {
-        if (cfg.clipCurbByHighway && isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, HIGHWAY_RING_SAMPLES, HIGHWAY_HALF_WIDTH)) {
+        if (
+          cfg.clipCurbByHighway &&
+          isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, HIGHWAY_RING_SAMPLES, HIGHWAY_HALF_WIDTH)
+        ) {
           return true;
         }
-        if (cfg.targetSamples && isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, cfg.targetSamples, ROAD_HALF_WIDTH)) {
+        if (
+          cfg.targetSamples &&
+          isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, cfg.targetSamples, ROAD_HALF_WIDTH)
+        ) {
           return true;
         }
-        return !cfg.clipCurbByHighway && (cfg.insideJunction(a.x, a.z) || cfg.insideJunction(b.x, b.z));
+        return (
+          !cfg.clipCurbByHighway && (cfg.insideJunction(a.x, a.z) || cfg.insideJunction(b.x, b.z))
+        );
       };
       curbGeos.push(
         createCurbGeometry(cfg.samples, false, ROAD_HALF_WIDTH, -1, 0.01, makeSkipCurb(-1)),

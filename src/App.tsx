@@ -1,10 +1,12 @@
 import { lazy, Suspense, useCallback, useRef, useState } from 'react';
 import { HudOverlay } from './components/HudOverlay';
 import { LoadingScreen } from './components/LoadingScreen';
+import { useGamePreferencesStore } from './state/useGamePreferencesStore';
 import type {
   CameraMode,
   CarModelId,
   DriveInput,
+  RegionId,
   TelemetrySnapshot,
   WorldControlsApi,
 } from './types/world';
@@ -19,10 +21,16 @@ export function App() {
     speedKmh: 0,
     surface: 'road',
     region: 'meadows',
+    x: 18,
+    z: 24,
+    heading: 0,
   });
-  const [cameraMode, setCameraMode] = useState<CameraMode>('chase');
-  const [carModel, setCarModel] = useState<CarModelId>('sport-coupe');
-  const [audioMuted, setAudioMuted] = useState(false);
+  const cameraMode = useGamePreferencesStore((s) => s.cameraMode);
+  const setCameraMode = useGamePreferencesStore((s) => s.setCameraMode);
+  const carModel = useGamePreferencesStore((s) => s.carModel);
+  const setCarModel = useGamePreferencesStore((s) => s.setCarModel);
+  const audioMuted = useGamePreferencesStore((s) => s.audioMuted);
+  const setAudioMuted = useGamePreferencesStore((s) => s.setAudioMuted);
   const [worldReady, setWorldReady] = useState(false);
   const [showLoader, setShowLoader] = useState(true);
 
@@ -48,6 +56,10 @@ export function App() {
 
   const handleResetCar = useCallback(() => {
     controlsRef.current?.resetCar();
+  }, []);
+
+  const handleTeleportRegion = useCallback((region: RegionId) => {
+    controlsRef.current?.teleportToRegion(region);
   }, []);
 
   const handleSelectCar = useCallback((model: CarModelId) => {
@@ -82,12 +94,16 @@ export function App() {
           speedKmh={telemetry.speedKmh}
           surface={telemetry.surface}
           region={telemetry.region}
+          carX={telemetry.x}
+          carZ={telemetry.z}
+          carHeading={telemetry.heading}
           cameraMode={cameraMode}
           carModel={carModel}
           audioMuted={audioMuted}
           onSelectCamera={handleSelectCamera}
           onToggleMute={handleToggleMute}
           onResetCar={handleResetCar}
+          onTeleportRegion={handleTeleportRegion}
           onSelectCar={handleSelectCar}
           onTouchControl={handleTouchControl}
           onTouchSteer={handleTouchSteer}

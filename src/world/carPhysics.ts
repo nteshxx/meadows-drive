@@ -1,4 +1,11 @@
-import type { CarState, CircleCollider, DriveInput, WallCollider } from '../types/world';
+import type {
+  CarProfile,
+  CarState,
+  CircleCollider,
+  DriveInput,
+  WallCollider,
+} from '../types/world';
+import { BASELINE_PROFILE } from './carProfiles';
 import {
   ALL_ROAD_SPECS,
   getDriveableSurfaceHeight,
@@ -13,18 +20,25 @@ import {
   WATER_LEVEL,
 } from './terrainMath';
 
+/** Legacy global top speed (kept for HUD defaults when no profile is supplied). */
 export const MAX_SPEED_KMH = 120;
+/** Global chassis mass multiplier applied uniformly across all vehicles (+25% weight). */
+export const CAR_WEIGHT_MULTIPLIER = 1.25;
+const MASS_INERTIA_INV = 1 / CAR_WEIGHT_MULTIPLIER;
 const MAX_FORWARD_SPEED_MPS = MAX_SPEED_KMH / 3.6;
-const GRAVITY = 9.8;
-const AIR_DETACH_DROP = 0.08;
+const GRAVITY = 15.5;
+const AIR_DETACH_DROP = 0.15;
+// A rounded capsule footprint covers the bumpers while keeping the sides close to the tires.
+const BODY_RADIUS = 1.06;
+const HALF_SPINE = 1.12;
 
 function approachZero(value: number, step: number): number {
   return Math.abs(value) <= step ? 0 : value - Math.sign(value) * step;
 }
 
 const COLLIDER_CELL_SIZE = 12;
-const COLLIDER_GRID_MIN = -360;
-const COLLIDER_GRID_DIM = 60;
+const COLLIDER_GRID_MIN = -480;
+const COLLIDER_GRID_DIM = 80;
 
 type ColliderGrid = CircleCollider[][];
 
@@ -62,14 +76,11 @@ function getWallGrid(walls: readonly WallCollider[]): WallGrid {
   const cached = wallGridCache.get(walls);
   if (cached) return cached;
 
-  const cells: number[][] = Array.from(
-    { length: COLLIDER_GRID_DIM * COLLIDER_GRID_DIM },
-    () => [],
-  );
+  const cells: number[][] = Array.from({ length: COLLIDER_GRID_DIM * COLLIDER_GRID_DIM }, () => []);
   for (let i = 0; i < walls.length; i++) {
     const w = walls[i];
     if (!w) continue;
-    const pad = w.halfThickness + 1.5;
+    const pad = w.halfThickness + BODY_RADIUS + HALF_SPINE;
     const minGx = clampColliderCoord(Math.min(w.ax, w.bx) - pad);
     const maxGx = clampColliderCoord(Math.max(w.ax, w.bx) + pad);
     const minGz = clampColliderCoord(Math.min(w.az, w.bz) - pad);
@@ -100,8 +111,12 @@ const SPAWN_ROAD_POOLS: RoadSpawnPoint[][] = ALL_ROAD_SPECS.filter(
   (spec) =>
     !spec.isTunnel &&
     spec.id !== 'meadows-bridge' &&
+    spec.id !== 'meadows-red-footbridge' &&
+    spec.id !== 'turtle-crossing' &&
     spec.id !== 'lake-wooden-pier' &&
-    spec.id !== 'lake-plaza',
+    spec.id !== 'lake-plaza' &&
+    spec.id !== 'desert-pyramid-ramp' &&
+    spec.id !== 'canyon-mesa-arch-ramp',
 )
   .map((spec) => {
     const pts: RoadSpawnPoint[] = [];
@@ -130,8 +145,22 @@ function pickRandomRoadSpawn(): RoadSpawnPoint {
   return pt ?? { x: 18, z: 24, heading: 0 };
 }
 
-export function createInitialCarState(): CarState {
-  const spawn = pickRandomRoadSpawn();
+/** Picks a random spawn point biased toward pools near (refX, refZ). */
+function pickRegionWeightedSpawn(refX: number, refZ: number): RoadSpawnPoint {
+  const nearPools: RoadSpawnPoint[] = [];
+  for (const pool of SPAWN_ROAD_POOLS) {
+    for (const pt of pool) {
+      if (Math.hypot(pt.x - refX, pt.z - refZ) < 90) nearPools.push(pt);
+    }
+  }
+  if (nearPools.length === 0) return pickRandomRoadSpawn();
+  return nearPools[Math.floor(Math.random() * nearPools.length)] ?? { x: 18, z: 24, heading: 0 };
+}
+
+export function createInitialCarState(preferRegion?: { x: number; z: number }): CarState {
+  const spawn = preferRegion
+    ? pickRegionWeightedSpawn(preferRegion.x, preferRegion.z)
+    : pickRandomRoadSpawn();
   const surfaceInfo = getDriveableSurfaceHeight(spawn.x, spawn.z);
   return {
     x: spawn.x,
@@ -153,12 +182,14 @@ export function createInitialCarState(): CarState {
     suspensionY: 0,
     suspensionVel: 0,
     isBraking: false,
+    impactYaw: 0,
     surface: surfaceInfo.surface,
   };
 }
 
 const SURFACE_DRAG: Partial<Record<CarState['surface'], number>> = {
   meadow: 0.18,
+  dirt: 0.08,
   sand: 0.34,
   snow: 0.22,
   shore: 1.4,
@@ -170,6 +201,13 @@ const SURFACE_GRIP: Partial<Record<CarState['surface'], number>> = {
   shore: 0.72,
 };
 
+interface SurfaceFeelState {
+  grip: number;
+  drag: number;
+}
+
+const surfaceFeelCache = new WeakMap<CarState, SurfaceFeelState>();
+
 /** Advances arcade car driving physics, surface alignment, water drag, and obstacle collisions. */
 export function stepCarPhysics(
   state: CarState,
@@ -177,18 +215,31 @@ export function stepCarPhysics(
   colliders: CircleCollider[],
   wallColliders: readonly WallCollider[],
   dt: number,
+  profile: CarProfile = BASELINE_PROFILE,
 ): number {
   const clampedDt = Math.min(dt, 0.05);
   let maxImpact = 0;
 
-  const maxForwardSpeed = MAX_FORWARD_SPEED_MPS;
-  const maxReverseSpeed = 14;
-  const minLaunchAccel = 6;
-  const cruiseAccel = 9;
-  const topEndAccel = 6.3;
-  const reverseAccel = 6;
-  const brakeDecel = 78;
-  const coastDrag = 9.5;
+  const targetGrip = (SURFACE_GRIP[state.surface] ?? 1) * (profile.gripMul[state.surface] ?? 1);
+  const targetDrag = (SURFACE_DRAG[state.surface] ?? 0) * (profile.dragMul[state.surface] ?? 1);
+  let surfaceFeel = surfaceFeelCache.get(state);
+  if (!surfaceFeel) {
+    surfaceFeel = { grip: targetGrip, drag: targetDrag };
+    surfaceFeelCache.set(state, surfaceFeel);
+  } else {
+    const surfaceBlend = Math.min(1, 1 - Math.exp(-8 * clampedDt));
+    surfaceFeel.grip += (targetGrip - surfaceFeel.grip) * surfaceBlend;
+    surfaceFeel.drag += (targetDrag - surfaceFeel.drag) * surfaceBlend;
+  }
+
+  const maxForwardSpeed = (MAX_FORWARD_SPEED_MPS * profile.maxSpeedKmh) / MAX_SPEED_KMH;
+  const maxReverseSpeed = 14 * profile.reverseMul;
+  const minLaunchAccel = 6 * profile.accelMul * MASS_INERTIA_INV;
+  const cruiseAccel = 9 * profile.accelMul * MASS_INERTIA_INV;
+  const topEndAccel = 6.3 * profile.accelMul * MASS_INERTIA_INV;
+  const reverseAccel = 6 * profile.accelMul * MASS_INERTIA_INV;
+  const brakeDecel = 78 * MASS_INERTIA_INV;
+  const coastDrag = 8.5 * MASS_INERTIA_INV;
 
   const throttle = (input.forward ? 1 : 0) - (input.backward ? 1 : 0);
   const keyboardSteer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
@@ -198,7 +249,8 @@ export function stepCarPhysics(
   // Smooth front wheel steering angle (taper slightly above 115 km/h for high-speed stability)
   const highSpeedSteerScale = Math.max(0.68, 1 - Math.max(0, Math.abs(state.speed) - 32) * 0.0085);
   const targetSteer = steerInput * 0.56 * highSpeedSteerScale;
-  state.steerAngle += (targetSteer - state.steerAngle) * Math.min(1, clampedDt * 11);
+  state.steerAngle +=
+    (targetSteer - state.steerAngle) * Math.min(1, clampedDt * (11 * MASS_INERTIA_INV));
 
   const oldFx = -Math.sin(state.heading);
   const oldFz = -Math.cos(state.heading);
@@ -223,7 +275,7 @@ export function stepCarPhysics(
       braking = true;
       if (isHandbrakeDrift) {
         // Handbrake drift scrubs speed gently while kicking the tail out
-        const driftScrub = throttle > 0 ? 9.5 : 16;
+        const driftScrub = (throttle > 0 ? 9.5 : 16) * (1 - profile.driftKeep) * MASS_INERTIA_INV;
         forwardSpeed = approachZero(forwardSpeed, driftScrub * clampedDt);
       } else {
         forwardSpeed = approachZero(forwardSpeed, brakeDecel * 1.35 * clampedDt);
@@ -259,28 +311,39 @@ export function stepCarPhysics(
       forwardSpeed = approachZero(forwardSpeed, coastDrag * clampedDt);
     }
 
-    // Off-road surface drag
-    const surfaceDrag = SURFACE_DRAG[state.surface];
-    if (surfaceDrag !== undefined) {
-      forwardSpeed *= Math.max(0, 1 - surfaceDrag * clampedDt);
+    // Off-road surface drag (smoothed across road-to-offroad borders, scaled inversely with mass inertia)
+    if (surfaceFeel.drag > 0.001) {
+      forwardSpeed *= Math.max(0, 1 - surfaceFeel.drag * MASS_INERTIA_INV * clampedDt);
     }
   } else {
     // Airborne: tires have no ground traction; preserve horizontal momentum with slight air drag
     braking = input.brake;
-    state.vx *= Math.max(0, 1 - 0.12 * clampedDt);
-    state.vz *= Math.max(0, 1 - 0.12 * clampedDt);
+    const airDrag = Math.max(0, 1 - 0.12 * profile.airDragMul * MASS_INERTIA_INV * clampedDt);
+    state.vx *= airDrag;
+    state.vz *= airDrag;
   }
 
   state.isBraking = braking;
 
-  // Steering yaw rate scales with speed, surface grip, and handbrake drift boost
+  // Aero downforce signature: extra cornering grip once past the profile's threshold speed
+  const aeroGrip =
+    profile.aeroGripBonusSpeed !== undefined &&
+    profile.aeroGripBonus !== undefined &&
+    Math.abs(state.speed) * 3.6 > profile.aeroGripBonusSpeed
+      ? profile.aeroGripBonus
+      : 1;
+
+  // Steering yaw rate scales with speed, smoothed surface grip, and handbrake drift boost
   if (state.grounded) {
     const steerDir = forwardSpeed >= -0.2 ? 1 : -1;
-    const grip = SURFACE_GRIP[state.surface] ?? 1;
-    const yawBoost = isHandbrakeDrift ? 1.42 : isPowersliding ? 1.14 : 1;
-    const turnRate = 2.35 * grip * yawBoost;
+    const grip = surfaceFeel.grip;
+    const yawBoost = isHandbrakeDrift ? 1.42 * profile.driftYawMul : isPowersliding ? 1.14 : 1;
+    const turnRate = 2.35 * grip * yawBoost * profile.steerMul * MASS_INERTIA_INV ** 0.65;
     state.heading += state.steerAngle * turnRate * speedNorm * steerDir * clampedDt;
   }
+  const yawDecay = Math.exp(-7 * clampedDt);
+  state.heading += (state.impactYaw * (1 - yawDecay)) / 7;
+  state.impactYaw *= yawDecay;
 
   const fx = -Math.sin(state.heading);
   const fz = -Math.cos(state.heading);
@@ -297,12 +360,13 @@ export function stepCarPhysics(
     lateralSpeed = carriedVx * rx + carriedVz * rz;
 
     // Lateral tire grip: low during handbrake/powerslide, high during normal cornering or recovery
-    const grip = SURFACE_GRIP[state.surface] ?? 1;
-    let lateralGrip = 16.0 * grip;
+    const grip = surfaceFeel.grip;
+    let lateralGrip = 16.0 * grip * aeroGrip * profile.lateralGripMul * MASS_INERTIA_INV;
     if (isHandbrakeDrift) {
-      lateralGrip = 2.1 * grip;
+      lateralGrip = 2.1 * grip * profile.driftYawMul * MASS_INERTIA_INV;
     } else if (isPowersliding) {
-      lateralGrip = (throttle > 0 && Math.abs(steerInput) > 0.05 ? 3.7 : 7.2) * grip;
+      lateralGrip =
+        (throttle > 0 && Math.abs(steerInput) > 0.05 ? 3.7 : 7.2) * grip * MASS_INERTIA_INV;
     }
 
     lateralSpeed *= Math.exp(-lateralGrip * clampedDt);
@@ -330,22 +394,58 @@ export function stepCarPhysics(
   const colliderGrid = getColliderGrid(colliders);
   const wallGrid = getWallGrid(wallColliders);
 
-  const dampenWallVelocity = (nx: number, nz: number, bounce: number, tangDamp: number): void => {
-    const vn = state.vx * nx + state.vz * nz;
-    if (vn < 0) {
-      state.vx -= nx * vn * (1 + bounce);
-      state.vz -= nz * vn * (1 + bounce);
+  let nextX = state.x;
+  let nextZ = state.z;
+  const contact = (nx: number, nz: number, depth: number, arm: number, solid = false) => {
+    nextX += nx * depth;
+    nextZ += nz * depth;
+    const closing = -(state.vx * nx + state.vz * nz);
+    if (closing <= 0) return;
+
+    // A scrape only loses speed in proportion to the incoming normal impulse.
+    // Slow contacts settle against a barrier without bouncing on every step.
+    const tangent = -state.vx * nz + state.vz * nx;
+    const slide = approachZero(tangent, closing * (solid ? 0.32 : 0.16));
+    const rebound = Math.min(4.2, Math.max(0, closing - 2.8) * (solid ? 0.18 : 0.12));
+    state.vx = nx * rebound - nz * slide;
+    state.vz = nz * rebound + nx * slide;
+
+    const impact = Math.max(0, Math.min(1, (closing - 1.5) / 23));
+    if (impact <= maxImpact) return;
+    const jolt = impact - maxImpact;
+    maxImpact = impact;
+    const side = nx * rx + nz * rz;
+    const longitudinal = nx * fx + nz * fz;
+    state.bodyPitch += longitudinal * jolt * 0.105;
+    state.bodyRoll += side * jolt * 0.105;
+    state.suspensionVel -= jolt * 0.95;
+    state.impactYaw = Math.max(
+      -2,
+      Math.min(2, state.impactYaw - arm * side * jolt * 2.2 * MASS_INERTIA_INV),
+    );
+  };
+
+  // Find the closest point along the car's centerline to a post or rail end.
+  const roundContact = (x: number, z: number, radius: number, solid: boolean) => {
+    const arm = Math.max(-HALF_SPINE, Math.min(HALF_SPINE, (x - nextX) * fx + (z - nextZ) * fz));
+    const dx = nextX + fx * arm - x;
+    const dz = nextZ + fz * arm - z;
+    const minDist = BODY_RADIUS + radius;
+    const d2 = dx * dx + dz * dz;
+    if (d2 >= minDist * minDist) return;
+    if (d2 < 1e-10) {
+      contact(rx, rz, minDist, arm, solid);
+      return;
     }
-    state.vx *= tangDamp;
-    state.vz *= tangDamp;
+    const distance = Math.sqrt(d2);
+    contact(dx / distance, dz / distance, minDist - distance, arm, solid);
   };
 
   for (let step = 0; step < subSteps; step++) {
-    let nextX = state.x + state.vx * subDt;
-    let nextZ = state.z + state.vz * subDt;
+    nextX = state.x + state.vx * subDt;
+    nextZ = state.z + state.vz * subDt;
 
     // Resolve solid two-sided guardrails, bridge parapets, covered bridge walls, and pier railings
-    const wallCarRadius = 1.2;
     const cx = clampColliderCoord(nextX);
     const cz = clampColliderCoord(nextZ);
     const minGx = Math.max(0, cx - 1);
@@ -372,34 +472,35 @@ export function stepCarPhysics(
             const abx = w.bx - w.ax;
             const abz = w.bz - w.az;
             const lenSq = abx * abx + abz * abz;
-            const t =
+            const length = Math.sqrt(lenSq);
+            const cross = (nextZ - w.az) * abx - (nextX - w.ax) * abz;
+            if (Math.abs(cross) > (BODY_RADIUS + HALF_SPINE + w.halfThickness) * length) continue;
+            // Keep the approach side even if the previous segment's rounded cap nudged us.
+            const sign = (state.z - w.az) * abx < (state.x - w.ax) * abz ? -1 : 1;
+            const nx = (-abz * sign) / (length || 1);
+            const nz = (abx * sign) / (length || 1);
+            const facing = fx * nx + fz * nz;
+            const arm = -Math.sign(facing) * HALF_SPINE;
+            const u =
               lenSq > 0
-                ? Math.max(0, Math.min(1, ((nextX - w.ax) * abx + (nextZ - w.az) * abz) / lenSq))
+                ? ((nextX + fx * arm - w.ax) * abx + (nextZ + fz * arm - w.az) * abz) / lenSq
                 : 0;
+            const t = Math.max(0, Math.min(1, u));
             const segY = w.ay + (w.by - w.ay) * t;
             const minY = segY + (w.minYOffset ?? -0.35);
             const maxY = segY + (w.maxYOffset ?? 1.15);
             if (state.y + 1.35 < minY || state.y > maxY) continue;
 
-            const px = w.ax + abx * t;
-            const pz = w.az + abz * t;
-            const dx = nextX - px;
-            const dz = nextZ - pz;
-            const minDist = wallCarRadius + w.halfThickness;
-            const distSq = dx * dx + dz * dz;
-            if (distSq < minDist * minDist && distSq > 1e-6) {
-              const dist = Math.sqrt(distSq);
-              const nx = dx / dist;
-              const nz = dz / dist;
-              nextX += nx * (minDist - dist);
-              nextZ += nz * (minDist - dist);
-
-              const normalSpeed = -(state.vx * nx + state.vz * nz);
-              if (normalSpeed > 3.5) {
-                const impact = Math.min(1, normalSpeed / 22);
-                if (impact > maxImpact) maxImpact = impact;
-              }
-              dampenWallVelocity(nx, nz, 0.15, 0.94);
+            const minDist = BODY_RADIUS + w.halfThickness;
+            const tip = (sign * cross) / (length || 1) + arm * facing;
+            const pastEnd = Math.abs(u - t) * length;
+            if (!length || (pastEnd > 0 && (tip >= 0 || pastEnd >= minDist))) {
+              roundContact(w.ax + abx * t, w.az + abz * t, w.halfThickness, false);
+            } else {
+              // Resolve straddling rail joints against the approach side of the rounded cap.
+              const reach =
+                pastEnd > 0 ? Math.sqrt(minDist * minDist - pastEnd * pastEnd) : minDist;
+              if (tip < reach) contact(nx, nz, reach - tip, arm);
             }
           }
         }
@@ -412,16 +513,19 @@ export function stepCarPhysics(
       (state.surface === 'tunnel' ||
         (Math.abs(nextX) < TUNNEL_PORTAL_HALF_X && Math.abs(state.z - TUNNEL_Z) < 5.0))
     ) {
-      const maxOffset = ROAD_HALF_WIDTH - 0.6;
+      const maxOffset = ROAD_HALF_WIDTH - BODY_RADIUS - HALF_SPINE * Math.abs(fz);
       if (Math.abs(nextZ - TUNNEL_Z) > maxOffset) {
         const signZ = Math.sign(nextZ - TUNNEL_Z);
-        nextZ = TUNNEL_Z + signZ * maxOffset;
-        dampenWallVelocity(0, -signZ, 0.15, 0.88);
+        contact(
+          0,
+          -signZ,
+          Math.abs(nextZ - TUNNEL_Z) - maxOffset,
+          signZ * Math.sign(fz) * HALF_SPINE,
+        );
       }
     }
 
     // Resolve nearby tree trunk, boulder, house & bridge pillar collisions via spatial grid
-    const carRadius = 1.28;
     for (let gz = minGz; gz <= maxGz; gz++) {
       const rowOffset = gz * COLLIDER_GRID_DIM;
       for (let gx = minGx; gx <= maxGx; gx++) {
@@ -430,23 +534,15 @@ export function stepCarPhysics(
         for (const c of bucket) {
           const dx = nextX - c.x;
           const dz = nextZ - c.z;
-          const minDist = carRadius + c.radius;
+          const minDist = BODY_RADIUS + HALF_SPINE + c.radius;
           const distSq = dx * dx + dz * dz;
-          if (distSq < minDist * minDist && distSq > 1e-6) {
+          if (distSq < minDist * minDist) {
             if (c.minY !== undefined && c.maxY !== undefined) {
               if (state.y + 1.35 < c.minY || state.y > c.maxY) continue;
             } else if (Math.abs(state.y - getTerrainHeight(c.x, c.z)) > 4.5) {
               continue;
             }
-            const dist = Math.sqrt(distSq);
-            const overlap = minDist - dist;
-            const nx = dx / dist;
-            const nz = dz / dist;
-            nextX += nx * overlap;
-            nextZ += nz * overlap;
-            const impact = Math.min(1, Math.hypot(state.vx, state.vz) / 22);
-            if (impact > maxImpact) maxImpact = impact;
-            dampenWallVelocity(nx, nz, 0.2, 0.72);
+            roundContact(c.x, c.z, c.radius, true);
           }
         }
       }
@@ -467,10 +563,7 @@ export function stepCarPhysics(
     // Soft perimeter boundary inside outer hills
     const radial = Math.hypot(nextX, nextZ);
     if (radial > PLAYABLE_RADIUS) {
-      const scale = PLAYABLE_RADIUS / radial;
-      nextX *= scale;
-      nextZ *= scale;
-      dampenWallVelocity(-nextX / PLAYABLE_RADIUS, -nextZ / PLAYABLE_RADIUS, 0.1, 0.7);
+      contact(-nextX / radial, -nextZ / radial, radial - PLAYABLE_RADIUS, 0);
     }
 
     state.x = nextX;
@@ -514,7 +607,7 @@ export function stepCarPhysics(
       const stepVy = (state.y - prevY) / clampedDt;
       const minVy = tangentVy - 0.5;
       const maxVy = Math.max(0, tangentVy) + 0.5;
-      state.vy = Math.max(-28, Math.min(22, Math.max(minVy, Math.min(maxVy, stepVy))));
+      state.vy = Math.max(-38, Math.min(22, Math.max(minVy, Math.min(maxVy, stepVy))));
     }
   } else {
     // True ballistic fall under gravity with subtle air resistance
@@ -538,7 +631,8 @@ export function stepCarPhysics(
       }
       // Scrub speed only on flat/hard slams, preserving flow on matched slopes
       if (normalImpact > 7.5) {
-        const landDamp = Math.max(0.65, 1 - (normalImpact - 7.5) * 0.022);
+        const floor = 0.65 + profile.sandLandingDamp * (state.surface === 'sand' ? 1 : 0);
+        const landDamp = Math.max(floor, 1 - (normalImpact - 7.5) * 0.022);
         state.vx *= landDamp;
         state.vz *= landDamp;
       } else if (horizSpeedPre > 1) {
@@ -555,27 +649,33 @@ export function stepCarPhysics(
     if (normalImpact > 1.8) {
       const landingImpact = Math.min(1, (normalImpact - 1.8) / 14);
       if (landingImpact > maxImpact) maxImpact = landingImpact;
-      state.suspensionVel -= Math.min(2.6, normalImpact * 0.24);
-      state.bodyPitch -= Math.min(0.16, normalImpact * 0.0095);
+      state.suspensionVel -= Math.min(3.1, normalImpact * 0.24 * CAR_WEIGHT_MULTIPLIER);
+      state.bodyPitch -= Math.min(0.2, normalImpact * 0.0095 * CAR_WEIGHT_MULTIPLIER);
     }
 
     // Real physical rebound bounce on heavy vertical impacts, otherwise settle onto slope tangent velocity
-    if (normalImpact > 6.5) {
+    if (normalImpact > 7.2) {
       state.vy = Math.max(
-        -28,
-        Math.min(22, tangentVy + Math.min(4.2, (normalImpact - 5.5) * 0.24) * sny),
+        -38,
+        Math.min(
+          22,
+          tangentVy + Math.min(3.6, (normalImpact - 6.0) * 0.24 * MASS_INERTIA_INV) * sny,
+        ),
       );
       state.grounded = false;
     } else {
-      state.vy = Math.max(-28, Math.min(22, tangentVy));
+      state.vy = Math.max(-38, Math.min(22, tangentVy));
       state.grounded = true;
     }
   }
 
-  // Spring-damper suspension dynamics (compresses on landing, rebounds smoothly)
-  const springForce = -88 * state.suspensionY - 12 * state.suspensionVel;
+  // Spring-damper suspension dynamics (F/m scales oscillation and damping by vehicle weight)
+  const springForce = (-88 * state.suspensionY - 12 * state.suspensionVel) * MASS_INERTIA_INV;
   state.suspensionVel += springForce * clampedDt;
-  state.suspensionY = Math.max(-0.18, Math.min(0.1, state.suspensionY + state.suspensionVel * clampedDt));
+  state.suspensionY = Math.max(
+    profile.suspensionTravel[0],
+    Math.min(profile.suspensionTravel[1], state.suspensionY + state.suspensionVel * clampedDt),
+  );
 
   const finalForward = state.vx * fx + state.vz * fz;
   const finalLateral = state.vx * rx + state.vz * rz;
@@ -607,14 +707,21 @@ export function stepCarPhysics(
     state.roll += (0 - state.roll) * Math.min(1, clampedDt * 2.5);
   }
 
-  // Subtle suspension squat/dive & cornering/drift body roll
+  // Weight transfer squat/dive & cornering/drift body roll scaled by car mass
   const targetBodyPitch = state.grounded
-    ? (braking ? -0.045 : throttle * 0.025) * (Math.abs(state.speed) > 0.5 ? 1 : 0)
+    ? (braking ? -0.045 : throttle * 0.025) *
+      CAR_WEIGHT_MULTIPLIER *
+      (Math.abs(state.speed) > 0.5 ? 1 : 0)
     : 0;
-  const driftRoll = state.grounded ? Math.max(-0.11, Math.min(0.11, finalLateral * 0.0085)) : 0;
-  const targetBodyRoll = state.grounded ? -state.steerAngle * speedNorm * 0.095 + driftRoll : 0;
-  state.bodyPitch += (targetBodyPitch - state.bodyPitch) * Math.min(1, clampedDt * 9);
-  state.bodyRoll += (targetBodyRoll - state.bodyRoll) * Math.min(1, clampedDt * 9);
+  const driftRoll = state.grounded
+    ? Math.max(-0.14, Math.min(0.14, finalLateral * 0.0085 * CAR_WEIGHT_MULTIPLIER))
+    : 0;
+  const targetBodyRoll = state.grounded
+    ? -state.steerAngle * speedNorm * 0.095 * CAR_WEIGHT_MULTIPLIER + driftRoll
+    : 0;
+  const bodyTransferRate = Math.min(1, clampedDt * (9 * MASS_INERTIA_INV));
+  state.bodyPitch += (targetBodyPitch - state.bodyPitch) * bodyTransferRate;
+  state.bodyRoll += (targetBodyRoll - state.bodyRoll) * bodyTransferRate;
 
   // Rotate wheels based on distance traveled
   state.wheelSpin -= (state.speed * clampedDt) / 0.38;

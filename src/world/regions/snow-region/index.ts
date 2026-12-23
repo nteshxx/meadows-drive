@@ -17,6 +17,7 @@ import {
 } from '../../shared/roadBuilder';
 import {
   createSeededRandom,
+  DELTA_SNOW_LINK_SAMPLES,
   getRoadProximity,
   getTerrainHeight,
   ROAD_HALF_WIDTH,
@@ -64,8 +65,8 @@ export const snowRegion: RegionDefinition = {
       metalness: 0.04,
       flatShading: true,
       polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     });
 
     const snowCurbMat = new THREE.MeshStandardMaterial({
@@ -74,8 +75,8 @@ export const snowRegion: RegionDefinition = {
       metalness: 0.02,
       flatShading: true,
       polygonOffset: true,
-      polygonOffsetFactor: -0.5,
-      polygonOffsetUnits: -0.5,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
     });
 
     const dashMat = new THREE.MeshStandardMaterial({
@@ -84,12 +85,12 @@ export const snowRegion: RegionDefinition = {
       metalness: 0,
       flatShading: true,
       polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
     });
 
     const roadGeo = mergeAndDisposeGeometries([
-      createRibbonGeometry(SNOW_LOOP_SAMPLES, true, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, 0.03),
+      createRibbonGeometry(SNOW_LOOP_SAMPLES, true, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, 0.04),
     ]);
     if (roadGeo) {
       const roadMesh = new THREE.Mesh(roadGeo, snowRoadMat);
@@ -105,7 +106,9 @@ export const snowRegion: RegionDefinition = {
         ROAD_HALF_WIDTH,
         1,
         0.01,
-        (a, b) => isCurbInsideRoad(a, b, 1, ROAD_HALF_WIDTH, WEST_CONNECTOR_SAMPLES, ROAD_HALF_WIDTH),
+        (a, b) =>
+          isCurbInsideRoad(a, b, 1, ROAD_HALF_WIDTH, WEST_CONNECTOR_SAMPLES, ROAD_HALF_WIDTH) ||
+          isCurbInsideRoad(a, b, 1, ROAD_HALF_WIDTH, DELTA_SNOW_LINK_SAMPLES, ROAD_HALF_WIDTH),
       ),
     ]);
     if (curbGeo) {
@@ -255,7 +258,8 @@ export const snowRegion: RegionDefinition = {
       fog: true,
     });
     const snowPoints = new THREE.Points(flakeGeo, flakeMat);
-    snowPoints.frustumCulled = false;
+    flakeGeo.computeBoundingSphere();
+    snowPoints.frustumCulled = true;
     group.add(snowPoints);
 
     scene.add(group);
@@ -268,7 +272,9 @@ export const snowRegion: RegionDefinition = {
     return {
       colliders,
       update(elapsed, carX, _carZ, reducedMotion) {
-        if (reducedMotion || carX > -120) {
+        const active = !reducedMotion && carX <= -115;
+        snowPoints.visible = active;
+        if (!active) {
           lastSnowUpdate = elapsed;
           return;
         }

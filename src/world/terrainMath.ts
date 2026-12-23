@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { RegionId, RoadSample, RoadSplineSpec, SurfaceType } from '../types/world';
 
-export const WORLD_SIZE = 720;
-export const PLAYABLE_RADIUS = 310;
+export const WORLD_SIZE = 960;
+export const PLAYABLE_RADIUS = 440;
 export const WATER_LEVEL = -0.65;
 export const ROAD_HALF_WIDTH = 4.2;
 export const HIGHWAY_HALF_WIDTH = 8.4;
@@ -32,13 +32,7 @@ interface RoadProximity {
 }
 
 /** Checks whether (x, z) lies within `radius` of (px, pz) on the XZ plane. */
-export function isNearPoint(
-  x: number,
-  z: number,
-  px: number,
-  pz: number,
-  radius: number,
-): boolean {
+export function isNearPoint(x: number, z: number, px: number, pz: number, radius: number): boolean {
   const dx = x - px;
   const dz = z - pz;
   return dx * dx + dz * dz <= radius * radius;
@@ -83,7 +77,9 @@ function buildRoadSamples(
   closed: boolean,
 ): RoadSample[] {
   const vectors = controlPoints.map((pt) =>
-    pt.length === 3 ? new THREE.Vector3(pt[0], pt[1], pt[2]) : new THREE.Vector3(pt[0], ROAD_BASE_Y, pt[1]),
+    pt.length === 3
+      ? new THREE.Vector3(pt[0], pt[1], pt[2])
+      : new THREE.Vector3(pt[0], ROAD_BASE_Y, pt[1]),
   );
   const curve = new THREE.CatmullRomCurve3(vectors, closed, 'centripetal', 0.5);
   const samples: RoadSample[] = [];
@@ -306,6 +302,24 @@ export const PINE_FOREST_LOOP_SAMPLES: RoadSample[] = buildRoadSamples(
   true,
 );
 
+export const PINE_RANGER_TRAIL = {
+  cx: -88,
+  cz: -212,
+  rx: 20,
+  rz: 16,
+  halfWidth: 0.95,
+} as const;
+
+export function isNearPineRangerTrail(x: number, z: number, clearance: number): boolean {
+  const dx = x - PINE_RANGER_TRAIL.cx;
+  const dz = z - PINE_RANGER_TRAIL.cz;
+  const norm = Math.hypot(dx / PINE_RANGER_TRAIL.rx, dz / PINE_RANGER_TRAIL.rz);
+  if (norm < 1e-4) return false;
+  const px = PINE_RANGER_TRAIL.cx + dx / norm;
+  const pz = PINE_RANGER_TRAIL.cz + dz / norm;
+  return Math.hypot(x - px, z - pz) < clearance;
+}
+
 function buildStraightTunnelSamples(
   startX: number,
   endX: number,
@@ -384,8 +398,14 @@ const mountainBridgeH1 = findClosestSample(HIGHWAY_RING_SAMPLES, 122.7, -72.7);
 const mountainBridgeH2 = findClosestSample(HIGHWAY_RING_SAMPLES, 126.1, -66.0);
 
 function buildMountainBridgeSamples(): RoadSample[] {
-  const merge1 = getHighwayOuterLanePoint(mountainBridgeH1?.x ?? 122.7, mountainBridgeH1?.z ?? -72.7);
-  const merge2 = getHighwayOuterLanePoint(mountainBridgeH2?.x ?? 126.1, mountainBridgeH2?.z ?? -66.0);
+  const merge1 = getHighwayOuterLanePoint(
+    mountainBridgeH1?.x ?? 122.7,
+    mountainBridgeH1?.z ?? -72.7,
+  );
+  const merge2 = getHighwayOuterLanePoint(
+    mountainBridgeH2?.x ?? 126.1,
+    mountainBridgeH2?.z ?? -66.0,
+  );
   const samples = buildRoadSamples(
     [
       [6, 16.5, -262],
@@ -488,12 +508,12 @@ function buildCoveredBridgeSamples(): RoadSample[] {
       s.y = 1.75;
       s.z = COVERED_BRIDGE_Z;
       s.isBridge = true;
-    } else if (s.x >= -24 && s.x < COVERED_BRIDGE_MIN_X) {
-      const u = smoothstep(-24, COVERED_BRIDGE_MIN_X, s.x);
+    } else if (s.x >= -27 && s.x < COVERED_BRIDGE_MIN_X) {
+      const u = smoothstep(-27, COVERED_BRIDGE_MIN_X, s.x);
       s.y = ROAD_BASE_Y + (1.75 - ROAD_BASE_Y) * u;
       s.isBridge = s.x >= -22;
-    } else if (s.x > COVERED_BRIDGE_MAX_X && s.x <= 22) {
-      const u = 1 - smoothstep(COVERED_BRIDGE_MAX_X, 22, s.x);
+    } else if (s.x > COVERED_BRIDGE_MAX_X && s.x <= 25) {
+      const u = 1 - smoothstep(COVERED_BRIDGE_MAX_X, 25, s.x);
       s.y = ROAD_BASE_Y + (1.75 - ROAD_BASE_Y) * u;
       s.isBridge = s.x <= 20;
     }
@@ -503,8 +523,72 @@ function buildCoveredBridgeSamples(): RoadSample[] {
 
 export const COVERED_BRIDGE_SAMPLES: RoadSample[] = buildCoveredBridgeSamples();
 
+function buildRedFootbridgeSamples(): RoadSample[] {
+  const samples: RoadSample[] = [];
+  const count = 38;
+  for (let i = 0; i <= count; i++) {
+    const x = -20 + (38 * i) / count;
+    const absX = Math.abs(x);
+    const u = absX <= 7 ? 1 : 1 - smoothstep(7, 13.5, absX);
+    samples.push({
+      x,
+      z: 40,
+      y: ROAD_BASE_Y + (1.05 - ROAD_BASE_Y) * u,
+      tx: 1,
+      tz: 0,
+      isBridge: absX <= 11.5,
+    });
+  }
+  return samples;
+}
+
+export const RED_FOOTBRIDGE_SAMPLES: RoadSample[] = buildRedFootbridgeSamples();
+
 export const WINDMILL_POS = { x: 186, z: -82 } as const;
 export const WOODEN_PIER_END_X = 226;
+
+/** Coast-to-Turtle-Island sandbar crossing, turnaround pad, and sculpted Turtle Island anchor. */
+export const TURTLE_TURNAROUND = { x: 10, z: 308, y: 0.04, radius: 12 } as const;
+export const TURTLE_ISLAND = { x: 10, z: 336, yaw: 2.43 } as const;
+
+export const TURTLE_CROSSING_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [24, ROAD_BASE_Y, 224],
+    [26, 0.07, 244],
+    [22, 0.05, 266],
+    [14, 0.04, 288],
+    [TURTLE_TURNAROUND.x, TURTLE_TURNAROUND.y, TURTLE_TURNAROUND.z],
+  ],
+  56,
+  false,
+);
+
+/** Dune Desert landmark anchors (pyramid, oasis, dune camp, ferry pier). */
+export const DESERT_LANDMARKS = {
+  pyramid: { x: 246, z: 214, baseY: 4.1, height: 24, halfBase: 20 } as const,
+  oasis: { x: 205, z: 248, radius: 12 } as const,
+  duneCamp: { x: 224, z: 186 } as const,
+  ferryPier: { x: 254, z: 318, length: 24, headingDeg: 90 } as const,
+  buggyWash: { x: 202, z: 184 } as const,
+} as const;
+
+/** Delta Village landmark anchors (stilt houses, docks, offshore Sail Rock, terraced rice paddies). */
+export const DELTA_LANDMARKS = {
+  sailRock: { x: -166, z: 348, baseY: WATER_LEVEL - 0.1 } as const,
+  stiltRowA: [-220, 246] as const,
+  stiltRowB: [-244, 266] as const,
+  dockA: { x: -206, z: 248, headingDeg: 0 } as const,
+  dockB: { x: -202, z: 270, headingDeg: 0 } as const,
+  ricePaddies: { x: -232, z: 326, w: 50, h: 38 } as const,
+} as const;
+
+/** Canyon Mesa landmark anchors (Mesa Arch, mining outpost, dry riverbed). */
+export const CANYON_LANDMARKS = {
+  mesaArch: { x: -300, z: -268, baseY: 14.6 } as const,
+  outpost: { x: -276, z: -246 } as const,
+  riverbedFrom: [-246, -282] as const,
+  riverbedTo: [-214, -288] as const,
+} as const;
 
 export const LAKE_VILLAGE_LOOP_SAMPLES: RoadSample[] = buildRoadSamples(
   [
@@ -570,6 +654,211 @@ export const SNOW_LOOP_SAMPLES: RoadSample[] = buildRoadSamples(
   ],
   140,
   true,
+);
+
+// ---- Expansion region connectors (desert / delta / canyon) ----
+
+/** Coastal Loop SE junction → Dune Desert entry (joins desert loop cleanly at [186, 258]). */
+export const DESERT_ENTRY_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [88, 182],
+    [116, 206],
+    [148, 232],
+    [174, 250],
+    [186, 258],
+  ],
+  68,
+  false,
+);
+
+/** Dune Desert main loop (dirt): buggy track around the dunes, pyramid & oasis. */
+export const DESERT_LOOP_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [186, 258],
+    [214, 268],
+    [246, 268],
+    [274, 252],
+    [288, 224],
+    [282, 192],
+    [258, 168],
+    [228, 156],
+    [198, 158],
+    [172, 178],
+  ],
+  168,
+  true,
+);
+
+/** Highway ring east branch → Dune Desert (joins the desert loop cleanly at [172, 178]). */
+export const DESERT_HIGHWAY_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [142, 24],
+    [158, 66],
+    [164, 108],
+    [164, 148],
+    [172, 178],
+  ],
+  68,
+  false,
+);
+
+/** Coastal Loop SW junction → Delta Village (exits coastal loop perpendicularly into cobblestone lane). */
+export const DELTA_ENTRY_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [-72, 218],
+    [-75.5, 226.5],
+    [-104, 242],
+    [-132, 258],
+    [-160, 276],
+  ],
+  58,
+  false,
+);
+
+/** Delta Village loop (cobblestone) around the west stream, crossing via footbridges. */
+function buildDeltaLoopSamples(): RoadSample[] {
+  const samples = buildRoadSamples(
+    [
+      [-160, 276],
+      [-188, 292],
+      [-222, 300],
+      [-252, 296],
+      [-276, 280],
+      [-284, 252],
+      [-272, 222],
+      [-244, 204],
+      [-212, 202],
+      [-184, 214],
+    ],
+    160,
+    true,
+  );
+  // Mark samples over the meandering west stream as low footbridges with smooth approach ramps
+  const streamCenter = (sz: number): number => -196 + 14 * Math.sin(sz * 0.026);
+  const streamHalf = (sz: number): number => 11 + 2.4 * Math.sin(sz * 0.04);
+  for (const s of samples) {
+    const dx = Math.abs(s.x - streamCenter(s.z));
+    const deckEnd = streamHalf(s.z) + 2;
+    const rampEnd = deckEnd + 10;
+    if (dx < rampEnd) {
+      const u = dx <= deckEnd ? 1 : 1 - smoothstep(deckEnd, rampEnd, dx);
+      s.y = ROAD_BASE_Y + (1.02 - ROAD_BASE_Y) * u;
+      s.isBridge = dx < deckEnd + 1;
+    }
+  }
+  return samples;
+}
+export const DELTA_LOOP_SAMPLES: RoadSample[] = buildDeltaLoopSamples();
+
+/** Snow Loop west link → Delta Village (exits snow-loop perpendicularly south and joins delta-loop perpendicularly from NW). */
+export const DELTA_SNOW_LINK_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [-226, 3.56, 62],
+    [-226, 3.42, 74],
+    [-248, 2.6, 102],
+    [-264, 1.8, 134],
+    [-268, 1.2, 170],
+    [-278, 0.35, 198],
+    [-280, ROAD_BASE_Y, 212],
+    [-272, ROAD_BASE_Y, 222],
+  ],
+  78,
+  false,
+);
+
+/** Great Pyramid west ceremonial ramp climbing onto the mid-pyramid overlook terrace. */
+export const PYRAMID_RAMP_SAMPLES: RoadSample[] = (() => {
+  const samples = buildRoadSamples(
+    [
+      [198, 3.7, 214],
+      [208, 4.9, 214],
+      [219, 7.2, 214],
+      [226, 8.6, 214],
+      [229, 8.6, 214],
+    ],
+    28,
+    false,
+  );
+  for (const s of samples) {
+    s.isBridge = s.x >= 206;
+  }
+  return samples;
+})();
+
+/** Canyon Mesa Arch trail climbing from the east canyon loop over Mesa Arch to the west rim. */
+export const MESA_ARCH_RAMP_SAMPLES: RoadSample[] = (() => {
+  const samples = buildRoadSamples(
+    [
+      [-204, 2.6, -262],
+      [-228, 5.2, -264],
+      [-254, 7.6, -265],
+      [-276, 11.4, -266.5],
+      [-290, 14.9, -267.5],
+      [-300, 16.6, -268],
+      [-310, 15.8, -268],
+      [-317, 15.0, -266],
+      [-322, 14.9, -264],
+    ],
+    68,
+    false,
+  );
+  for (const s of samples) {
+    s.isBridge = s.x <= -286 && s.x >= -314;
+  }
+  return samples;
+})();
+
+/** Pine Forest Loop → Canyon Mesa (dirt, exits pine-forest-loop perpendicularly and climbs the first mesa step). */
+export const CANYON_ENTRY_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [-108, -254],
+    [-113, -267],
+    [-128, -278],
+    [-145, 0.7, -286],
+    [-160, 0.9, -292],
+  ],
+  58,
+  false,
+);
+
+/**
+ * Canyon Mesa loop (dirt) across the terraced plateaus. Heights track the mesa bands so the
+ * road benches into the rock instead of floating: east rim ~1m, west rim ~15m.
+ */
+export const CANYON_LOOP_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [-160, 0.9, -292],
+    [-186, 1.6, -304],
+    [-220, 5.2, -312],
+    [-254, 7.6, -314],
+    [-288, 13.8, -306],
+    [-312, 14.6, -290],
+    [-322, 14.9, -264],
+    [-312, 14.7, -236],
+    [-288, 13.9, -222],
+    [-256, 7.5, -226],
+    [-226, 4.9, -240],
+    [-204, 2.6, -262],
+    [-194, 1.5, -280],
+  ],
+  200,
+  true,
+);
+
+/** Mountain Overlook → Canyon Mesa (dirt descent ramp down the alpine west face). */
+export const CANYON_OVERLOOK_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [-42, 16.48, -278],
+    [-49, 16.45, -279.8],
+    [-64, 13.5, -284],
+    [-88, 10.2, -291],
+    [-112, 6.4, -296],
+    [-136, 1.6, -296],
+    [-148, 0.95, -294],
+    [-160, 0.9, -292],
+  ],
+  96,
+  false,
 );
 
 export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
@@ -701,6 +990,20 @@ export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
     surface: 'road',
   },
   {
+    id: 'meadows-red-footbridge',
+    samples: RED_FOOTBRIDGE_SAMPLES,
+    closed: false,
+    halfWidth: 2.6,
+    surface: 'road',
+  },
+  {
+    id: 'turtle-crossing',
+    samples: TURTLE_CROSSING_SAMPLES,
+    closed: false,
+    halfWidth: 3.35,
+    surface: 'sand',
+  },
+  {
     id: 'lake-village-loop',
     samples: LAKE_VILLAGE_LOOP_SAMPLES,
     closed: true,
@@ -727,6 +1030,83 @@ export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
     closed: true,
     halfWidth: ROAD_HALF_WIDTH,
     surface: 'snow',
+  },
+  {
+    id: 'desert-entry',
+    samples: DESERT_ENTRY_SAMPLES,
+    closed: false,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'desert-loop',
+    samples: DESERT_LOOP_SAMPLES,
+    closed: true,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'dirt',
+  },
+  {
+    id: 'desert-highway',
+    samples: DESERT_HIGHWAY_SAMPLES,
+    closed: false,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'delta-entry',
+    samples: DELTA_ENTRY_SAMPLES,
+    closed: false,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'delta-loop',
+    samples: DELTA_LOOP_SAMPLES,
+    closed: true,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'cobblestone',
+  },
+  {
+    id: 'delta-snow-link',
+    samples: DELTA_SNOW_LINK_SAMPLES,
+    closed: false,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'dirt',
+  },
+  {
+    id: 'canyon-entry',
+    samples: CANYON_ENTRY_SAMPLES,
+    closed: false,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'dirt',
+  },
+  {
+    id: 'canyon-loop',
+    samples: CANYON_LOOP_SAMPLES,
+    closed: true,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'dirt',
+  },
+  {
+    id: 'canyon-overlook',
+    samples: CANYON_OVERLOOK_SAMPLES,
+    closed: false,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'dirt',
+  },
+  {
+    id: 'desert-pyramid-ramp',
+    samples: PYRAMID_RAMP_SAMPLES,
+    closed: false,
+    halfWidth: 3.4,
+    surface: 'cobblestone',
+  },
+  {
+    id: 'canyon-mesa-arch-ramp',
+    samples: MESA_ARCH_RAMP_SAMPLES,
+    closed: false,
+    halfWidth: 2.8,
+    surface: 'dirt',
   },
 ];
 
@@ -773,8 +1153,8 @@ const ALL_ROAD_SEGMENTS: Segment2D[] = ALL_ROAD_SPECS.flatMap(specToSegments);
 const LAND_ROAD_SEGMENTS: Segment2D[] = ALL_ROAD_SEGMENTS.filter((s) => !s.isBridge && !s.isTunnel);
 
 const ROAD_GRID_CELL = 24;
-const ROAD_GRID_MIN = -360;
-const ROAD_GRID_DIM = 30;
+const ROAD_GRID_MIN = -480;
+const ROAD_GRID_DIM = 40;
 
 interface SegmentSpatialGrid {
   segments: Segment2D[];
@@ -815,12 +1195,7 @@ function buildSegmentGrid(segments: Segment2D[]): SegmentSpatialGrid {
 const LAND_ROAD_GRID = buildSegmentGrid(LAND_ROAD_SEGMENTS);
 const ALL_ROAD_GRID = buildSegmentGrid(ALL_ROAD_SEGMENTS);
 
-function queryRoadGrid(
-  x: number,
-  z: number,
-  grid: SegmentSpatialGrid,
-  referenceY?: number,
-): {
+interface RoadGridHit {
   distance: number;
   closestX: number;
   closestZ: number;
@@ -829,7 +1204,37 @@ function queryRoadGrid(
   surface: SurfaceType;
   isBridge: boolean;
   isTunnel: boolean;
-} {
+}
+
+const TERRAIN_ROAD_SCRATCH: RoadGridHit = {
+  distance: Infinity,
+  closestX: 0,
+  closestZ: 0,
+  y: ROAD_BASE_Y,
+  halfWidth: ROAD_HALF_WIDTH,
+  surface: 'road',
+  isBridge: false,
+  isTunnel: false,
+};
+
+const PROXIMITY_ROAD_SCRATCH: RoadGridHit = {
+  distance: Infinity,
+  closestX: 0,
+  closestZ: 0,
+  y: ROAD_BASE_Y,
+  halfWidth: ROAD_HALF_WIDTH,
+  surface: 'road',
+  isBridge: false,
+  isTunnel: false,
+};
+
+function queryRoadGridInto(
+  x: number,
+  z: number,
+  grid: SegmentSpatialGrid,
+  out: RoadGridHit,
+  referenceY?: number,
+): void {
   let bestEdgeDist = Infinity;
   let bestDist = Infinity;
   let bestClosestX = x;
@@ -904,33 +1309,45 @@ function queryRoadGrid(
     }
   }
 
-  return {
-    distance: bestDist,
-    closestX: bestClosestX,
-    closestZ: bestClosestZ,
-    y: bestY,
-    halfWidth: bestHalfWidth,
-    surface: bestSurface,
-    isBridge: bestIsBridge,
-    isTunnel: bestIsTunnel,
-  };
+  out.distance = bestDist;
+  out.closestX = bestClosestX;
+  out.closestZ = bestClosestZ;
+  out.y = bestY;
+  out.halfWidth = bestHalfWidth;
+  out.surface = bestSurface;
+  out.isBridge = bestIsBridge;
+  out.isTunnel = bestIsTunnel;
 }
 
 /** Computes closest road/bridge proximity and surface metadata. */
 export function getRoadProximity(x: number, z: number, referenceY?: number): RoadProximity {
-  const best = queryRoadGrid(x, z, ALL_ROAD_GRID, referenceY);
-  const onRoad = best.distance <= best.halfWidth + CURB_WIDTH;
-  const onBridge = best.isBridge && best.distance <= best.halfWidth + 0.35;
+  queryRoadGridInto(x, z, ALL_ROAD_GRID, PROXIMITY_ROAD_SCRATCH, referenceY);
+  const best = PROXIMITY_ROAD_SCRATCH;
+  const turnDist = Math.hypot(x - TURTLE_TURNAROUND.x, z - TURTLE_TURNAROUND.z);
+  const useTurnaround =
+    turnDist <= TURTLE_TURNAROUND.radius + 1.5 &&
+    (referenceY === undefined || Math.abs(TURTLE_TURNAROUND.y - referenceY) <= 3.0) &&
+    turnDist - TURTLE_TURNAROUND.radius < best.distance - best.halfWidth;
+  const distance = useTurnaround ? turnDist : best.distance;
+  const halfWidth = useTurnaround ? TURTLE_TURNAROUND.radius : best.halfWidth;
+  const closestX = useTurnaround ? TURTLE_TURNAROUND.x : best.closestX;
+  const closestZ = useTurnaround ? TURTLE_TURNAROUND.z : best.closestZ;
+  const y = useTurnaround ? TURTLE_TURNAROUND.y + 0.025 : best.y;
+  const surface = useTurnaround ? 'sand' : best.surface;
+  const isBridge = useTurnaround ? false : best.isBridge;
+  const isTunnel = useTurnaround ? false : best.isTunnel;
+  const onRoad = distance <= halfWidth + CURB_WIDTH;
+  const onBridge = isBridge && distance <= halfWidth + 0.35;
 
   return {
-    distance: best.distance,
-    closestX: best.closestX,
-    closestZ: best.closestZ,
-    y: best.y,
-    halfWidth: best.halfWidth,
-    surface: best.surface,
-    isBridge: best.isBridge,
-    isTunnel: best.isTunnel,
+    distance,
+    closestX,
+    closestZ,
+    y,
+    halfWidth,
+    surface,
+    isBridge,
+    isTunnel,
     onRoad,
     onBridge,
   };
@@ -968,7 +1385,30 @@ export function getSnowBlend(x: number, z: number): number {
   return xFade * zFade;
 }
 
-/** Underlying natural terrain height (riverbed, lake basin, southern sea, northern mountains, snow plateau). */
+/** Dune Desert biome (southeast): sand fades in from the coast/highway edge toward the dunes. */
+export function getDesertBlend(x: number, z: number): number {
+  const xFade = smoothstep(130, 162, x);
+  const zFade = smoothstep(128, 160, z);
+  // Keep the desert off the southern shoreline shallows (beach band stays coastal sand)
+  const shoreFade = 1 - smoothstep(352, 400, z) * smoothstep(330, 380, x);
+  return xFade * zFade * shoreFade;
+}
+
+/** Delta Village biome (southwest): green riverlands blending from snow plateau & coast. */
+export function getDeltaBlend(x: number, z: number): number {
+  const xFade = 1 - smoothstep(-132, -104, x);
+  const zFade = smoothstep(148, 180, z);
+  return xFade * zFade;
+}
+
+/** Canyon Mesa biome (far northwest): terraced rock blending from pine forest. */
+export function getCanyonBlend(x: number, z: number): number {
+  const xFade = 1 - smoothstep(-190, -158, x);
+  const zFade = 1 - smoothstep(-158, -132, z);
+  return xFade * zFade;
+}
+
+/** Underlying natural terrain height (riverbed, lake basin, southern sea, northern mountains, snow plateau, desert dunes, delta stream, canyon mesas). */
 export function getTerrainHeight(x: number, z: number): number {
   const gentleRoll =
     Math.sin(x * 0.055) * Math.cos(z * 0.05) * 0.65 +
@@ -981,6 +1421,25 @@ export function getTerrainHeight(x: number, z: number): number {
   const hillFactor = smoothstep(PLAYABLE_RADIUS - 18, PLAYABLE_RADIUS + 40, radial);
   const hillNoise = 1 + 0.35 * Math.sin(x * 0.09) * Math.cos(z * 0.09);
   const hills = hillFactor * hillFactor * 16 * hillNoise * (1 - seaHorizonSuppress);
+
+  // Dune Desert rolling dunes (southeast): broad sine dune ridges rising inland
+  const desertBlend = getDesertBlend(x, z);
+  const duneRidges =
+    2.6 * Math.abs(Math.sin(x * 0.045 + Math.sin(z * 0.032) * 1.4)) +
+    1.9 * Math.abs(Math.cos(z * 0.052 + Math.sin(x * 0.028) * 1.2));
+  const desertHeight = desertBlend * (1.1 + duneRidges * 0.9);
+
+  // Delta Village (southwest): low wetlands around a meandering west stream
+  const deltaBlend = getDeltaBlend(x, z);
+  const deltaHeight = deltaBlend * (0.35 + 0.5 * Math.sin(x * 0.03 + z * 0.021));
+
+  // Canyon Mesa (northwest): three stepped plateaus rising away from the pine forest
+  const canyonBlend = getCanyonBlend(x, z);
+  const mesaBand =
+    smoothstep(-185, -242, x) * 7.5 +
+    smoothstep(-248, -298, x) * 7.0 +
+    smoothstep(-304, -372, x) * 8.0;
+  const canyonHeight = canyonBlend * mesaBand * (0.85 + 0.3 * Math.sin(z * 0.05 + x * 0.02));
 
   // Rocky lighthouse headland on the southeast coast
   const headlandDist = Math.hypot(
@@ -1011,6 +1470,9 @@ export function getTerrainHeight(x: number, z: number): number {
   let height =
     Math.max(0.02, gentleRoll * 0.6 + 0.12) +
     hills +
+    desertHeight +
+    deltaHeight +
+    canyonHeight +
     headlandBoost +
     tunnelHill +
     mountainSlope +
@@ -1031,11 +1493,12 @@ export function getTerrainHeight(x: number, z: number): number {
     height = height * (1 - overlookPlateau) + Math.max(height, plateauY) * overlookPlateau;
   }
 
-  // Flatten/grade terrain below land roads with buffer wider than the 5.5m terrain diagonal
-  const landRoad = queryRoadGrid(x, z, LAND_ROAD_GRID);
-  const edgeDist = Math.max(0, landRoad.distance - landRoad.halfWidth);
-  const flatten = 1 - smoothstep(6.0, 11.8, edgeDist);
-  const roadGroundY = Math.max(0, landRoad.y - ROAD_BASE_Y - 0.04);
+  // Grade terrain safely beneath road decks (0.16 m recess) while meeting the shoulder cleanly outside 0.6..3.6 m
+  queryRoadGridInto(x, z, LAND_ROAD_GRID, TERRAIN_ROAD_SCRATCH);
+  const edgeDist = Math.max(0, TERRAIN_ROAD_SCRATCH.distance - TERRAIN_ROAD_SCRATCH.halfWidth);
+  const flatten = 1 - smoothstep(4.2, 16.0, edgeDist);
+  const underRoadRecess = 0.16 * (1 - smoothstep(0.6, 3.6, edgeDist));
+  const roadGroundY = Math.max(WATER_LEVEL - 0.25, TERRAIN_ROAD_SCRATCH.y - underRoadRecess);
   height = height * (1 - flatten) + roadGroundY * flatten;
 
   // Carve North-South meandering river channel (originating at northern foothills z ≈ -162)
@@ -1053,18 +1516,88 @@ export function getTerrainHeight(x: number, z: number): number {
   const easternLakeEllip = Math.hypot((x - 242) / 48, z / 66);
   const easternLakeCarve = 1 - smoothstep(0.68, 1.0, easternLakeEllip);
 
-  // Carve Southern Sea south of the sandy beach (preserving the rocky lighthouse headland)
+  // Carve meandering west stream through the Delta Village wetlands (x ≈ -200, z ∈ [150, 440])
+  const deltaStreamCenterX = -196 + 14 * Math.sin(z * 0.026);
+  const deltaStreamDx = Math.abs(x - deltaStreamCenterX);
+  const deltaStreamHalf = 11 + 2.4 * Math.sin(z * 0.04);
+  const deltaStreamCarve =
+    (1 - smoothstep(deltaStreamHalf - 3.4, deltaStreamHalf + 5.2, deltaStreamDx)) *
+    smoothstep(140, 168, z) *
+    getDeltaBlend(x, z);
+
+  // Carve dry canyon riverbed (no water) into the Canyon Mesa floor: handled by mesa bands above
+
+  // Carve Southern Sea bay south of the sandy beach (preserving lighthouse headland, Turtle Crossing sandbar, turnaround & Turtle Island)
   const coastZ = getCoastlineZ(x);
   const seaLatMask = 1 - smoothstep(160, 212, Math.abs(x));
   const headlandProtect = 1 - Math.min(1, headlandBoost / 2.2);
-  const seaCarve = smoothstep(coastZ - 12, coastZ + 14, z) * seaLatMask * headlandProtect;
+  const sandbarT = Math.max(0, Math.min(1, (z - 224) / (TURTLE_TURNAROUND.z - 224)));
+  const sandbarCenterX = 24 - 14 * sandbarT + 4.8 * Math.sin(sandbarT * Math.PI);
+  const sandbarZone =
+    (1 - smoothstep(2.8, 6.4, Math.abs(x - sandbarCenterX))) *
+    smoothstep(220, 228, z) *
+    (1 - smoothstep(TURTLE_TURNAROUND.z - 2, TURTLE_TURNAROUND.z + 8, z));
+  const turnaroundZone =
+    1 -
+    smoothstep(
+      TURTLE_TURNAROUND.radius - 1.5,
+      TURTLE_TURNAROUND.radius + 4.5,
+      Math.hypot(x - TURTLE_TURNAROUND.x, z - TURTLE_TURNAROUND.z),
+    );
+  const turtleBridgeApron =
+    (1 - smoothstep(4.5, 9.5, Math.abs(x - TURTLE_ISLAND.x))) *
+    smoothstep(TURTLE_TURNAROUND.z, TURTLE_TURNAROUND.z + 10, z) *
+    (1 - smoothstep(TURTLE_ISLAND.z - 12, TURTLE_ISLAND.z, z));
+  const turtleIslandZone =
+    1 - smoothstep(14, 24, Math.hypot(x - TURTLE_ISLAND.x, z - TURTLE_ISLAND.z));
+  const turtleProtect = Math.max(sandbarZone, turnaroundZone, turtleBridgeApron, turtleIslandZone);
+  const seaCarve =
+    smoothstep(coastZ - 12, coastZ + 14, z) * seaLatMask * headlandProtect * (1 - turtleProtect);
+
+  // Carve Desert Oasis depression so its water pool sits naturally at WATER_LEVEL
+  const oasisDist = Math.hypot(x - DESERT_LANDMARKS.oasis.x, z - DESERT_LANDMARKS.oasis.z);
+  const oasisCarve =
+    1 - smoothstep(DESERT_LANDMARKS.oasis.radius - 2, DESERT_LANDMARKS.oasis.radius + 5, oasisDist);
+
+  // Southeast: the sea wraps the Dune Desert along a diagonal shoreline east of the bay
+  const desertCoastZ = 300 + 0.3 * Math.max(0, Math.abs(x) - 212);
+  const desertSeaCarve =
+    smoothstep(desertCoastZ - 12, desertCoastZ + 16, z) * smoothstep(212, 262, x);
+
+  // Southwest: the sea meets the Delta wetlands along the far-south shore west of the bay
+  const southwestSeaCarve = smoothstep(370, 400, z) * (1 - smoothstep(-212, -150, x));
 
   // Keep solid terrain embankments underneath non-bridge ground roads beside lakes/rivers
-  const rawWaterCarve = Math.max(riverCarve, lakeCarve, easternLakeCarve, seaCarve);
+  const rawWaterCarve = Math.max(
+    riverCarve,
+    lakeCarve,
+    easternLakeCarve,
+    deltaStreamCarve,
+    seaCarve,
+    oasisCarve,
+    desertSeaCarve,
+    southwestSeaCarve,
+  );
   const waterCarve = rawWaterCarve * (1 - flatten);
   if (waterCarve > 0) {
-    const bedHeight = seaCarve > 0.5 ? -2.4 : easternLakeCarve > 0.4 ? -2.35 : -2.25;
+    const bedHeight =
+      seaCarve > 0.5
+        ? -2.4
+        : easternLakeCarve > 0.4
+          ? -2.35
+          : oasisCarve > 0.4
+            ? WATER_LEVEL - 0.55
+            : -2.25;
     height = height * (1 - waterCarve) + bedHeight * waterCarve;
+  }
+  if (turtleProtect > 0.01) {
+    // Keep sandbar & turnaround terrain subtly below the sandbar road (-0.12m) so ruts and turnaround never get buried
+    const sandbarBed = -0.14 + turtleIslandZone * 0.4;
+    height = Math.min(height, sandbarBed * turtleProtect + height * (1 - turtleProtect));
+    height = Math.max(
+      height,
+      (WATER_LEVEL + 0.34 + turtleIslandZone * 0.45) * turtleProtect + height * (1 - turtleProtect),
+    );
   }
 
   return height;
@@ -1097,6 +1630,18 @@ export function getRegionAt(x: number, z: number): RegionId {
   return 'meadows';
 }
 
+/**
+ * Extended region lookup including the three expansion biomes. Order matters: the new
+ * regions are tested first inside their exclusive pockets (they overwrite the legacy
+ * coarse fallbacks), then the legacy mapping decides the central world.
+ */
+export function getRegionAtExtended(x: number, z: number): RegionId {
+  if (getDesertBlend(x, z) > 0.5) return 'desert';
+  if (getDeltaBlend(x, z) > 0.5 && z > 150) return 'delta';
+  if (getCanyonBlend(x, z) > 0.5 && z < -150) return 'canyon';
+  return getRegionAt(x, z);
+}
+
 /** Driveable surface height (accounts for bridge decks, highway ramps, roads, sand, and snow). */
 export function getDriveableSurfaceHeight(
   x: number,
@@ -1119,14 +1664,31 @@ export function getDriveableSurfaceHeight(
   }
 
   const terrainY = getTerrainHeight(x, z);
+  const offRoadDist = road.distance - (road.halfWidth + CURB_WIDTH);
+  let surfaceY = terrainY;
+  if (
+    !road.isBridge &&
+    !road.isTunnel &&
+    offRoadDist > 0 &&
+    offRoadDist < 3.8 &&
+    terrainY >= WATER_LEVEL + 0.1 &&
+    Math.abs(road.y - terrainY) < 1.2
+  ) {
+    const blend = smoothstep(0, 3.8, offRoadDist);
+    surfaceY = road.y * (1 - blend) + terrainY * blend;
+  }
+
   if (terrainY < WATER_LEVEL + 0.25) {
-    return { y: Math.max(terrainY, WATER_LEVEL - 0.15), surface: 'shore' };
+    return { y: Math.max(surfaceY, WATER_LEVEL - 0.15), surface: 'shore' };
   }
   if (getSnowBlend(x, z) > 0.42) {
-    return { y: terrainY, surface: 'snow' };
+    return { y: surfaceY, surface: 'snow' };
+  }
+  if (getDesertBlend(x, z) > 0.45) {
+    return { y: surfaceY, surface: 'sand' };
   }
   if (getCoastalSandBlend(x, z) > 0.45 && terrainY < 2.35) {
-    return { y: terrainY, surface: 'sand' };
+    return { y: surfaceY, surface: 'sand' };
   }
-  return { y: terrainY, surface: 'meadow' };
+  return { y: surfaceY, surface: 'meadow' };
 }

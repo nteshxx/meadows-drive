@@ -132,11 +132,7 @@ export function createLakeLandmarks(scene: THREE.Scene): LakeLandmarksRig {
   const rampDy = 0.72 - ROAD_BASE_Y;
   const rampLen = Math.hypot(rampDx, rampDy);
   const rampBeam = new THREE.BoxGeometry(rampLen, 0.28, ROAD_HALF_WIDTH * 2 - 0.1);
-  dummy.position.set(
-    (198.8 + 205.5) * 0.5,
-    (ROAD_BASE_Y + 0.72) * 0.5 - 0.16,
-    0,
-  );
+  dummy.position.set((198.8 + 205.5) * 0.5, (ROAD_BASE_Y + 0.72) * 0.5 - 0.16, 0);
   dummy.rotation.set(0, 0, Math.atan2(rampDy, rampDx));
   dummy.updateMatrix();
   rampBeam.applyMatrix4(dummy.matrix);
@@ -278,6 +274,25 @@ export function createLakeLandmarks(scene: THREE.Scene): LakeLandmarksRig {
   tower.castShadow = true;
   tower.receiveShadow = true;
   windmill.add(tower);
+
+  const winMat = new THREE.MeshStandardMaterial({
+    color: '#ffe8a3',
+    emissive: '#ffd27d',
+    emissiveIntensity: 0.45,
+    roughness: 0.25,
+    flatShading: true,
+  });
+  for (const [wy, wz] of [
+    [3.8, 2.85],
+    [6.6, 2.48],
+  ] as const) {
+    const win = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.88, 0.14), winMat);
+    win.position.set(0, wy, wz);
+    windmill.add(win);
+  }
+  const door = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.55, 0.16), timberMat);
+  door.position.set(0, 0.85, 3.55);
+  windmill.add(door);
 
   const collar = new THREE.Mesh(new THREE.CylinderGeometry(2.45, 2.3, 0.55, 8), timberMat);
   collar.position.y = 10.6;

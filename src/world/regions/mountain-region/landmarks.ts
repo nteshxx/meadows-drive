@@ -16,7 +16,10 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
 }
 
 /** Builds the arched stone Hill Tunnel, mountain ridge cap, and Mountain Overlook monument. */
-export function createMountainLandmarks(scene: THREE.Scene): CircleCollider[] {
+export function createMountainLandmarks(scene: THREE.Scene): {
+  colliders: CircleCollider[];
+  update: (carX: number, carZ: number) => void;
+} {
   const group = new THREE.Group();
   group.name = 'MountainLandmarks';
   const colliders: CircleCollider[] = [];
@@ -244,7 +247,7 @@ export function createMountainLandmarks(scene: THREE.Scene): CircleCollider[] {
   capMesh.receiveShadow = true;
   group.add(capMesh);
 
-  // Mountain Overlook stone cairn / monument anchored cleanly on the summit plateau
+  // Mountain Overlook alpine observation terrace + stepped cairn obelisk + beacon crystal
   const overlookGroup = new THREE.Group();
   overlookGroup.position.set(
     MOUNTAIN_OVERLOOK.x,
@@ -252,21 +255,48 @@ export function createMountainLandmarks(scene: THREE.Scene): CircleCollider[] {
     MOUNTAIN_OVERLOOK.z,
   );
 
-  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.7, 0.7, 8), stoneMat);
-  plinth.position.y = 0.35;
+  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.1, 0.55, 8), stoneMat);
+  plinth.position.y = 0.28;
   plinth.castShadow = true;
   plinth.receiveShadow = true;
   overlookGroup.add(plinth);
 
-  const obelisk = new THREE.Mesh(new THREE.ConeGeometry(0.75, 3.2, 4), portalAccentMat);
-  obelisk.position.y = 2.3;
+  const upperPlinth = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.45, 1.85, 0.65, 8),
+    portalAccentMat,
+  );
+  upperPlinth.position.y = 0.86;
+  upperPlinth.castShadow = true;
+  overlookGroup.add(upperPlinth);
+
+  const obelisk = new THREE.Mesh(new THREE.ConeGeometry(0.75, 3.6, 4), portalAccentMat);
+  obelisk.position.y = 2.95;
   obelisk.rotation.y = Math.PI / 4;
   obelisk.castShadow = true;
   overlookGroup.add(obelisk);
 
+  const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), lanternGlowMat);
+  crystal.position.y = 4.95;
+  overlookGroup.add(crystal);
+
+  const bollardGeo = new THREE.CylinderGeometry(0.18, 0.22, 0.65, 6);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const bollard = new THREE.Mesh(bollardGeo, stoneMat);
+    bollard.position.set(Math.cos(a) * 2.45, 0.75, Math.sin(a) * 2.45);
+    bollard.castShadow = true;
+    overlookGroup.add(bollard);
+  }
+
   group.add(overlookGroup);
-  colliders.push({ x: MOUNTAIN_OVERLOOK.x, z: MOUNTAIN_OVERLOOK.z, radius: 2.6 });
+  colliders.push({ x: MOUNTAIN_OVERLOOK.x, z: MOUNTAIN_OVERLOOK.z, radius: 2.95 });
 
   scene.add(group);
-  return colliders;
+  return {
+    colliders,
+    update(carX, carZ) {
+      const dz = carZ - TUNNEL_Z;
+      tunnelLight.visible = carX * carX + dz * dz < 95 * 95;
+    },
+  };
 }

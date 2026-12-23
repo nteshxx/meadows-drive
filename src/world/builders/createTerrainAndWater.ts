@@ -1,7 +1,11 @@
 import * as THREE from 'three';
+import { type Atmosphere, createWater } from '../atmosphere';
 import {
   createSeededRandom,
+  getCanyonBlend,
   getCoastalSandBlend,
+  getDeltaBlend,
+  getDesertBlend,
   getMountainBlend,
   getPineForestBlend,
   getSnowBlend,
@@ -14,21 +18,22 @@ export interface TerrainWaterRig {
   update: (elapsed: number, reducedMotion: boolean) => void;
 }
 
-/** Builds faceted low-poly vertex-colored biome terrain and GPU-animated low-poly water. */
-export function createTerrainAndWater(scene: THREE.Scene): TerrainWaterRig {
+/** Builds faceted low-poly vertex-colored biome terrain and GPU-animated shader water synced to atmosphere. */
+export function createTerrainAndWater(scene: THREE.Scene, sky: Atmosphere): TerrainWaterRig {
   const group = new THREE.Group();
   group.name = 'TerrainAndWater';
 
-  const segments = 184;
+  const segments = 224;
   const baseGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, segments, segments);
   baseGeo.rotateX(-Math.PI / 2);
 
   const posAttr = baseGeo.attributes.position;
+  const gridGroundY = new Float32Array(posAttr ? posAttr.count : 0);
   if (posAttr) {
     for (let i = 0; i < posAttr.count; i++) {
-      const x = posAttr.getX(i);
-      const z = posAttr.getZ(i);
-      posAttr.setY(i, getTerrainHeight(x, z));
+      const gy = getTerrainHeight(posAttr.getX(i), posAttr.getZ(i));
+      gridGroundY[i] = gy;
+      posAttr.setY(i, gy);
     }
   }
 
@@ -54,6 +59,12 @@ export function createTerrainAndWater(scene: THREE.Scene): TerrainWaterRig {
     const mountainRock = new THREE.Color('#7f858b');
     const snowA = new THREE.Color('#edf5fc');
     const snowB = new THREE.Color('#dfeaf5');
+    const desertSandA = new THREE.Color('#e8c988');
+    const desertSandB = new THREE.Color('#dcb874');
+    const canyonRockA = new THREE.Color('#b3835a');
+    const canyonRockB = new THREE.Color('#a3744f');
+    const deltaGrassA = new THREE.Color('#69b95e');
+    const deltaGrassB = new THREE.Color('#5cad52');
     const triColor = new THREE.Color();
 
     for (let i = 0; i < tPos.count; i += 3) {
@@ -65,9 +76,25 @@ export function createTerrainAndWater(scene: THREE.Scene): TerrainWaterRig {
       const pineBlend = getPineForestBlend(avgX, avgZ);
       const mountainBlend = getMountainBlend(avgX, avgZ);
       const snowBlend = getSnowBlend(avgX, avgZ);
+      const desertBlend = getDesertBlend(avgX, avgZ);
+      const deltaBlend = getDeltaBlend(avgX, avgZ);
+      const canyonBlend = getCanyonBlend(avgX, avgZ);
 
       if (avgY < WATER_LEVEL + 0.48) {
         triColor.copy(sandColor);
+      } else if (desertBlend > 0.22) {
+        // Dune Desert: warm sand tones, rocky only on the steep dune crests
+        const crest = avgY > 4.6 ? 0.35 : 0;
+        const dune = rand() > 0.5 ? desertSandA : desertSandB;
+        triColor.copy(dune).lerp(headlandRock, crest * desertBlend);
+      } else if (canyonBlend > 0.3 && avgY > 6.4) {
+        // Canyon Mesa: warm rock strata on the terraced steps
+        const strata = rand() > 0.5 ? canyonRockA : canyonRockB;
+        triColor.copy(strata).lerp(hillGreen, 1 - canyonBlend);
+      } else if (deltaBlend > 0.3 && avgY < 3.2) {
+        // Delta Village: lush wetland greens with darker banks
+        const deltaGrass = rand() > 0.5 ? deltaGrassA : deltaGrassB;
+        triColor.copy(deltaGrass).lerp(hillGreen, 0.3);
       } else if (snowBlend > 0.15) {
         const baseGreen = rand() > 0.5 ? lushGreenA : lushGreenB;
         const snowTone = rand() > 0.5 ? snowA : snowB;
@@ -116,39 +143,38 @@ export function createTerrainAndWater(scene: THREE.Scene): TerrainWaterRig {
   terrainMesh.receiveShadow = true;
   group.add(terrainMesh);
 
-  // Faceted low-poly water plane animated on GPU via vertex displacement + flatShading screen derivatives
-  const waterBase = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, 120, 120);
-  waterBase.rotateX(-Math.PI / 2);
-  const waterGeo = waterBase.toNonIndexed();
-  waterBase.dispose();
-  waterGeo.computeVertexNormals();
+  // Depth-aware animated water plane synced to the sky dome (shoreline foam + sun/moon reflections)
+  const { material: waterMat, clock } = createWater(sky);
+  const waterSegs = 224;
+  const waterGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, waterSegs, waterSegs);
+  waterGeo.rotateX(-Math.PI / 2);
+  waterGeo.translate(0, WATER_LEVEL, 0);
 
-  const waterUniforms = { uWaterTime: { value: 0 } };
-  const waterMat = new THREE.MeshStandardMaterial({
-    color: '#34aadc',
-    emissive: '#0e496b',
-    emissiveIntensity: 0.2,
-    roughness: 0.22,
-    metalness: 0.12,
-    transparent: true,
-    opacity: 0.86,
-    flatShading: true,
-  });
-
-  waterMat.onBeforeCompile = (shader) => {
-    shader.uniforms.uWaterTime = waterUniforms.uWaterTime;
-    shader.vertexShader = `uniform float uWaterTime;\n${shader.vertexShader}`.replace(
-      '#include <begin_vertex>',
-      `#include <begin_vertex>
-      transformed.y += sin(transformed.x * 0.45 + uWaterTime * 1.9) * 0.07
-                     + cos(transformed.z * 0.35 + uWaterTime * 1.4) * 0.06;`,
-    );
-  };
-  waterMat.customProgramCacheKey = () => 'low-poly-water-v1';
+  const wPos = waterGeo.getAttribute('position');
+  const depth = new Float32Array(wPos.count);
+  for (let i = 0; i < wPos.count; i++) {
+    const gy = gridGroundY[i] ?? getTerrainHeight(wPos.getX(i), wPos.getZ(i));
+    depth[i] = WATER_LEVEL - gy;
+  }
+  waterGeo.setAttribute('depthBelowWater', new THREE.BufferAttribute(depth, 1));
+  const wIndex = waterGeo.getIndex();
+  if (wIndex) {
+    const visible: number[] = [];
+    for (let i = 0; i < wIndex.count; i += 3) {
+      const a = wIndex.getX(i);
+      const b = wIndex.getX(i + 1);
+      const c = wIndex.getX(i + 2);
+      if (
+        Math.min(gridGroundY[a] ?? 0, gridGroundY[b] ?? 0, gridGroundY[c] ?? 0) <
+        WATER_LEVEL + 0.15
+      ) {
+        visible.push(a, b, c);
+      }
+    }
+    waterGeo.setIndex(visible);
+  }
 
   const waterMesh = new THREE.Mesh(waterGeo, waterMat);
-  waterMesh.position.set(0, WATER_LEVEL, 0);
-  waterMesh.receiveShadow = true;
   group.add(waterMesh);
 
   scene.add(group);
@@ -156,7 +182,7 @@ export function createTerrainAndWater(scene: THREE.Scene): TerrainWaterRig {
   return {
     update(elapsed, reducedMotion) {
       if (!reducedMotion) {
-        waterUniforms.uWaterTime.value = elapsed;
+        clock.value = elapsed;
       }
     },
   };
