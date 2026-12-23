@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useGamePreferencesStore } from '../state/useGamePreferencesStore';
 import {
   CAMERA_MODES,
   type CameraMode,
@@ -18,17 +19,22 @@ import { CAR_MODELS } from '../world/builders/createCar';
 import { MAX_SPEED_KMH } from '../world/carPhysics';
 import { getCarProfile } from '../world/carProfiles';
 import { REGION_LABELS } from '../world/regions';
+import { MinimapCanvas } from './MinimapCanvas';
 
 interface HudOverlayProps {
   speedKmh: number;
   surface: SurfaceType;
   region: RegionId;
+  carX: number;
+  carZ: number;
+  carHeading: number;
   cameraMode: CameraMode;
   carModel: CarModelId;
   audioMuted: boolean;
   onSelectCamera: (mode: CameraMode) => void;
   onToggleMute: () => void;
   onResetCar: () => void;
+  onTeleportRegion: (region: RegionId) => void;
   onSelectCar: (model: CarModelId) => void;
   onTouchControl: (control: keyof Omit<DriveInput, 'steerAxis'>, active: boolean) => void;
   onTouchSteer: (axis: number) => void;
@@ -39,6 +45,22 @@ type TouchControlKey = keyof Omit<DriveInput, 'steerAxis'>;
 type SpeedMeterStyle = CSSProperties & {
   '--speed-ratio': string;
 };
+
+const GAUGE_ARC_LENGTH = (240 / 360) * 2 * Math.PI * 44;
+const GAUGE_TICKS = Array.from({ length: 9 }, (_, i) => {
+  const angleRad = ((150 + i * 30) * Math.PI) / 180;
+  const major = i % 2 === 0;
+  const rInner = major ? 34.5 : 37;
+  const rOuter = 40.5;
+  return {
+    i,
+    major,
+    x1: 60 + Math.cos(angleRad) * rInner,
+    y1: 56 + Math.sin(angleRad) * rInner,
+    x2: 60 + Math.cos(angleRad) * rOuter,
+    y2: 56 + Math.sin(angleRad) * rOuter,
+  };
+});
 
 const SURFACE_LABELS: Record<SurfaceType, string> = {
   road: 'Concrete Road',
@@ -64,17 +86,28 @@ const PEDAL_CONTROLS: {
   { control: 'forward', label: 'Accelerate', shortLabel: 'GAS', className: 'pedal-gas' },
 ];
 
+function isCompactViewport(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    window.matchMedia('(pointer: coarse), (max-width: 720px)').matches
+  );
+}
+
 /** Accessible translucent HUD for vehicle telemetry, keyboard legend, and mobile wheel/pedals. */
 export function HudOverlay({
   speedKmh,
   surface,
   region,
+  carX,
+  carZ,
+  carHeading,
   cameraMode,
   carModel,
   audioMuted,
   onSelectCamera,
   onToggleMute,
   onResetCar,
+  onTeleportRegion,
   onSelectCar,
   onTouchControl,
   onTouchSteer,
@@ -85,13 +118,37 @@ export function HudOverlay({
 
   const [carMenuOpen, setCarMenuOpen] = useState(false);
   const [cameraMenuOpen, setCameraMenuOpen] = useState(false);
+  const [mapMenuOpen, setMapMenuOpen] = useState(false);
+  const desktopHelpVisible = useGamePreferencesStore((s) => s.desktopHelpVisible);
+  const setDesktopHelpVisible = useGamePreferencesStore((s) => s.setDesktopHelpVisible);
+  const [mobileHelpOpen, setMobileHelpOpen] = useState(false);
+  const helpOpen = isCompactViewport() ? mobileHelpOpen : desktopHelpVisible;
   const carPickerRef = useRef<HTMLDivElement | null>(null);
   const cameraPickerRef = useRef<HTMLDivElement | null>(null);
+  const mapPickerRef = useRef<HTMLDivElement | null>(null);
+  const helpCardRef = useRef<HTMLElement | null>(null);
+  const helpBtnRef = useRef<HTMLButtonElement | null>(null);
   const activeCar = CAR_MODELS.find((m) => m.id === carModel) ?? CAR_MODELS[0];
   const activeCamera = CAMERA_MODES.find((m) => m.id === cameraMode) ?? CAMERA_MODES[0];
 
   useEffect(() => {
-    if (!carMenuOpen && !cameraMenuOpen) return;
+    const handleHelpShortcut = (event: globalThis.KeyboardEvent) => {
+      if (event.ctrlKey && !event.altKey && !event.metaKey && event.key.toLowerCase() === 'h') {
+        event.preventDefault();
+        if (isCompactViewport()) {
+          setMobileHelpOpen((open) => !open);
+        } else {
+          setDesktopHelpVisible(!desktopHelpVisible);
+        }
+      }
+    };
+    window.addEventListener('keydown', handleHelpShortcut);
+    return () => window.removeEventListener('keydown', handleHelpShortcut);
+  }, [desktopHelpVisible, setDesktopHelpVisible]);
+
+  useEffect(() => {
+    const isMobileHelpOpen = mobileHelpOpen && isCompactViewport();
+    if (!carMenuOpen && !cameraMenuOpen && !mapMenuOpen && !isMobileHelpOpen) return;
     const handlePointerDown = (event: globalThis.PointerEvent) => {
       const target = event.target as Node;
       if (carPickerRef.current && !carPickerRef.current.contains(target)) {
@@ -100,11 +157,24 @@ export function HudOverlay({
       if (cameraPickerRef.current && !cameraPickerRef.current.contains(target)) {
         setCameraMenuOpen(false);
       }
+      if (mapPickerRef.current && !mapPickerRef.current.contains(target)) {
+        setMapMenuOpen(false);
+      }
+      if (
+        isMobileHelpOpen &&
+        helpCardRef.current &&
+        !helpCardRef.current.contains(target) &&
+        !helpBtnRef.current?.contains(target)
+      ) {
+        setMobileHelpOpen(false);
+      }
     };
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key === 'Escape') {
         setCarMenuOpen(false);
         setCameraMenuOpen(false);
+        setMapMenuOpen(false);
+        if (isMobileHelpOpen) setMobileHelpOpen(false);
       }
     };
     document.addEventListener('pointerdown', handlePointerDown);
@@ -113,7 +183,7 @@ export function HudOverlay({
       document.removeEventListener('pointerdown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [carMenuOpen, cameraMenuOpen]);
+  }, [carMenuOpen, cameraMenuOpen, mapMenuOpen, mobileHelpOpen]);
 
   const wheelPointerIdRef = useRef<number | null>(null);
   const pedalPointersRef = useRef<Record<TouchControlKey, number | null>>({
@@ -209,10 +279,20 @@ export function HudOverlay({
             title={`Car: ${activeCar?.name ?? 'Apex GT'} (V)`}
             onClick={() => {
               setCameraMenuOpen(false);
+              setMapMenuOpen(false);
               setCarMenuOpen((open) => !open);
             }}
           >
-            <svg className="hud-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <svg
+              className="hud-btn-icon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
               <path d="M5 17h14v-5l-2-5H7L5 12v5z" />
               <circle cx="7.5" cy="17.5" r="1.5" />
               <circle cx="16.5" cy="17.5" r="1.5" />
@@ -259,7 +339,16 @@ export function HudOverlay({
           title={`Sound: ${audioMuted ? 'Muted' : 'On'} (M)`}
           onClick={onToggleMute}
         >
-          <svg className="hud-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <svg
+            className="hud-btn-icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
             {audioMuted ? (
               <path d="M22 9l-6 6M16 9l6 6" />
@@ -280,10 +369,20 @@ export function HudOverlay({
             title={`Camera: ${activeCamera?.label ?? 'Chase'} (C)`}
             onClick={() => {
               setCarMenuOpen(false);
+              setMapMenuOpen(false);
               setCameraMenuOpen((open) => !open);
             }}
           >
-            <svg className="hud-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <svg
+              className="hud-btn-icon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
               {cameraMode === 'overhead' ? (
                 <>
                   <circle cx="12" cy="12" r="9" />
@@ -327,8 +426,82 @@ export function HudOverlay({
             </div>
           )}
         </div>
+        <div ref={mapPickerRef} className="car-picker">
+          <button
+            type="button"
+            className="hud-button"
+            aria-haspopup="menu"
+            aria-expanded={mapMenuOpen}
+            title="World Map & Region Jump"
+            onClick={() => {
+              setCarMenuOpen(false);
+              setCameraMenuOpen(false);
+              setMapMenuOpen((open) => !open);
+            }}
+          >
+            <svg
+              className="hud-btn-icon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6" />
+              <line x1="8" y1="2" x2="8" y2="18" />
+              <line x1="16" y1="6" x2="16" y2="22" />
+            </svg>
+            <span className="hud-btn-text">World Map &amp; Regions</span>
+          </button>
+
+          {mapMenuOpen && (
+            <div className="hud-card car-menu map-menu" role="menu" aria-label="Jump to region">
+              <div className="map-menu-preview">
+                <MinimapCanvas
+                  carX={carX}
+                  carZ={carZ}
+                  carHeading={carHeading}
+                  size={136}
+                  followCar={false}
+                />
+              </div>
+              <div className="map-region-grid">
+                {(Object.keys(REGION_LABELS) as RegionId[]).map((id) => {
+                  const selected = id === region;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={selected}
+                      className={`car-menu-item${selected ? ' is-selected' : ''}`}
+                      onClick={() => {
+                        onTeleportRegion(id);
+                        setMapMenuOpen(false);
+                      }}
+                    >
+                      <span className="car-menu-name">{REGION_LABELS[id]}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+
         <button type="button" className="hud-button" title="Reset Car (R)" onClick={onResetCar}>
-          <svg className="hud-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <svg
+            className="hud-btn-icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
             <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
             <path d="M3 3v5h5" />
           </svg>
@@ -336,22 +509,77 @@ export function HudOverlay({
             Reset Car (<kbd>R</kbd>)
           </span>
         </button>
+
+        <button
+          ref={helpBtnRef}
+          type="button"
+          className="hud-button help-info-btn"
+          aria-expanded={helpOpen}
+          title="Help & Controls (Ctrl+H)"
+          onClick={() => {
+            setCarMenuOpen(false);
+            setCameraMenuOpen(false);
+            setMapMenuOpen(false);
+            if (isCompactViewport()) {
+              setMobileHelpOpen((open) => !open);
+            } else {
+              setDesktopHelpVisible(!desktopHelpVisible);
+            }
+          }}
+        >
+          <svg
+            className="hud-btn-icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="9" />
+            <line x1="12" y1="16" x2="12" y2="12" />
+            <line x1="12" y1="8" x2="12.01" y2="8" />
+          </svg>
+          <span className="hud-btn-text">Help &amp; Controls</span>
+        </button>
       </div>
 
-      <section className="hud-card hud-controls" aria-label="Keyboard controls">
-        <ul className="key-list">
-          <li>
-            <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or <kbd>↑</kbd> <kbd>←</kbd>{' '}
-            <kbd>↓</kbd> <kbd>→</kbd> <span>Drive &amp; Steer</span>
-          </li>
-          <li>
-            <kbd>Space</kbd> <span>Handbrake / Drift</span>
-          </li>
-          <li>
-            <kbd>Drag</kbd> / <kbd>Scroll</kbd> <span>Look &amp; Zoom</span>
-          </li>
-        </ul>
-      </section>
+      <div className={`hud-bottom-left${helpOpen ? ' has-help-open' : ''}`}>
+        <section className="hud-card hud-minimap" aria-label="Live minimap">
+          <MinimapCanvas carX={carX} carZ={carZ} carHeading={carHeading} size={132} />
+        </section>
+
+        {helpOpen && (
+          <section
+            ref={helpCardRef}
+            className="hud-card hud-controls"
+            aria-label="Keyboard controls"
+          >
+            <ul className="key-list">
+              <li>
+                <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or <kbd>↑</kbd> <kbd>←</kbd>{' '}
+                <kbd>↓</kbd> <kbd>→</kbd> <span>Drive &amp; Steer</span>
+              </li>
+              <li>
+                <kbd>Space</kbd> <span>Handbrake / Drift</span>
+              </li>
+              <li>
+                <kbd>Drag</kbd> / <kbd>Scroll</kbd> <span>Look &amp; Zoom</span>
+              </li>
+              <li>
+                <kbd>Ctrl</kbd>+<kbd>Z</kbd> <span>Cycle Time / Weather</span>
+              </li>
+              <li>
+                <kbd>Ctrl</kbd>+<kbd>X</kbd> <span>Regional Weather</span>
+              </li>
+              <li>
+                <kbd>Ctrl</kbd>+<kbd>H</kbd> <span>Toggle Help</span>
+              </li>
+            </ul>
+          </section>
+        )}
+      </div>
 
       <section className="hud-touch-pad" aria-label="Touch driving controls">
         <div
@@ -405,13 +633,48 @@ export function HudOverlay({
         </div>
       </section>
 
-      <section className="hud-card hud-speedometer" aria-label="Speedometer" style={meterStyle}>
-        <div className="speed-value">
+      <section
+        className={`hud-card hud-speedometer${speedRatio > 0.86 ? ' is-redline' : ''}`}
+        aria-label="Speedometer"
+        style={meterStyle}
+      >
+        <svg className="speed-gauge" viewBox="0 0 120 96" aria-hidden="true">
+          <defs>
+            <linearGradient id="speedArcGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="#69d864" />
+              <stop offset="58%" stopColor="#f3d250" />
+              <stop offset="100%" stopColor="#f26444" />
+            </linearGradient>
+          </defs>
+          <path className="speed-gauge-track" d="M 21.9 78 A 44 44 0 1 1 98.1 78" />
+          <path
+            className="speed-gauge-fill"
+            d="M 21.9 78 A 44 44 0 1 1 98.1 78"
+            stroke="url(#speedArcGrad)"
+            strokeDasharray={GAUGE_ARC_LENGTH}
+            strokeDashoffset={GAUGE_ARC_LENGTH * (1 - speedRatio)}
+          />
+          {GAUGE_TICKS.map((t) => (
+            <line
+              key={t.i}
+              x1={t.x1}
+              y1={t.y1}
+              x2={t.x2}
+              y2={t.y2}
+              className={t.major ? 'speed-tick is-major' : 'speed-tick'}
+            />
+          ))}
+          <g
+            className="speed-needle-group"
+            style={{ transform: `rotate(${(-120 + speedRatio * 240).toFixed(1)}deg)` }}
+          >
+            <line x1="60" y1="56" x2="60" y2="19" className="speed-needle" />
+          </g>
+          <circle cx="60" cy="56" r="3.4" className="speed-needle-cap" />
+        </svg>
+        <div className="speed-readout">
           <span className="speed-number">{speedKmh}</span>
           <span className="speed-unit">km/h</span>
-        </div>
-        <div className="speed-bar" aria-hidden="true">
-          <div className="speed-bar-fill" />
         </div>
       </section>
     </aside>

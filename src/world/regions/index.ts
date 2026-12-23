@@ -7,11 +7,10 @@ import { desertRegion } from './desert-region';
 import { highwayNetworkRegion } from './highway-network';
 import { lakeRegion } from './lake-region';
 import { meadowsRegion } from './meadows-region';
+import { microLandmarksOverlay } from './microLandmarks';
 import { mountainRegion } from './mountain-region';
 import { pineForestRegion } from './pine-forest-region';
 import { snowRegion } from './snow-region';
-import { skyLiftOverlay } from './snow-region/skyLift';
-import { microLandmarksOverlay } from './microLandmarks';
 import type { RegionDefinition } from './types';
 
 export const REGION_LABELS: Record<RegionId, string> = {
@@ -38,7 +37,6 @@ const REGION_DEFINITIONS: readonly RegionDefinition[] = [
   desertRegion,
   deltaRegion,
   canyonRegion,
-  skyLiftOverlay,
   microLandmarksOverlay,
 ];
 

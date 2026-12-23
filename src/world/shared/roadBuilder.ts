@@ -3,17 +3,55 @@ import type { CircleCollider, RoadSample, WallCollider } from '../../types/world
 import { CURB_WIDTH } from '../terrainMath';
 
 /** Returns the minimum squared XZ distance from `(x, z)` to any sample in `samples`. */
-export function minDistSqToSamples(
-  samples: readonly RoadSample[],
-  x: number,
-  z: number,
-): number {
+export function minDistSqToSamples(samples: readonly RoadSample[], x: number, z: number): number {
   let best = Infinity;
   for (const s of samples) {
     const dSq = (s.x - x) ** 2 + (s.z - z) ** 2;
     if (dSq < best) best = dSq;
   }
   return best;
+}
+
+/** Trims leading/trailing samples of a branch road so its ends stay tucked cleanly under joined loops without crossing centerlines. */
+export function trimBranchSamples(
+  samples: readonly RoadSample[],
+  branchHalfWidth: number,
+  startLoop?: readonly RoadSample[],
+  endLoop?: readonly RoadSample[],
+  minClearanceFromParentCenter = 1.3,
+): RoadSample[] {
+  const minDistSq = minClearanceFromParentCenter ** 2;
+  const tooClose = (s: RoadSample, loop: readonly RoadSample[]): boolean => {
+    const cSq = minDistSqToSamples(loop, s.x, s.z);
+    const lSq = minDistSqToSamples(
+      loop,
+      s.x - s.tz * branchHalfWidth,
+      s.z + s.tx * branchHalfWidth,
+    );
+    const rSq = minDistSqToSamples(
+      loop,
+      s.x + s.tz * branchHalfWidth,
+      s.z - s.tx * branchHalfWidth,
+    );
+    return Math.min(cSq, lSq, rSq) < minDistSq;
+  };
+  let start = 0;
+  let end = samples.length;
+  if (startLoop) {
+    while (start < end - 2) {
+      const s = samples[start];
+      if (!s || !tooClose(s, startLoop)) break;
+      start++;
+    }
+  }
+  if (endLoop) {
+    while (end > start + 2) {
+      const s = samples[end - 1];
+      if (!s || !tooClose(s, endLoop)) break;
+      end--;
+    }
+  }
+  return samples.slice(start, end);
 }
 
 /** Returns true if a curb segment on `side` of a road lies inside `targetSamples` road width. */
@@ -32,6 +70,92 @@ export function isCurbInsideRoad(
     return minDistSqToSamples(targetSamples, cx, cz) < distSqLimit;
   };
   return check(a) || check(b);
+}
+
+export interface BranchParentSpec {
+  samples: readonly RoadSample[];
+  closed: boolean;
+  halfWidth: number;
+  yOffset: number;
+}
+
+function closestPointOnRoadSamples(
+  samples: readonly RoadSample[],
+  closed: boolean,
+  x: number,
+  z: number,
+): { distSq: number; y: number } {
+  const count = samples.length;
+  const segCount = closed ? count : count - 1;
+  let bestDistSq = Infinity;
+  let bestY = 0;
+  for (let i = 0; i < segCount; i++) {
+    const a = samples[i];
+    const b = samples[(i + 1) % count];
+    if (!a || !b) continue;
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const lenSq = dx * dx + dz * dz;
+    const t =
+      lenSq > 1e-6 ? Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / lenSq)) : 0;
+    const px = a.x + dx * t;
+    const pz = a.z + dz * t;
+    const dSq = (x - px) ** 2 + (z - pz) ** 2;
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      bestY = a.y + (b.y - a.y) * t;
+    }
+  }
+  return { distSq: bestDistSq, y: bestY };
+}
+
+/**
+ * Warps branch ribbon vertices near attached parent roads so their tucked ends match the
+ * parent road's exact cross-slope/elevation and stay 1.5 cm beneath it without poking through.
+ */
+export function conformBranchRibbonToParents(
+  geometry: THREE.BufferGeometry,
+  parents: readonly BranchParentSpec[],
+  blendSpan = 2.6,
+): THREE.BufferGeometry {
+  const pos = geometry.attributes.position;
+  if (!pos || parents.length === 0) return geometry;
+
+  for (let i = 0; i < pos.count; i++) {
+    const vx = pos.getX(i);
+    const vy = pos.getY(i);
+    const vz = pos.getZ(i);
+
+    let bestWeight = 0;
+    let bestTargetY = vy;
+
+    for (const parent of parents) {
+      const { distSq, y: parentY } = closestPointOnRoadSamples(
+        parent.samples,
+        parent.closed,
+        vx,
+        vz,
+      );
+      const d = Math.sqrt(distSq);
+      const inner = parent.halfWidth + 0.15;
+      const outer = parent.halfWidth + blendSpan;
+      if (d >= outer) continue;
+      const u = Math.max(0, Math.min(1, (d - inner) / (outer - inner)));
+      const w = 1 - u * u * (3 - 2 * u);
+      if (w > bestWeight) {
+        bestWeight = w;
+        bestTargetY = parentY + parent.yOffset - 0.015;
+      }
+    }
+
+    if (bestWeight > 0) {
+      pos.setY(i, vy * (1 - bestWeight) + bestTargetY * bestWeight);
+    }
+  }
+
+  pos.needsUpdate = true;
+  geometry.computeVertexNormals();
+  return geometry;
 }
 
 /** Creates a flat upward-facing ribbon mesh along a 3D road spline at lateral offsets [leftOffset, rightOffset]. */
@@ -424,6 +548,6 @@ export function buildInstancedDashes(
   mesh.receiveShadow = true;
   mesh.instanceMatrix.needsUpdate = true;
   mesh.computeBoundingSphere();
-  mesh.frustumCulled = false;
+  mesh.frustumCulled = true;
   return mesh;
 }

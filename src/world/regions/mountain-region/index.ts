@@ -19,6 +19,7 @@ import {
   minDistSqToSamples,
 } from '../../shared/roadBuilder';
 import {
+  CANYON_OVERLOOK_SAMPLES,
   createSeededRandom,
   getRoadProximity,
   getTerrainHeight,
@@ -103,15 +104,11 @@ export const mountainRegion: RegionDefinition = {
       ),
     );
     curbGeos.push(
-      createCurbGeometry(MOUNTAIN_SWITCHBACK_SAMPLES, false, ROAD_HALF_WIDTH, 1, 0.01),
-      createCurbGeometry(
-        MOUNTAIN_SWITCHBACK_SAMPLES,
-        false,
-        ROAD_HALF_WIDTH,
-        -1,
-        0.01,
-        (a, b) =>
-          isCurbInsideRoad(a, b, -1, ROAD_HALF_WIDTH, TUNNEL_EAST_APPROACH_SAMPLES, ROAD_HALF_WIDTH),
+      createCurbGeometry(MOUNTAIN_SWITCHBACK_SAMPLES, false, ROAD_HALF_WIDTH, 1, 0.01, (a, b) =>
+        isCurbInsideRoad(a, b, 1, ROAD_HALF_WIDTH, CANYON_OVERLOOK_SAMPLES, ROAD_HALF_WIDTH),
+      ),
+      createCurbGeometry(MOUNTAIN_SWITCHBACK_SAMPLES, false, ROAD_HALF_WIDTH, -1, 0.01, (a, b) =>
+        isCurbInsideRoad(a, b, -1, ROAD_HALF_WIDTH, TUNNEL_EAST_APPROACH_SAMPLES, ROAD_HALF_WIDTH),
       ),
     );
     collectDashedLineMatrices(dashMatrices, MOUNTAIN_SWITCHBACK_SAMPLES, false);
@@ -202,7 +199,11 @@ export const mountainRegion: RegionDefinition = {
       yOffset: number;
       targetLoop?: readonly RoadSample[];
     }[] = [
-      { samples: TUNNEL_WEST_APPROACH_SAMPLES, yOffset: 0.024, targetLoop: PINE_FOREST_LOOP_SAMPLES },
+      {
+        samples: TUNNEL_WEST_APPROACH_SAMPLES,
+        yOffset: 0.024,
+        targetLoop: PINE_FOREST_LOOP_SAMPLES,
+      },
       { samples: HILL_TUNNEL_SAMPLES, yOffset: 0.028 },
       {
         samples: TUNNEL_EAST_APPROACH_SAMPLES,
@@ -334,8 +335,15 @@ export const mountainRegion: RegionDefinition = {
     scene.add(group);
 
     // Landmarks (Hill Tunnel + Mountain Overlook)
-    colliders.push(...createMountainLandmarks(scene));
+    const landmarks = createMountainLandmarks(scene);
+    colliders.push(...landmarks.colliders);
 
-    return { colliders, wallColliders };
+    return {
+      colliders,
+      wallColliders,
+      update(_elapsed, carX, carZ) {
+        landmarks.update(carX, carZ);
+      },
+    };
   },
 };

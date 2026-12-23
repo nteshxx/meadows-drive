@@ -44,6 +44,9 @@ export interface TelemetrySnapshot {
   speedKmh: number;
   surface: SurfaceType;
   region: RegionId;
+  x: number;
+  z: number;
+  heading: number;
 }
 
 export interface DriveInput {
@@ -76,6 +79,7 @@ export interface CarState {
   suspensionY: number;
   suspensionVel: number;
   isBraking: boolean;
+  impactYaw: number;
   surface: SurfaceType;
 }
 
@@ -117,8 +121,33 @@ export interface WallCollider {
   maxYOffset?: number;
 }
 
+export type TimeMode = 'day' | 'sunset' | 'night' | 'cycle';
+
+export interface DriveConditions {
+  time: TimeMode;
+  weather: boolean;
+}
+
+/** Serialized tire rubber quad: [ax, ay, az, ageSec, bx, by, bz, opacity, edgeX, edgeZ, nx, nz]. */
+export type DriftMarkTuple = [
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+];
+
 export interface WorldControlsApi {
+  setConditions: (settings: DriveConditions) => void;
   resetCar: () => void;
+  teleportToRegion: (region: RegionId) => void;
   toggleCamera: () => void;
   setCameraMode: (mode: CameraMode) => void;
   toggleMute: () => void;

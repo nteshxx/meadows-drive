@@ -96,10 +96,15 @@ export function createMeadowsLandmarks(scene: THREE.Scene): {
   ];
   const insideBarn = (s: { x: number }): boolean =>
     s.x > COVERED_BRIDGE_MIN_X + 0.4 && s.x < COVERED_BRIDGE_MAX_X - 0.4;
-  const skipSpurCurb = (side: -1 | 1) => (a: { x: number; z: number; y: number; tx: number; tz: number; isBridge: boolean }, b: { x: number; z: number; y: number; tx: number; tz: number; isBridge: boolean }) =>
-    (insideBarn(a) && insideBarn(b)) ||
-    isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, EAST_LOOP_SAMPLES, ROAD_HALF_WIDTH) ||
-    isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, WEST_LOOP_SAMPLES, ROAD_HALF_WIDTH);
+  const skipSpurCurb =
+    (side: -1 | 1) =>
+    (
+      a: { x: number; z: number; y: number; tx: number; tz: number; isBridge: boolean },
+      b: { x: number; z: number; y: number; tx: number; tz: number; isBridge: boolean },
+    ) =>
+      (insideBarn(a) && insideBarn(b)) ||
+      isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, EAST_LOOP_SAMPLES, ROAD_HALF_WIDTH) ||
+      isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, WEST_LOOP_SAMPLES, ROAD_HALF_WIDTH);
   const curbGeos = [
     createCurbGeometry(COVERED_BRIDGE_SAMPLES, false, ROAD_HALF_WIDTH, -1, 0.01, skipSpurCurb(-1)),
     createCurbGeometry(COVERED_BRIDGE_SAMPLES, false, ROAD_HALF_WIDTH, 1, 0.01, skipSpurCurb(1)),

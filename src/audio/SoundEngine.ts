@@ -1,9 +1,9 @@
 import { Howl, Howler } from 'howler';
 import type { SurfaceType } from '../types/world';
 import { MAX_SPEED_KMH } from '../world/carPhysics';
+import { type Ambience, fieldCalls, swell } from './ambience';
 
 const SAMPLE_RATE = 22050;
-const MAX_SPEED_MPS = MAX_SPEED_KMH / 3.6;
 
 const HARD_SKID_SURFACES: ReadonlySet<SurfaceType> = new Set([
   'road',
@@ -140,6 +140,7 @@ export class SoundEngine {
   private readonly engineHowl: Howl;
   private readonly skidHowl: Howl;
   private readonly impactHowl: Howl;
+  private readonly ambience: { name: Ambience; loop: Howl; gain: number }[] = [];
 
   private started = false;
   private muted = false;
@@ -175,6 +176,14 @@ export class SoundEngine {
     this.engineHowl = createLoop(makeEngineBuffer(), 0.75);
     this.skidHowl = createLoop(makeSeamlessNoiseBuffer(1.2, 909, 0.55, 0.92));
     this.impactHowl = createOneShot(makeImpactBuffer());
+    const layer = (name: Ambience, samples: Float32Array) => {
+      this.ambience.push({ name, loop: createLoop(samples), gain: 0 });
+    };
+    layer('water', swell(makeSeamlessNoiseBuffer(9, 420, 0.25, 0.98)));
+    layer('wind', swell(makeSeamlessNoiseBuffer(7, 631, 0.041, 0.996)));
+    layer('rain', makeSeamlessNoiseBuffer(4, 19, 0.64, 0.93));
+    layer('birds', fieldCalls(SAMPLE_RATE, false));
+    layer('insects', fieldCalls(SAMPLE_RATE, true));
   }
 
   public isMuted(): boolean {
@@ -202,13 +211,16 @@ export class SoundEngine {
     this.started = true;
     this.engineHowl.play();
     this.skidHowl.play();
+    for (const { loop } of this.ambience) loop.play();
   }
 
   public playImpact(elapsed: number, intensity = 1): void {
     if (this.disposed || !this.started || this.muted || this.hidden) return;
     if (elapsed - this.lastImpactAt < 0.22) return;
     this.lastImpactAt = elapsed;
-    this.impactHowl.volume(Math.min(0.18, 0.06 + intensity * 0.11));
+    const force = Math.max(0, Math.min(1, intensity));
+    this.impactHowl.rate(1.2 - force * 0.42);
+    this.impactHowl.volume(0.045 + force * 0.24);
     this.impactHowl.play();
   }
 
@@ -221,11 +233,28 @@ export class SoundEngine {
     grounded = true,
     driftIntensity = 0,
     engine: 'peaky' | 'gravel' | 'cruise' | 'throb' = 'cruise',
+    levels?: Record<Ambience, number>,
+    maxSpeedKmh = MAX_SPEED_KMH,
   ): void {
     if (this.disposed || !this.started) return;
 
     const absSpeed = Math.abs(speedMps);
-    const speedNorm = Math.min(1, absSpeed / MAX_SPEED_MPS);
+    const maxMps = Math.max(10, maxSpeedKmh / 3.6);
+    const speedNorm = Math.min(1, absSpeed / maxMps);
+
+    // Ease changes at region boundaries and let the engine dominate at speed.
+    if (levels) {
+      const blend = 1 - Math.exp(-2.8 * dt);
+      for (const layer of this.ambience) {
+        const target = levels[layer.name] * (1 - 0.66 * speedNorm);
+        if (layer.gain === target) continue;
+        layer.gain =
+          Math.abs(target - layer.gain) < 0.0001
+            ? target
+            : layer.gain + (target - layer.gain) * blend;
+        layer.loop.volume(layer.gain);
+      }
+    }
 
     // Engine hum pitch & volume (primary foreground sound, boosted under throttle acceleration)
     // Per-car engine character: peaky holds low then surges, gravel is mid-forward,
@@ -260,6 +289,7 @@ export class SoundEngine {
     this.engineHowl.unload();
     this.skidHowl.unload();
     this.impactHowl.unload();
+    for (const { loop } of this.ambience) loop.unload();
     for (const url of this.blobUrls) URL.revokeObjectURL(url);
     this.blobUrls.length = 0;
   }

@@ -1,10 +1,11 @@
 import * as THREE from 'three';
+import { type Atmosphere, createWater } from '../atmosphere';
 import {
+  createSeededRandom,
   getCanyonBlend,
+  getCoastalSandBlend,
   getDeltaBlend,
   getDesertBlend,
-  createSeededRandom,
-  getCoastalSandBlend,
   getMountainBlend,
   getPineForestBlend,
   getSnowBlend,
@@ -17,8 +18,8 @@ export interface TerrainWaterRig {
   update: (elapsed: number, reducedMotion: boolean) => void;
 }
 
-/** Builds faceted low-poly vertex-colored biome terrain and GPU-animated low-poly water. */
-export function createTerrainAndWater(scene: THREE.Scene): TerrainWaterRig {
+/** Builds faceted low-poly vertex-colored biome terrain and GPU-animated shader water synced to atmosphere. */
+export function createTerrainAndWater(scene: THREE.Scene, sky: Atmosphere): TerrainWaterRig {
   const group = new THREE.Group();
   group.name = 'TerrainAndWater';
 
@@ -27,11 +28,12 @@ export function createTerrainAndWater(scene: THREE.Scene): TerrainWaterRig {
   baseGeo.rotateX(-Math.PI / 2);
 
   const posAttr = baseGeo.attributes.position;
+  const gridGroundY = new Float32Array(posAttr ? posAttr.count : 0);
   if (posAttr) {
     for (let i = 0; i < posAttr.count; i++) {
-      const x = posAttr.getX(i);
-      const z = posAttr.getZ(i);
-      posAttr.setY(i, getTerrainHeight(x, z));
+      const gy = getTerrainHeight(posAttr.getX(i), posAttr.getZ(i));
+      gridGroundY[i] = gy;
+      posAttr.setY(i, gy);
     }
   }
 
@@ -141,39 +143,38 @@ export function createTerrainAndWater(scene: THREE.Scene): TerrainWaterRig {
   terrainMesh.receiveShadow = true;
   group.add(terrainMesh);
 
-  // Faceted low-poly water plane animated on GPU via vertex displacement + flatShading screen derivatives
-  const waterBase = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, 144, 144);
-  waterBase.rotateX(-Math.PI / 2);
-  const waterGeo = waterBase.toNonIndexed();
-  waterBase.dispose();
-  waterGeo.computeVertexNormals();
+  // Depth-aware animated water plane synced to the sky dome (shoreline foam + sun/moon reflections)
+  const { material: waterMat, clock } = createWater(sky);
+  const waterSegs = 224;
+  const waterGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, waterSegs, waterSegs);
+  waterGeo.rotateX(-Math.PI / 2);
+  waterGeo.translate(0, WATER_LEVEL, 0);
 
-  const waterUniforms = { uWaterTime: { value: 0 } };
-  const waterMat = new THREE.MeshStandardMaterial({
-    color: '#34aadc',
-    emissive: '#0e496b',
-    emissiveIntensity: 0.2,
-    roughness: 0.22,
-    metalness: 0.12,
-    transparent: true,
-    opacity: 0.86,
-    flatShading: true,
-  });
-
-  waterMat.onBeforeCompile = (shader) => {
-    shader.uniforms.uWaterTime = waterUniforms.uWaterTime;
-    shader.vertexShader = `uniform float uWaterTime;\n${shader.vertexShader}`.replace(
-      '#include <begin_vertex>',
-      `#include <begin_vertex>
-      transformed.y += sin(transformed.x * 0.45 + uWaterTime * 1.9) * 0.07
-                     + cos(transformed.z * 0.35 + uWaterTime * 1.4) * 0.06;`,
-    );
-  };
-  waterMat.customProgramCacheKey = () => 'low-poly-water-v1';
+  const wPos = waterGeo.getAttribute('position');
+  const depth = new Float32Array(wPos.count);
+  for (let i = 0; i < wPos.count; i++) {
+    const gy = gridGroundY[i] ?? getTerrainHeight(wPos.getX(i), wPos.getZ(i));
+    depth[i] = WATER_LEVEL - gy;
+  }
+  waterGeo.setAttribute('depthBelowWater', new THREE.BufferAttribute(depth, 1));
+  const wIndex = waterGeo.getIndex();
+  if (wIndex) {
+    const visible: number[] = [];
+    for (let i = 0; i < wIndex.count; i += 3) {
+      const a = wIndex.getX(i);
+      const b = wIndex.getX(i + 1);
+      const c = wIndex.getX(i + 2);
+      if (
+        Math.min(gridGroundY[a] ?? 0, gridGroundY[b] ?? 0, gridGroundY[c] ?? 0) <
+        WATER_LEVEL + 0.15
+      ) {
+        visible.push(a, b, c);
+      }
+    }
+    waterGeo.setIndex(visible);
+  }
 
   const waterMesh = new THREE.Mesh(waterGeo, waterMat);
-  waterMesh.position.set(0, WATER_LEVEL, 0);
-  waterMesh.receiveShadow = true;
   group.add(waterMesh);
 
   scene.add(group);
@@ -181,7 +182,7 @@ export function createTerrainAndWater(scene: THREE.Scene): TerrainWaterRig {
   return {
     update(elapsed, reducedMotion) {
       if (!reducedMotion) {
-        waterUniforms.uWaterTime.value = elapsed;
+        clock.value = elapsed;
       }
     },
   };

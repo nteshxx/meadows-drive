@@ -106,6 +106,50 @@ export function createAmbientLife(scene: THREE.Scene): AmbientLifeRig {
     1.25,
   );
 
+  // Dune Desert hawks circling the Great Pyramid & Oasis
+  addFlock(
+    240,
+    26,
+    218,
+    5,
+    [20, 40],
+    [new THREE.Color('#7a5539'), new THREE.Color('#59402e')],
+    1.25,
+  );
+
+  // Delta Village wetland egrets above the meandering stream & paddies
+  addFlock(
+    -206,
+    11,
+    274,
+    7,
+    [16, 34],
+    [new THREE.Color('#f8fafc'), new THREE.Color('#e2e8f0')],
+    1.0,
+  );
+
+  // Canyon Mesa eagles soaring near Mesa Arch & overlook rim
+  addFlock(
+    -286,
+    27,
+    -266,
+    5,
+    [18, 36],
+    [new THREE.Color('#5b4636'), new THREE.Color('#3a332e')],
+    1.3,
+  );
+
+  // Frost Peak snow owls over the highland plateau
+  addFlock(
+    -224,
+    16,
+    -8,
+    4,
+    [16, 30],
+    [new THREE.Color('#f1f5f9'), new THREE.Color('#dbeafe')],
+    0.95,
+  );
+
   const birdBodyGeo = new THREE.ConeGeometry(0.14, 0.72, 5);
   birdBodyGeo.rotateX(Math.PI * 0.5);
   const birdWingGeo = new THREE.BoxGeometry(0.65, 0.04, 0.28);
@@ -141,23 +185,36 @@ export function createAmbientLife(scene: THREE.Scene): AmbientLifeRig {
   const dummy = new THREE.Object3D();
   const wingDummy = new THREE.Object3D();
   const zeroMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
+  const birdWasVisible = new Uint8Array(birdCount);
+  let lastReduced = false;
 
   return {
     update(elapsed, carX, carZ, reducedMotion) {
       const t = reducedMotion ? 0 : elapsed;
+      const reducedChanged = reducedMotion !== lastReduced;
+      lastReduced = reducedMotion;
+      let anyUpdated = false;
 
-      // Update birds within 165 units of car
+      // Update birds within 165 units of car; skip re-uploading matrices for birds already hidden
       for (let i = 0; i < birdCount; i++) {
         const b = birds[i];
         if (!b) continue;
         const dx = b.cx - carX;
         const dz = b.cz - carZ;
         if (dx * dx + dz * dz > 165 * 165) {
-          birdBodies.setMatrixAt(i, zeroMatrix);
-          birdLeftWings.setMatrixAt(i, zeroMatrix);
-          birdRightWings.setMatrixAt(i, zeroMatrix);
+          if (birdWasVisible[i]) {
+            birdWasVisible[i] = 0;
+            birdBodies.setMatrixAt(i, zeroMatrix);
+            birdLeftWings.setMatrixAt(i, zeroMatrix);
+            birdRightWings.setMatrixAt(i, zeroMatrix);
+            anyUpdated = true;
+          }
           continue;
         }
+        const newlyVisible = birdWasVisible[i] === 0;
+        if (reducedMotion && !newlyVisible && !reducedChanged) continue;
+        birdWasVisible[i] = 1;
+        anyUpdated = true;
 
         const angle = b.phase + t * b.speed;
         const x = b.cx + Math.cos(angle) * b.radiusX;
@@ -186,9 +243,11 @@ export function createAmbientLife(scene: THREE.Scene): AmbientLifeRig {
         birdLeftWings.setMatrixAt(i, wingDummy.matrix);
       }
 
-      birdBodies.instanceMatrix.needsUpdate = true;
-      birdLeftWings.instanceMatrix.needsUpdate = true;
-      birdRightWings.instanceMatrix.needsUpdate = true;
+      if (anyUpdated) {
+        birdBodies.instanceMatrix.needsUpdate = true;
+        birdLeftWings.instanceMatrix.needsUpdate = true;
+        birdRightWings.instanceMatrix.needsUpdate = true;
+      }
     },
   };
 }

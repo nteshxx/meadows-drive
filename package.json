@@ -17,7 +17,8 @@
     "howler": "^2.2.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "three": "^0.174.0"
+    "three": "^0.174.0",
+    "zustand": "^5.1.1"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",

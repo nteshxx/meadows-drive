@@ -21,6 +21,8 @@ import {
 import {
   COASTAL_LOOP_SAMPLES,
   createSeededRandom,
+  DELTA_ENTRY_SAMPLES,
+  DESERT_ENTRY_SAMPLES,
   getRoadProximity,
   getTerrainHeight,
   isNearPoint,
@@ -31,6 +33,7 @@ import {
 } from '../../terrainMath';
 import type { RegionDefinition } from '../types';
 import { createCoastLandmarks } from './landmarks';
+import { buildTurtleIsland } from './turtleIsland';
 
 export const coastRegion: RegionDefinition = {
   id: 'coast',
@@ -47,8 +50,8 @@ export const coastRegion: RegionDefinition = {
       metalness: 0.04,
       flatShading: true,
       polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     });
 
     const curbMat = new THREE.MeshStandardMaterial({
@@ -98,6 +101,8 @@ export const coastRegion: RegionDefinition = {
         -1,
         0.01,
         (a, b) =>
+          isCurbInsideRoad(a, b, -1, ROAD_HALF_WIDTH, DESERT_ENTRY_SAMPLES, ROAD_HALF_WIDTH) ||
+          isCurbInsideRoad(a, b, -1, ROAD_HALF_WIDTH, DELTA_ENTRY_SAMPLES, ROAD_HALF_WIDTH) ||
           isCurbInsideRoad(a, b, -1, ROAD_HALF_WIDTH, SOUTH_CONNECTOR_SAMPLES, ROAD_HALF_WIDTH) ||
           (!a.isBridge && !b.isBridge && a.z > 218 && Math.abs(a.x) > 22),
       ),
@@ -239,6 +244,7 @@ export const coastRegion: RegionDefinition = {
 
     const landmarks = createCoastLandmarks(scene);
     colliders.push(...landmarks.colliders);
+    buildTurtleIsland(group, colliders);
 
     return {
       colliders,

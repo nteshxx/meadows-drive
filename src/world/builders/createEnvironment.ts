@@ -1,8 +1,13 @@
 import * as THREE from 'three';
+import type { CarState } from '../../types/world';
+import { type Atmosphere, addSky, createAtmosphere, setSunAngle } from '../atmosphere';
+import type { Conditions } from '../conditions';
 import { createSeededRandom } from '../terrainMath';
+import { precipitation } from '../weather';
 
 export interface EnvironmentRig {
-  update: (elapsed: number, carX: number, carZ: number, reducedMotion: boolean) => void;
+  sky: Atmosphere;
+  update: (elapsed: number, car: CarState, reducedMotion: boolean, conditions: Conditions) => void;
 }
 
 /** Generates a soft radial alpha gradient texture for wispy fog clouds. */
@@ -27,11 +32,12 @@ function createFogTexture(): THREE.CanvasTexture {
   return texture;
 }
 
-/** Builds warm EEVEE-inspired daylight lighting, atmospheric fog, sky backdrop, and drifting fog clouds. */
+/** Builds procedural atmosphere lighting, sunset/moonlight/cycle transitions, regional weather, headlights, and drifting clouds. */
 export function createEnvironment(scene: THREE.Scene): EnvironmentRig {
   const skyColor = new THREE.Color('#b6e0f5');
   scene.background = skyColor;
-  scene.fog = new THREE.FogExp2('#cfe7f5', 0.0052);
+  const fog = new THREE.FogExp2('#cfe7f5', 0.0036);
+  scene.fog = fog;
 
   const group = new THREE.Group();
   group.name = 'Environment';
@@ -41,11 +47,12 @@ export function createEnvironment(scene: THREE.Scene): EnvironmentRig {
   hemiLight.position.set(0, 60, 0);
   group.add(hemiLight);
 
-  // Warm key sunlight with soft shadows following the car
+  // Warm key sunlight / sunset / moonlight with texel-snapped shadows following the car
   const sunLight = new THREE.DirectionalLight('#fff2d6', 2.25);
   sunLight.position.set(48, 68, 34);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(1024, 1024);
+  sunLight.shadow.autoUpdate = false;
   sunLight.shadow.camera.near = 10;
   sunLight.shadow.camera.far = 185;
   const shadowSpan = 52;
@@ -64,13 +71,11 @@ export function createEnvironment(scene: THREE.Scene): EnvironmentRig {
   rimLight.position.set(-45, 25, -40);
   group.add(rimLight);
 
-  // Low-poly stylized sun disc in the sky
-  const sunDisc = new THREE.Mesh(
-    new THREE.IcosahedronGeometry(5.5, 1),
-    new THREE.MeshBasicMaterial({ color: '#fff4c2', fog: false }),
-  );
-  sunDisc.position.set(95, 92, 65);
-  group.add(sunDisc);
+  const sky = createAtmosphere();
+  const weather = precipitation(group);
+  const headlights = new THREE.SpotLight('#fff2cc', 0, 49, 0.49, 0.69, 1.35);
+  group.add(headlights, headlights.target);
+  addSky(group, sky);
 
   // Drifting fog clouds made of layered soft wisps
   const cloudGroup = new THREE.Group();
@@ -144,24 +149,81 @@ export function createEnvironment(scene: THREE.Scene): EnvironmentRig {
 
   let lastShadowX = Number.NaN;
   let lastShadowZ = Number.NaN;
+  let lastShadowTime = -1;
+  let lastLight = Number.NaN;
+  const noonKey = sunLight.color.clone();
+  const lateKey = new THREE.Color('#ffac66');
+  const noonFill = hemiLight.color.clone();
+  const lateFill = new THREE.Color('#f8c2ba');
+  const moonKey = new THREE.Color('#94bfff');
+  const moonFill = new THREE.Color('#7497ed');
+  const sunOffset = sunLight.position.clone();
 
   return {
-    update(elapsed, carX, carZ, reducedMotion) {
-      // Snap shadow frustum center to shadow texels to prevent shadow shimmer and redundant updates
+    sky,
+    update(elapsed, car, reducedMotion, c) {
+      const { x: carX, y: carY, z: carZ } = car;
+      const evening = Math.min(c.light, 1);
+      const night = Math.max(0, c.light - 1);
+      setSunAngle(sky, c);
+      weather(elapsed, carX, carY, carZ, reducedMotion, c);
+      const overcast = sky.uCloud.value;
+      fog.density = 0.0036 + overcast * 0.0026 + c.dust * 0.0013;
+      fog.color.copy(sky.uHaze.value);
+      // Keep the shadow-caster elevation high enough to prevent detached multi-metre streaks on low sun/moon angles.
+      sunOffset.copy(sky.uSun.value);
+      sunOffset.y = Math.max(0.45, sunOffset.y);
+      sunOffset.normalize().multiplyScalar(90);
+      sunLight.color.lerpColors(noonKey, lateKey, evening).lerp(moonKey, night);
+      sunLight.intensity = (2.25 + evening * 1.45 - night * 3.38) * (1 - overcast * 0.72);
+      sunLight.shadow.intensity = Math.max(0, 1 - night * 1.4) * (1 - overcast * 0.7);
+      sunLight.castShadow = sunLight.shadow.intensity > 0.02;
+      hemiLight.color.lerpColors(noonFill, lateFill, evening).lerp(moonFill, night);
+      hemiLight.intensity = 0.85 + evening * 0.26 - night * 0.63;
+      rimLight.intensity = 0.45 - evening * 0.27 - night * 0.08;
+      scene.environmentIntensity = 0.45 - evening * 0.2 - night * 0.173;
+      fogCloudMat.opacity = 0.2016 * (1 - night * 0.95);
+      groundFogMat.opacity = 0.108 * (1 - night * 0.91);
+      cloudGroup.visible = fogCloudMat.opacity > 0.008 || groundFogMat.opacity > 0.008;
+
+      // Single broad headlight beam following the pitch of the car/road at night
+      const dx = -Math.sin(car.heading);
+      const dz = -Math.cos(car.heading);
+      const slope = THREE.MathUtils.clamp(Math.tan(car.pitch), -0.19, 0.19);
+      headlights.intensity = (car.surface === 'tunnel' ? 0 : 190) * night * night;
+      headlights.visible = headlights.intensity > 0.05;
+      if (headlights.visible) {
+        headlights.position.set(carX + 2.15 * dx, carY + 1.02 + 2.15 * slope, carZ + 2.15 * dz);
+        headlights.target.position.set(carX + 19 * dx, carY + 19 * slope, carZ + 19 * dz);
+      }
+
+      if (lastLight !== c.light) {
+        lastLight = c.light;
+        lastShadowX = Number.NaN;
+      }
+
+      // Snap shadow frustum center to shadow texels to prevent shimmer and redundant redraws
       const snappedX = Math.round(carX / shadowTexelSize) * shadowTexelSize;
       const snappedZ = Math.round(carZ / shadowTexelSize) * shadowTexelSize;
-      if (snappedX !== lastShadowX || snappedZ !== lastShadowZ) {
+      const moved = snappedX !== lastShadowX || snappedZ !== lastShadowZ;
+      const shadowInterval = car.vx ** 2 + car.vz ** 2 > 0.04 ? 1 / 12 : 0.25;
+      if (moved || elapsed - lastShadowTime >= shadowInterval) {
+        sunLight.shadow.needsUpdate = true;
+        lastShadowTime = elapsed;
+      }
+      if (moved) {
         lastShadowX = snappedX;
         lastShadowZ = snappedZ;
-        sunLight.target.position.set(snappedX, 0, snappedZ);
-        sunLight.position.set(snappedX + 48, 68, snappedZ + 34);
+        const elevation = Math.round(carY / shadowTexelSize) * shadowTexelSize;
+        sunLight.target.position.set(snappedX, elevation, snappedZ);
+        sunLight.position.copy(sunLight.target.position).add(sunOffset);
         sunLight.target.updateMatrixWorld();
       }
 
-      if (!reducedMotion) {
-        for (const c of clouds) {
-          const wrapped = ((c.baseX + elapsed * c.speed + 130) % 260) - 130;
-          c.mesh.position.x = wrapped;
+      if (!reducedMotion && cloudGroup.visible) {
+        for (const cl of clouds) {
+          const wrapped = ((cl.baseX + elapsed * cl.speed + 130) % 260) - 130;
+          cl.mesh.position.x = wrapped;
         }
       }
     },

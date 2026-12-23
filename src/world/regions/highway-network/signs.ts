@@ -77,7 +77,7 @@ function createApproachGantry(
 
 /** Double-sided advance 2-post overhead highway gantries placed 62m before the East and West interchange turns. */
 export const HIGHWAY_GANTRY_SPECS: readonly HighwayGantrySpec[] = [
-  // East Interchange — South side (front faces northbound into interchange; back faces southbound toward Coast & Frost Peak)
+  // East Interchange — South side (front faces northbound into interchange; back faces southbound toward Coast, Desert & Delta)
   createApproachGantry(
     142,
     0,
@@ -88,52 +88,54 @@ export const HIGHWAY_GANTRY_SPECS: readonly HighwayGantrySpec[] = [
       right: 'Lakeside Village',
     },
     {
-      left: 'Coastal Loop',
-      center: 'Frost Peak',
+      left: 'Dune Desert',
+      center: 'Coastal Loop',
+      right: 'Delta Village',
     },
   ),
-  // East Interchange — North side (front faces southbound into interchange; back faces northbound toward Alps & Pine Forest)
+  // East Interchange — North side (front faces southbound into interchange; back faces northbound toward Alps, Canyon & Pine Forest)
   createApproachGantry(
     142,
     0,
     1,
     {
       left: 'Lakeside Village',
-      center: 'Coastal Loop',
+      center: 'Dune Desert & Coast',
       right: 'Sunny Meadows',
     },
     {
       center: 'Frost Peak',
-      right: 'Pine Forest & Alps',
+      right: 'Alps & Canyon Mesa',
     },
   ),
-  // West Interchange — South side (front faces northbound into interchange; back faces southbound toward Coast & Lakeside)
+  // West Interchange — South side (front faces northbound into interchange; back faces southbound toward Delta, Coast & Desert)
   createApproachGantry(
     -142,
     0,
     -1,
     {
       left: 'Frost Peak',
-      center: 'Pine Forest & Alps',
+      center: 'Pine & Canyon Mesa',
       right: 'Sunny Meadows',
     },
     {
-      center: 'Lakeside Village',
-      right: 'Coastal Loop',
+      left: 'Delta Village',
+      center: 'Coastal Loop',
+      right: 'Dune Desert',
     },
   ),
-  // West Interchange — North side (front faces southbound into interchange; back faces northbound toward Pine & Alps)
+  // West Interchange — North side (front faces southbound into interchange; back faces northbound toward Pine, Canyon & Alps)
   createApproachGantry(
     -142,
     0,
     1,
     {
       left: 'Sunny Meadows',
-      center: 'Coastal Loop',
+      center: 'Delta & Coastal Loop',
       right: 'Frost Peak',
     },
     {
-      left: 'Pine Forest & Alps',
+      left: 'Canyon Mesa & Pine',
       center: 'Lakeside Village',
     },
   ),
