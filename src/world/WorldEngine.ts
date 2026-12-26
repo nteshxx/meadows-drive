@@ -30,9 +30,19 @@ import { buildWorldRegionsAsync, type WorldRegionsRig } from './regions';
 import { type AmbientLifeRig, createAmbientLife } from './shared/ambientLife';
 import { createDriftEffects, type DriftEffectsRig } from './shared/driftEffects';
 import {
+  COVERED_BRIDGE_MAX_X,
+  COVERED_BRIDGE_MIN_X,
+  COVERED_BRIDGE_Z,
   getDriveableSurfaceHeight,
+  getOverheadBridgeY,
   getRegionAtExtended,
+  getRoadProximity,
   getTerrainHeight,
+  SNOW_TUNNEL_END_Z,
+  SNOW_TUNNEL_FLOOR_Y,
+  SNOW_TUNNEL_START_Z,
+  SNOW_TUNNEL_X,
+  TUNNEL_CEILING_CLEARANCE,
   TUNNEL_FLOOR_Y,
   TUNNEL_PORTAL_HALF_X,
   TUNNEL_Z,
@@ -193,6 +203,7 @@ export class WorldEngine {
   private readonly wallColliders: WallCollider[];
   private carModel: CarModelId = 'sport-coupe';
   private carProfile = getCarProfile('sport-coupe');
+  private contactShadowOpacity = 1;
   private fpsAccum = 0;
   private fpsTotalFrames = 0;
   private fpsSlowFrames = 0;
@@ -205,6 +216,14 @@ export class WorldEngine {
   private readonly desiredCamPos = new THREE.Vector3();
   private readonly desiredLookAt = new THREE.Vector3();
   private readonly cockpitUp = new THREE.Vector3(0, 1, 0);
+  private readonly camRaycaster = new THREE.Raycaster();
+  private readonly probeOrigin = new THREE.Vector3();
+  private readonly probeUpDir = new THREE.Vector3(0, 1, 0);
+  private readonly losDir = new THREE.Vector3();
+  private readonly staticOccluders: { mesh: THREE.Mesh; box: THREE.Box3 }[] = [];
+  private readonly nearbyOccluders: THREE.Mesh[] = [];
+  private overheadDuckBlend = 0;
+  private overheadCeilingY = Number.POSITIVE_INFINITY;
   private readonly motionQuery: MediaQueryList;
   private impactPulse = 0;
 
@@ -224,6 +243,8 @@ export class WorldEngine {
   private lastRaceHudUpdate = 0;
   private lastRaceActive = false;
   private lastRaceLap = -1;
+  private lastRaceSector: 1 | 2 | 3 = 1;
+  private lastRaceOffTrack = false;
   private lastPreferenceSave = 0;
   private lastSavedMarkVersion = 0;
   private lastReportedSpeed = 0;
@@ -291,9 +312,22 @@ export class WorldEngine {
     this.carState = createInitialCarState();
     this.circuitTimer.resetSession(this.carState.x, this.carState.z);
     this.applyCameraProjectionDefaults();
+    this.environment.update(0, this.carState, false, this.conditions);
     this.syncCarTransform();
+    this.collectStaticOccluders();
     this.snapCamera();
+    // Pre-warm all dynamic particles, smoke, skidmarks, and clouds so toggling weather/drifting never stutters
+    const hiddenBeforeCompile: THREE.Object3D[] = [];
+    this.scene.traverse((obj) => {
+      if (!obj.visible) {
+        hiddenBeforeCompile.push(obj);
+        obj.visible = true;
+      }
+    });
     this.renderer.compile(this.scene, this.camera);
+    for (const obj of hiddenBeforeCompile) {
+      obj.visible = false;
+    }
 
     this.lastReportedSpeed = 0;
     this.lastReportedGear = this.carState.gear;
@@ -511,8 +545,10 @@ export class WorldEngine {
   public setConditions(settings: DriveConditions): void {
     this.conditions.select(settings);
     const store = useGamePreferencesStore.getState();
-    store.setConditions(settings);
-    store.setCycleSeconds(this.conditions.getCycleSeconds());
+    store.setConditionsAndCycle(
+      settings,
+      settings.time === 'cycle' ? this.conditions.getCycleSeconds() : undefined,
+    );
   }
 
   private readonly flushPreferences = (): void => {
@@ -536,9 +572,11 @@ export class WorldEngine {
     this.lastRaceLap = -1;
     this.onRaceTelemetry?.(this.circuitTimer.snapshot(false));
     this.impactPulse = 0;
+    this.contactShadowOpacity = 1;
     this.driftEffects.reset();
     this.resetCameraOrbit();
     this.syncCarTransform();
+    this.environment.invalidateShadow();
     this.snapCamera();
     const region = getRegionAtExtended(this.carState.x, this.carState.z);
     this.lastReportedSpeed = 0;
@@ -571,13 +609,17 @@ export class WorldEngine {
       surface: surf.surface,
     });
     this.impactPulse = 0;
+    this.contactShadowOpacity = 1;
     this.driftEffects.reset();
-    this.circuitTimer.resetSession(spot.x, spot.z);
+    this.circuitTimer.resetSession(spot.x, spot.z, true);
     this.lastRaceActive = false;
     this.lastRaceLap = -1;
+    this.lastRaceSector = 1;
+    this.lastRaceOffTrack = false;
     this.onRaceTelemetry?.(this.circuitTimer.snapshot(false));
     this.resetCameraOrbit();
     this.syncCarTransform();
+    this.environment.invalidateShadow();
     this.snapCamera();
     const region = getRegionAtExtended(this.carState.x, this.carState.z);
     this.lastReportedSpeed = 0;
@@ -655,12 +697,23 @@ export class WorldEngine {
     this.sound.setEngineType(this.carProfile.engine);
     const store = useGamePreferencesStore.getState();
     store.setCarModel(model);
-    this.circuitTimer.setBestLapForCar(store.bestLapTimes[model] ?? null);
+    this.circuitTimer.setBestLapForCar(
+      store.bestLapTimes[model] ?? null,
+      this.carState.x,
+      this.carState.z,
+    );
+    this.lastRaceActive = false;
+    this.lastRaceLap = -1;
+    this.lastRaceSector = 1;
+    this.lastRaceOffTrack = false;
     this.onRaceTelemetry?.(this.circuitTimer.snapshot(false));
     this.scene.remove(this.car.root);
     disposeObjectTree(this.car.root);
     this.car = createCar(this.scene, model);
+    this.contactShadowOpacity = 1;
     this.syncCarTransform();
+    this.environment.invalidateShadow();
+    this.renderer.compile(this.car.root, this.camera, this.scene);
     this.onCarModelChange?.(model);
   }
 
@@ -800,7 +853,7 @@ export class WorldEngine {
     this.renderScaleTier += 1;
     const cap = this.renderScaleTier === 1 ? 1.0 : 0.85;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, cap));
-    this.renderer.shadowMap.enabled = this.renderScaleTier < 2;
+    this.environment.setShadowsEnabled(this.renderScaleTier < 2);
   }
 
   private syncCarTransform(): void {
@@ -828,7 +881,7 @@ export class WorldEngine {
 
     const headlightStrength = THREE.MathUtils.smoothstep(this.conditions.light, 0.78, 1.85);
     this.car.setHeadlights(headlightStrength, this.carState.steerAngle);
-    this.car.contactShadow.visible = this.carState.grounded;
+    this.car.setContactShadow(this.contactShadowOpacity);
 
     for (const wheel of this.car.wheels) {
       wheel.rotation.x = this.carState.wheelSpin;
@@ -877,7 +930,120 @@ export class WorldEngine {
     };
   }
 
-  private computeDesiredCamera(): void {
+  private collectStaticOccluders(): void {
+    this.staticOccluders.length = 0;
+    this.scene.updateMatrixWorld(true);
+    const ignoredRoots = new Set<string>([
+      'Environment',
+      'TerrainAndWater',
+      'AmbientLife',
+      'DriftEffects',
+      'PlayerCar',
+    ]);
+    for (const child of this.scene.children) {
+      if (ignoredRoots.has(child.name)) continue;
+      child.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh) || obj instanceof THREE.InstancedMesh) return;
+        const mat = obj.material;
+        if (
+          !Array.isArray(mat) &&
+          mat.transparent &&
+          mat.opacity < 0.85
+        ) {
+          return;
+        }
+        obj.geometry.computeBoundingBox();
+        const geomBox = obj.geometry.boundingBox;
+        if (!geomBox) return;
+        const worldBox = geomBox.clone().applyMatrix4(obj.matrixWorld);
+        if (worldBox.max.y - worldBox.min.y < 0.12) return;
+        this.staticOccluders.push({ mesh: obj, box: worldBox });
+      });
+    }
+  }
+
+  private gatherNearbyOccluders(
+    minX: number,
+    maxX: number,
+    minY: number,
+    maxY: number,
+    minZ: number,
+    maxZ: number,
+  ): void {
+    this.nearbyOccluders.length = 0;
+    for (const entry of this.staticOccluders) {
+      const b = entry.box;
+      if (
+        b.max.x < minX ||
+        b.min.x > maxX ||
+        b.max.z < minZ ||
+        b.min.z > maxZ ||
+        b.max.y < minY ||
+        b.min.y > maxY
+      ) {
+        continue;
+      }
+      this.nearbyOccluders.push(entry.mesh);
+    }
+  }
+
+  private probeLowestCeiling(
+    carX: number,
+    carY: number,
+    carZ: number,
+    carFx: number,
+    carFz: number,
+    camX: number,
+    camZ: number,
+  ): number {
+    let minCeilingY = Number.POSITIVE_INFINITY;
+
+    const minX = Math.min(carX, camX, carX + carFx * 10) - 4;
+    const maxX = Math.max(carX, camX, carX + carFx * 10) + 4;
+    const minZ = Math.min(carZ, camZ, carZ + carFz * 10) - 4;
+    const maxZ = Math.max(carZ, camZ, carZ + carFz * 10) + 4;
+    this.gatherNearbyOccluders(minX, maxX, carY + 1.7, carY + 10.5, minZ, maxZ);
+
+    const checkBridgeAt = (px: number, pz: number, localSurfaceY: number) => {
+      const bridgeY = getOverheadBridgeY(px, pz, localSurfaceY);
+      if (bridgeY !== null) {
+        minCeilingY = Math.min(minCeilingY, bridgeY - 0.55);
+      }
+    };
+
+    const probePoints: readonly [number, number][] = [
+      [carX + carFx * 10, carZ + carFz * 10],
+      [carX + carFx * 4, carZ + carFz * 4],
+      [carX, carZ],
+    ];
+    for (const [px, pz] of probePoints) {
+      const localRoad = getRoadProximity(px, pz, carY + 1.5);
+      const localFloorY = Math.max(
+        carY,
+        getTerrainHeight(px, pz),
+        localRoad.onRoad ? localRoad.y : Number.NEGATIVE_INFINITY,
+      );
+      checkBridgeAt(px, pz, localFloorY);
+      if (this.nearbyOccluders.length > 0) {
+        this.camRaycaster.near = 0.2;
+        this.camRaycaster.far = 8.6;
+        this.probeOrigin.set(px, localFloorY + 0.65, pz);
+        this.camRaycaster.set(this.probeOrigin, this.probeUpDir);
+        const hits = this.camRaycaster.intersectObjects(this.nearbyOccluders, false);
+        for (const hit of hits) {
+          const hitY = localFloorY + 0.65 + hit.distance;
+          if (hitY >= localFloorY + 1.85 && hitY < minCeilingY) {
+            minCeilingY = hitY;
+            break;
+          }
+        }
+      }
+    }
+
+    return minCeilingY;
+  }
+
+  private computeDesiredCamera(dt = 0, snap = false): void {
     const carFx = -Math.sin(this.carState.heading);
     const carFz = -Math.cos(this.carState.heading);
 
@@ -919,6 +1085,32 @@ export class WorldEngine {
       return;
     }
 
+    const inHillTunnel =
+      (this.carState.surface === 'tunnel' && Math.abs(this.carState.z - TUNNEL_Z) < 12) ||
+      (this.carState.y < TUNNEL_FLOOR_Y + TUNNEL_CEILING_CLEARANCE &&
+        Math.abs(this.carState.z - TUNNEL_Z) < 6.0 &&
+        Math.abs(this.carState.x) < TUNNEL_PORTAL_HALF_X + 10);
+    const inSnowTunnel =
+      (this.carState.surface === 'tunnel' && Math.abs(this.carState.x - SNOW_TUNNEL_X) < 12) ||
+      (this.carState.y > SNOW_TUNNEL_FLOOR_Y - 2.0 &&
+        this.carState.y < SNOW_TUNNEL_FLOOR_Y + TUNNEL_CEILING_CLEARANCE &&
+        Math.abs(this.carState.x - SNOW_TUNNEL_X) < 6.0 &&
+        this.carState.z >= SNOW_TUNNEL_START_Z - 10 &&
+        this.carState.z <= SNOW_TUNNEL_END_Z + 10);
+    const inCoveredBridge =
+      this.carState.y < 4.5 &&
+      Math.abs(this.carState.z - COVERED_BRIDGE_Z) < 5.5 &&
+      this.carState.x >= COVERED_BRIDGE_MIN_X - 10 &&
+      this.carState.x <= COVERED_BRIDGE_MAX_X + 10;
+    const onWoodTrussBridge =
+      this.carState.surface === 'bridge' &&
+      this.carState.x >= -192 &&
+      this.carState.x <= -136 &&
+      this.carState.z <= -322 &&
+      this.carState.z >= -364 &&
+      this.carState.y > 14.0;
+    const overheadBridgeNow = getOverheadBridgeY(this.carState.x, this.carState.z, this.carState.y);
+
     if (this.cameraMode === 'overhead') {
       const zoomScale = Math.max(0.55, 1 + this.orbitDistanceOffset * 0.05);
       const baseX = -carFx * 7 * zoomScale;
@@ -927,6 +1119,32 @@ export class WorldEngine {
       const sinYaw = Math.sin(this.orbitYaw);
       const rotX = baseX * cosYaw + baseZ * sinYaw;
       const rotZ = -baseX * sinYaw + baseZ * cosYaw;
+
+      if (inHillTunnel || inSnowTunnel || inCoveredBridge || overheadBridgeNow !== null) {
+        const yaw = this.carState.heading + this.orbitYaw;
+        let camX = this.carState.x + Math.sin(yaw) * 8.2;
+        let camZ = this.carState.z + Math.cos(yaw) * 8.2;
+        let camY = this.carState.y + 2.45;
+        if (inHillTunnel) {
+          camZ = THREE.MathUtils.clamp(camZ, TUNNEL_Z - 3.6, TUNNEL_Z + 3.6);
+          camY = Math.min(camY, TUNNEL_FLOOR_Y + 3.4);
+        } else if (inSnowTunnel) {
+          camX = THREE.MathUtils.clamp(camX, SNOW_TUNNEL_X - 3.6, SNOW_TUNNEL_X + 3.6);
+          camY = Math.min(camY, SNOW_TUNNEL_FLOOR_Y + 3.4);
+        } else if (inCoveredBridge) {
+          camZ = THREE.MathUtils.clamp(camZ, COVERED_BRIDGE_Z - 3.1, COVERED_BRIDGE_Z + 3.1);
+          camY = Math.min(camY, 1.75 + 2.8);
+        } else if (overheadBridgeNow !== null) {
+          camY = Math.min(camY, overheadBridgeNow - 1.0);
+        }
+        this.desiredCamPos.set(camX, camY, camZ);
+        this.desiredLookAt.set(
+          this.carState.x + carFx * 4,
+          this.carState.y + 1.2,
+          this.carState.z + carFz * 4,
+        );
+        return;
+      }
 
       this.desiredCamPos.set(
         this.carState.x + rotX,
@@ -938,46 +1156,131 @@ export class WorldEngine {
     }
 
     const preset = this.getChasePreset();
-    const inOrEnteringTunnel =
-      this.carState.surface === 'tunnel' ||
-      (Math.abs(this.carState.z - TUNNEL_Z) < 6.0 &&
-        Math.abs(this.carState.x) < TUNNEL_PORTAL_HALF_X + 10);
+    const yaw = this.carState.heading + this.orbitYaw;
 
-    // Subtle speed pullback (reduced by 50% so speeding cars stay tightly framed)
+    // Estimate the normal chase camera footprint for overhead board/bridge/tunnel clearance probing
     const speedPullback = Math.min(0.55, Math.abs(this.carState.speed) * 0.009);
+    const probeCamX = this.carState.x + Math.sin(yaw) * (preset.backDist + speedPullback);
+    const probeCamZ = this.carState.z + Math.cos(yaw) * (preset.backDist + speedPullback);
+    const normalDesiredY = this.carState.y + preset.baseHeight + speedPullback * 0.2;
+
+    let rawCeilingY = this.probeLowestCeiling(
+      this.carState.x,
+      this.carState.y,
+      this.carState.z,
+      carFx,
+      carFz,
+      probeCamX,
+      probeCamZ,
+    );
+    if (inHillTunnel) rawCeilingY = Math.min(rawCeilingY, TUNNEL_FLOOR_Y + 4.3);
+    if (inSnowTunnel) rawCeilingY = Math.min(rawCeilingY, SNOW_TUNNEL_FLOOR_Y + 4.3);
+    if (inCoveredBridge) rawCeilingY = Math.min(rawCeilingY, 1.75 + 3.65);
+    if (onWoodTrussBridge) rawCeilingY = Math.min(rawCeilingY, this.carState.y + 3.15);
+
+    const inEnclosedTunnelOrBridge = inHillTunnel || inSnowTunnel || inCoveredBridge;
+    const rawDuckBlend = inEnclosedTunnelOrBridge
+      ? 1
+      : rawCeilingY < normalDesiredY + 0.65
+        ? THREE.MathUtils.clamp((normalDesiredY + 0.65 - rawCeilingY) / 1.6, 0.35, 1)
+        : 0;
+
+    if (snap || dt <= 0) {
+      this.overheadDuckBlend = rawDuckBlend;
+      this.overheadCeilingY = rawCeilingY;
+    } else {
+      const duckRate = rawDuckBlend > this.overheadDuckBlend ? 10 : 4.5;
+      this.overheadDuckBlend +=
+        (rawDuckBlend - this.overheadDuckBlend) * (1 - Math.exp(-duckRate * dt));
+      if (rawCeilingY < Number.POSITIVE_INFINITY) {
+        if (this.overheadCeilingY === Number.POSITIVE_INFINITY) {
+          this.overheadCeilingY = rawCeilingY;
+        } else {
+          const ceilRate = rawCeilingY < this.overheadCeilingY ? 12 : 6;
+          this.overheadCeilingY +=
+            (rawCeilingY - this.overheadCeilingY) * (1 - Math.exp(-ceilRate * dt));
+        }
+      } else if (this.overheadDuckBlend < 0.02) {
+        this.overheadCeilingY = Number.POSITIVE_INFINITY;
+      }
+    }
+
+    const duck = this.overheadDuckBlend;
     const backDist =
-      (inOrEnteringTunnel ? preset.tunnelBackDist : preset.backDist) +
-      speedPullback * (inOrEnteringTunnel ? 0.35 : 1);
+      THREE.MathUtils.lerp(preset.backDist, preset.tunnelBackDist, duck) +
+      speedPullback * THREE.MathUtils.lerp(1, 0.35, duck);
     const baseHeight =
-      (inOrEnteringTunnel ? preset.tunnelHeight : preset.baseHeight) +
-      speedPullback * (inOrEnteringTunnel ? 0.08 : 0.2);
+      THREE.MathUtils.lerp(preset.baseHeight, preset.tunnelHeight, duck) +
+      speedPullback * THREE.MathUtils.lerp(0.2, 0.08, duck);
     const baseRadius = Math.hypot(backDist, baseHeight);
     const radius = Math.max(4.8, baseRadius + this.orbitDistanceOffset);
     const basePitch = Math.atan2(baseHeight, backDist);
-    const maxPitch = inOrEnteringTunnel ? 0.42 : 1.25;
+    const maxPitch = THREE.MathUtils.lerp(1.25, 0.42, duck);
     const pitch = Math.max(0.08, Math.min(maxPitch, basePitch + this.orbitPitch));
 
-    const yaw = this.carState.heading + this.orbitYaw;
     const horizDist = radius * Math.cos(pitch);
     const vertOffset = radius * Math.sin(pitch);
 
-    const camX = this.carState.x + Math.sin(yaw) * horizDist;
+    let camX = this.carState.x + Math.sin(yaw) * horizDist;
     let camZ = this.carState.z + Math.cos(yaw) * horizDist;
 
-    const camInTunnelBore =
+    const camInHillTunnelBore =
       Math.abs(camX) < TUNNEL_PORTAL_HALF_X + 1.5 &&
-      (this.carState.surface === 'tunnel' || Math.abs(camZ - TUNNEL_Z) < 6.5);
+      (inHillTunnel || Math.abs(camZ - TUNNEL_Z) < 6.5);
+    const camInSnowTunnelBore =
+      camZ >= SNOW_TUNNEL_START_Z - 1.5 &&
+      camZ <= SNOW_TUNNEL_END_Z + 1.5 &&
+      (inSnowTunnel || Math.abs(camX - SNOW_TUNNEL_X) < 6.5);
+    const camInCoveredBridgeBore =
+      camX >= COVERED_BRIDGE_MIN_X - 1.0 &&
+      camX <= COVERED_BRIDGE_MAX_X + 1.0 &&
+      (inCoveredBridge || Math.abs(camZ - COVERED_BRIDGE_Z) < 5.2);
 
     let camY: number;
-    if (camInTunnelBore) {
-      camZ = Math.max(TUNNEL_Z - 3.6, Math.min(TUNNEL_Z + 3.6, camZ));
+    if (camInHillTunnelBore) {
+      camZ = THREE.MathUtils.clamp(camZ, TUNNEL_Z - 3.6, TUNNEL_Z + 3.6);
       camY = Math.min(
         TUNNEL_FLOOR_Y + 3.4,
         Math.max(TUNNEL_FLOOR_Y + 1.2, this.carState.y + vertOffset),
       );
+    } else if (camInSnowTunnelBore) {
+      camX = THREE.MathUtils.clamp(camX, SNOW_TUNNEL_X - 3.6, SNOW_TUNNEL_X + 3.6);
+      camY = Math.min(
+        SNOW_TUNNEL_FLOOR_Y + 3.4,
+        Math.max(SNOW_TUNNEL_FLOOR_Y + 1.2, this.carState.y + vertOffset),
+      );
+    } else if (camInCoveredBridgeBore) {
+      camZ = THREE.MathUtils.clamp(camZ, COVERED_BRIDGE_Z - 3.1, COVERED_BRIDGE_Z + 3.1);
+      camY = Math.min(1.75 + 2.8, Math.max(1.75 + 1.2, this.carState.y + vertOffset));
     } else {
       const floorY = Math.max(getTerrainHeight(camX, camZ), WATER_LEVEL) + 1.2;
       camY = Math.max(floorY, this.carState.y + vertOffset);
+      if (this.overheadCeilingY < Number.POSITIVE_INFINITY) {
+        const ceilCap = Math.max(this.carState.y + 1.35, this.overheadCeilingY - 0.9);
+        camY = Math.min(camY, ceilCap);
+      }
+    }
+
+    // Final line-of-sight check from car to camera so no board, arch, bridge, or wall blocks the view
+    if (!camInHillTunnelBore && !camInSnowTunnelBore && this.nearbyOccluders.length > 0) {
+      const eyeY = this.carState.y + 1.25;
+      this.probeOrigin.set(this.carState.x, eyeY, this.carState.z);
+      this.losDir.set(camX - this.carState.x, camY - eyeY, camZ - this.carState.z);
+      const camDist = this.losDir.length();
+      if (camDist > 1.8) {
+        this.losDir.divideScalar(camDist);
+        this.camRaycaster.near = 0.8;
+        this.camRaycaster.far = camDist - 0.15;
+        this.camRaycaster.set(this.probeOrigin, this.losDir);
+        const losHits = this.camRaycaster.intersectObjects(this.nearbyOccluders, false);
+        const firstHit = losHits[0];
+        if (firstHit && firstHit.distance > 1.6) {
+          const safeDist = Math.max(1.6, firstHit.distance - 0.4);
+          camX = this.carState.x + this.losDir.x * safeDist;
+          camY = Math.max(this.carState.y + 1.15, eyeY + this.losDir.y * safeDist);
+          camZ = this.carState.z + this.losDir.z * safeDist;
+        }
+      }
     }
 
     this.desiredCamPos.set(camX, camY, camZ);
@@ -991,7 +1294,9 @@ export class WorldEngine {
   }
 
   private snapCamera(): void {
-    this.computeDesiredCamera();
+    this.overheadDuckBlend = 0;
+    this.overheadCeilingY = Number.POSITIVE_INFINITY;
+    this.computeDesiredCamera(0, true);
     this.camPos.copy(this.desiredCamPos);
     this.camLookAt.copy(this.desiredLookAt);
     this.camera.position.copy(this.camPos);
@@ -1017,20 +1322,22 @@ export class WorldEngine {
     this.lastTime = now;
     this.elapsed += dt;
 
-    // Adaptive quality: sustained sub-55 FPS drops the render scale (1.5 -> 1.25 -> 1.0)
+    // Adaptive quality: sustained sub-48 FPS after startup warmup steps down pixel ratio (and shadows on Tier 2)
     if (dt > 0 && dt < 0.4) {
       this.instantaneousFps = 1 / dt;
-      this.fpsAccum += dt;
-      this.fpsTotalFrames += 1;
-      if (dt > 1 / 55) this.fpsSlowFrames += 1;
-      if (this.fpsAccum >= 1.5) {
-        const slowFrac = this.fpsSlowFrames / Math.max(1, this.fpsTotalFrames);
-        if (slowFrac > 0.22 && this.instantaneousFps < 55) {
-          this.maybeDegradeRenderScale();
+      if (this.elapsed > 3.5) {
+        this.fpsAccum += dt;
+        this.fpsTotalFrames += 1;
+        if (dt > 1 / 48) this.fpsSlowFrames += 1;
+        if (this.fpsAccum >= 1.5) {
+          const slowFrac = this.fpsSlowFrames / Math.max(1, this.fpsTotalFrames);
+          if (slowFrac > 0.32 && this.instantaneousFps < 48) {
+            this.maybeDegradeRenderScale();
+          }
+          this.fpsAccum = 0;
+          this.fpsTotalFrames = 0;
+          this.fpsSlowFrames = 0;
         }
-        this.fpsAccum = 0;
-        this.fpsTotalFrames = 0;
-        this.fpsSlowFrames = 0;
       }
     }
 
@@ -1053,6 +1360,10 @@ export class WorldEngine {
           this.impactPulse * Math.exp(-12 * dt),
           THREE.MathUtils.smoothstep(impact, 0.19, 1),
         );
+    const targetShadowOpacity = this.carState.grounded ? 1 : 0;
+    const shadowRate = this.carState.grounded ? 22 : 12;
+    this.contactShadowOpacity +=
+      (targetShadowOpacity - this.contactShadowOpacity) * (1 - Math.exp(-shadowRate * dt));
     this.syncCarTransform();
 
     const region = getRegionAtExtended(this.carState.x, this.carState.z);
@@ -1060,8 +1371,8 @@ export class WorldEngine {
       this.elapsed * 1000,
       dt,
       this.carState.x,
+      this.carState.y,
       this.carState.z,
-      region,
       this.carState.surface,
       (lapMs) => {
         useGamePreferencesStore.getState().setBestLapTime(this.carModel, lapMs);
@@ -1071,10 +1382,14 @@ export class WorldEngine {
       this.onRaceTelemetry &&
       (race.active !== this.lastRaceActive ||
         race.lap !== this.lastRaceLap ||
+        race.currentSector !== this.lastRaceSector ||
+        race.offTrack !== this.lastRaceOffTrack ||
         (race.active && now - this.lastRaceHudUpdate >= 80))
     ) {
       this.lastRaceActive = race.active;
       this.lastRaceLap = race.lap;
+      this.lastRaceSector = race.currentSector;
+      this.lastRaceOffTrack = race.offTrack;
       this.lastRaceHudUpdate = now;
       this.onRaceTelemetry(race);
     }
@@ -1083,6 +1398,7 @@ export class WorldEngine {
       dt,
       reducedMotion,
       this.carState.x,
+      this.carState.y,
       this.carState.z,
       this.carState.surface,
     );
@@ -1137,7 +1453,7 @@ export class WorldEngine {
       this.orbitPitch += (0 - this.orbitPitch) * recenter;
     }
 
-    this.computeDesiredCamera();
+    this.computeDesiredCamera(dt, reducedMotion);
     const followRate = this.isDraggingCamera ? 24 : 10.5;
     const camFollow =
       reducedMotion || this.cameraMode === 'hood' || this.cameraMode === 'cockpit'

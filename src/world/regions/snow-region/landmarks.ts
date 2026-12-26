@@ -935,28 +935,51 @@ function buildAlpineWaterfall(
   }
   wfGroup.add(streamGroup);
 
-  // 4. Rising waterfall mist / spray particles over plunge basin
+  // 4. GPU-animated rising waterfall mist / spray particles over plunge basin (zero CPU uploads)
   const mistCount = 90;
   const mistPos = new Float32Array(mistCount * 3);
   const mistPhase = new Float32Array(mistCount);
   for (let i = 0; i < mistCount; i++) {
     mistPhase[i] = rand();
     mistPos[i * 3] = poolX + (rand() - 0.5) * 10.5;
-    mistPos[i * 3 + 1] = poolY + 0.4 + rand() * 4.8;
+    mistPos[i * 3 + 1] = poolY + 0.3;
     mistPos[i * 3 + 2] = poolZ + (rand() - 0.5) * 10.5;
   }
   const mistGeo = new THREE.BufferGeometry();
   mistGeo.setAttribute('position', new THREE.BufferAttribute(mistPos, 3));
+  mistGeo.setAttribute('aPhase', new THREE.BufferAttribute(mistPhase, 1));
+  const mistUniforms = { uTime: { value: 0 } };
   const mistPoints = new THREE.Points(
     mistGeo,
-    new THREE.PointsMaterial({
-      color: '#e8f9ff',
-      size: 0.72,
+    new THREE.ShaderMaterial({
+      uniforms: mistUniforms,
       transparent: true,
-      opacity: 0.65,
       depthWrite: false,
+      vertexShader: `
+      attribute float aPhase;
+      uniform float uTime;
+      varying float vFade;
+      void main(){
+        float u = fract(uTime * 0.32 + aPhase);
+        vec3 p = vec3(position.x, position.y + u * 5.2, position.z);
+        vec4 cam = modelViewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * cam;
+        vFade = sin(u * 3.1415926) * 0.65;
+        gl_PointSize = clamp(250.0 / max(1.0, -cam.z), 1.5, 14.0);
+      }`,
+      fragmentShader: `
+      varying float vFade;
+      void main(){
+        float d = length(gl_PointCoord - 0.5);
+        float a = (1.0 - smoothstep(0.08, 0.5, d)) * vFade;
+        if (a < 0.008) discard;
+        gl_FragColor = vec4(0.91, 0.976, 1.0, a);
+        #include <colorspace_fragment>
+      }`,
     }),
   );
+  mistGeo.computeBoundingSphere();
+  mistPoints.frustumCulled = false;
   wfGroup.add(mistPoints);
 
   // 5. Snow-laden pines framing the waterfall gorge
@@ -1005,15 +1028,7 @@ function buildAlpineWaterfall(
         s.mesh.rotation.x = 0.22;
       }
     }
-    const attr = mistGeo.attributes.position;
-    if (attr instanceof THREE.BufferAttribute) {
-      const arr = attr.array as Float32Array;
-      for (let i = 0; i < mistCount; i++) {
-        const u = (elapsed * 0.32 + (mistPhase[i] ?? 0)) % 1;
-        arr[i * 3 + 1] = poolY + 0.3 + u * 5.2;
-      }
-      attr.needsUpdate = true;
-    }
+    mistUniforms.uTime.value = elapsed;
   };
 }
 
@@ -1021,7 +1036,7 @@ function buildAlpineWaterfall(
 export function createSnowLandmarks(scene: THREE.Scene): {
   colliders: CircleCollider[];
   wallColliders: WallCollider[];
-  update: (elapsed: number, reducedMotion: boolean) => void;
+  update: (elapsed: number, carX: number, carZ: number, reducedMotion: boolean) => void;
 } {
   const group = new THREE.Group();
   group.name = 'SnowLandmarks';
@@ -1084,9 +1099,13 @@ export function createSnowLandmarks(scene: THREE.Scene): {
   return {
     colliders,
     wallColliders,
-    update(elapsed, reducedMotion) {
-      updateYeti(elapsed, reducedMotion);
-      updateWaterfall(elapsed, reducedMotion);
+    update(elapsed, carX, carZ, reducedMotion) {
+      if (Math.hypot(carX - YETI_CAVE_POS.x, carZ - YETI_CAVE_POS.z) < 120) {
+        updateYeti(elapsed, reducedMotion);
+      }
+      if (Math.hypot(carX + 416, carZ - 54) < 140) {
+        updateWaterfall(elapsed, reducedMotion);
+      }
     },
   };
 }

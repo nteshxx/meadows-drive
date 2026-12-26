@@ -73,6 +73,41 @@ export function isCurbInsideRoad(
   return check(a) || check(b);
 }
 
+/**
+ * Clips a curb segment `[a, b]` on `side` of a road so it terminates flush at an
+ * intersecting road's `targetHalfWidth` boundary without leaving segment-sized corner gaps.
+ */
+export function clipCurbOutsideRoad(
+  a: RoadSample,
+  b: RoadSample,
+  side: -1 | 1,
+  roadHalfWidth: number,
+  targetSamples: readonly RoadSample[],
+  targetHalfWidth: number,
+  closed = false,
+): [RoadSample, RoadSample] | null {
+  const limitSq = targetHalfWidth ** 2;
+  const isInside = (s: RoadSample): boolean => {
+    const cx = s.x + -s.tz * side * roadHalfWidth;
+    const cz = s.z + s.tx * side * roadHalfWidth;
+    return closestPointOnRoadSamples(targetSamples, closed, cx, cz).distSq < limitSq;
+  };
+  const aIn = isInside(a);
+  const bIn = isInside(b);
+  if (aIn && bIn) return null;
+  if (!aIn && !bIn) return [a, b];
+
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0; i < 12; i++) {
+    const mid = (lo + hi) * 0.5;
+    if (isInside(lerpRoadSample(a, b, mid)) === aIn) lo = mid;
+    else hi = mid;
+  }
+  const boundary = lerpRoadSample(a, b, (lo + hi) * 0.5);
+  return aIn ? [boundary, b] : [a, boundary];
+}
+
 export interface BranchParentSpec {
   samples: readonly RoadSample[];
   closed: boolean;
@@ -163,44 +198,86 @@ export function conformBranchRibbonToParents(
 export function createRibbonGeometry(
   samples: readonly RoadSample[],
   closed: boolean,
-  leftOffset: number,
-  rightOffset: number,
+  leftOffset: number | ((s: RoadSample) => number),
+  rightOffset: number | ((s: RoadSample) => number),
   yOffset: number,
   crossSegments = 2,
+  skipSegment?: (a: RoadSample, b: RoadSample) => boolean,
 ): THREE.BufferGeometry {
   const count = samples.length;
   const cols = crossSegments + 1;
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
+  const resolveLeft = typeof leftOffset === 'function' ? leftOffset : () => leftOffset;
+  const resolveRight = typeof rightOffset === 'function' ? rightOffset : () => rightOffset;
 
-  let dist = 0;
-  const vertexRings = closed ? count + 1 : count;
-  for (let i = 0; i < vertexRings; i++) {
-    const s = samples[i % count];
-    if (!s) continue;
-    if (i > 0) {
-      const prev = samples[(i - 1) % count];
-      if (prev) dist += Math.hypot(s.x - prev.x, s.z - prev.z);
+  if (skipSegment) {
+    const segCount = closed ? count : count - 1;
+    let dist = 0;
+    for (let i = 0; i < segCount; i++) {
+      const a = samples[i];
+      const b = samples[(i + 1) % count];
+      if (!a || !b) continue;
+      const segLen = Math.hypot(b.x - a.x, b.z - a.z);
+      const d0 = dist;
+      dist += segLen;
+      if (skipSegment(a, b)) continue;
+
+      const base = positions.length / 3;
+      for (const [s, d] of [
+        [a, d0],
+        [b, dist],
+      ] as const) {
+        const nx = -s.tz;
+        const nz = s.tx;
+        const y = s.y + yOffset;
+        const lo = resolveLeft(s);
+        const ro = resolveRight(s);
+        for (let c = 0; c <= crossSegments; c++) {
+          const offset = lo + ((ro - lo) * c) / crossSegments;
+          positions.push(s.x + nx * offset, y, s.z + nz * offset);
+          uvs.push(offset * 0.25, d * 0.25);
+        }
+      }
+      for (let c = 0; c < crossSegments; c++) {
+        const i0 = base + c;
+        const i1 = base + cols + c;
+        indices.push(i0, i0 + 1, i1);
+        indices.push(i0 + 1, i1 + 1, i1);
+      }
     }
-    const nx = -s.tz;
-    const nz = s.tx;
-    const y = s.y + yOffset;
+  } else {
+    let dist = 0;
+    const vertexRings = closed ? count + 1 : count;
+    for (let i = 0; i < vertexRings; i++) {
+      const s = samples[i % count];
+      if (!s) continue;
+      if (i > 0) {
+        const prev = samples[(i - 1) % count];
+        if (prev) dist += Math.hypot(s.x - prev.x, s.z - prev.z);
+      }
+      const nx = -s.tz;
+      const nz = s.tx;
+      const y = s.y + yOffset;
+      const lo = resolveLeft(s);
+      const ro = resolveRight(s);
 
-    for (let c = 0; c <= crossSegments; c++) {
-      const offset = leftOffset + ((rightOffset - leftOffset) * c) / crossSegments;
-      positions.push(s.x + nx * offset, y, s.z + nz * offset);
-      uvs.push(offset * 0.25, dist * 0.25);
+      for (let c = 0; c <= crossSegments; c++) {
+        const offset = lo + ((ro - lo) * c) / crossSegments;
+        positions.push(s.x + nx * offset, y, s.z + nz * offset);
+        uvs.push(offset * 0.25, dist * 0.25);
+      }
     }
-  }
 
-  const segCount = closed ? count : count - 1;
-  for (let i = 0; i < segCount; i++) {
-    for (let c = 0; c < crossSegments; c++) {
-      const i0 = i * cols + c;
-      const i1 = (i + 1) * cols + c;
-      indices.push(i0, i0 + 1, i1);
-      indices.push(i0 + 1, i1 + 1, i1);
+    const segCount = closed ? count : count - 1;
+    for (let i = 0; i < segCount; i++) {
+      for (let c = 0; c < crossSegments; c++) {
+        const i0 = i * cols + c;
+        const i1 = (i + 1) * cols + c;
+        indices.push(i0, i0 + 1, i1);
+        indices.push(i0 + 1, i1 + 1, i1);
+      }
     }
   }
 
@@ -273,7 +350,7 @@ export function getRoadPointAtZ(
 export function createCurbGeometry(
   samples: readonly RoadSample[],
   closed: boolean,
-  halfWidth: number,
+  halfWidth: number | ((s: RoadSample) => number),
   side: -1 | 1,
   yOffset: number,
   skipSegment?: (a: RoadSample, b: RoadSample) => boolean,
@@ -284,12 +361,14 @@ export function createCurbGeometry(
   const segCount = closed ? count : count - 1;
   const positions: number[] = [];
   const indices: number[] = [];
-  const innerOffset = side * halfWidth;
-  const outerOffset = side * (halfWidth + curbWidth);
-  const leftOffset = Math.min(innerOffset, outerOffset);
-  const rightOffset = Math.max(innerOffset, outerOffset);
+  const resolveHalfWidth = typeof halfWidth === 'function' ? halfWidth : () => halfWidth;
 
   const pushPair = (s: RoadSample): void => {
+    const hw = resolveHalfWidth(s);
+    const innerOffset = side * hw;
+    const outerOffset = side * (hw + curbWidth);
+    const leftOffset = Math.min(innerOffset, outerOffset);
+    const rightOffset = Math.max(innerOffset, outerOffset);
     const nx = -s.tz;
     const nz = s.tx;
     const y = s.y + yOffset;
@@ -379,16 +458,20 @@ export function collectDashedLineMatrices(
 export function createSolidStripeGeometry(
   samples: readonly RoadSample[],
   closed: boolean,
-  lateralOffset: number,
+  lateralOffset: number | ((s: RoadSample) => number),
   halfThickness: number,
   yOffset = 0.046,
+  skipSegment?: (a: RoadSample, b: RoadSample) => boolean,
 ): THREE.BufferGeometry {
+  const resolveOffset = typeof lateralOffset === 'function' ? lateralOffset : () => lateralOffset;
   return createRibbonGeometry(
     samples,
     closed,
-    lateralOffset - halfThickness,
-    lateralOffset + halfThickness,
+    (s) => resolveOffset(s) - halfThickness,
+    (s) => resolveOffset(s) + halfThickness,
     yOffset,
+    2,
+    skipSegment,
   );
 }
 
@@ -398,7 +481,7 @@ export function addGuardrailAlongSamples(
   postMatrices: THREE.Matrix4[],
   samples: readonly RoadSample[],
   closed: boolean,
-  lateralOffset: number,
+  lateralOffset: number | ((s: RoadSample) => number),
   includeSegment: (a: RoadSample, b: RoadSample) => boolean,
   wallColliders?: WallCollider[],
 ): void {
@@ -407,6 +490,7 @@ export function addGuardrailAlongSamples(
   const railHeight = 0.62;
   const halfThick = 0.07;
   const halfHeight = 0.12;
+  const resolveOffset = typeof lateralOffset === 'function' ? lateralOffset : () => lateralOffset;
   let postAccum = 0;
 
   for (let i = 0; i < segCount; i++) {
@@ -418,10 +502,12 @@ export function addGuardrailAlongSamples(
       continue;
     }
 
-    const ax = a.x + -a.tz * lateralOffset;
-    const az = a.z + a.tx * lateralOffset;
-    const bx = b.x + -b.tz * lateralOffset;
-    const bz = b.z + b.tx * lateralOffset;
+    const offsetA = resolveOffset(a);
+    const offsetB = resolveOffset(b);
+    const ax = a.x + -a.tz * offsetA;
+    const az = a.z + a.tx * offsetA;
+    const bx = b.x + -b.tz * offsetB;
+    const bz = b.z + b.tx * offsetB;
     const dx = bx - ax;
     const dz = bz - az;
     const dy = b.y - a.y;
@@ -640,7 +726,7 @@ export function buildSandbarChannelMarkers(
   );
   if (markerMesh) {
     markerMesh.name = 'Sandbar channel markers';
-    markerMesh.castShadow = true;
+    markerMesh.castShadow = false;
     markerMesh.receiveShadow = true;
     group.add(markerMesh);
   }

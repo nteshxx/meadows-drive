@@ -3,10 +3,10 @@ import type { CircleCollider, RoadSample } from '../../../types/world';
 import { addMergedMesh } from '../../shared/geometryMerge';
 import {
   buildInstancedDashes,
+  clipCurbOutsideRoad,
   collectDashedLineMatrices,
   createCurbGeometry,
   createRibbonGeometry,
-  isCurbInsideRoad,
 } from '../../shared/roadBuilder';
 import {
   COASTAL_LOOP_SAMPLES,
@@ -17,6 +17,52 @@ import {
   SEA_BRIDGE_SAMPLES,
   SNOW_COAST_BRIDGE_SAMPLES,
 } from '../../terrainMath';
+
+/**
+ * Samples an arm spline at `targetRadius` from the roundabout center `(cx, cz)`, choosing the
+ * end attached to the roundabout and returning the outward-pointing tangent `(ux, uz)`.
+ */
+function sampleArmAtRadius(
+  samples: readonly RoadSample[],
+  cx: number,
+  cz: number,
+  targetRadius: number,
+): { x: number; y: number; z: number; ux: number; uz: number } | undefined {
+  const first = samples[0];
+  const last = samples[samples.length - 1];
+  if (!first || !last) return undefined;
+  const startNear =
+    Math.hypot(first.x - cx, first.z - cz) <= Math.hypot(last.x - cx, last.z - cz);
+  const step = startNear ? 1 : -1;
+  const startIdx = startNear ? 0 : samples.length - 1;
+  const endIdx = startNear ? samples.length - 1 : 0;
+
+  for (let i = startIdx; i !== endIdx; i += step) {
+    const a = samples[i];
+    const b = samples[i + step];
+    if (!a || !b) continue;
+    const ra = Math.hypot(a.x - cx, a.z - cz);
+    const rb = Math.hypot(b.x - cx, b.z - cz);
+    if (ra <= targetRadius && rb >= targetRadius) {
+      const denom = rb - ra || 1;
+      const t = Math.max(0, Math.min(1, (targetRadius - ra) / denom));
+      const x = a.x + (b.x - a.x) * t;
+      const y = a.y + (b.y - a.y) * t;
+      const z = a.z + (b.z - a.z) * t;
+      let tx = a.tx + (b.tx - a.tx) * t;
+      let tz = a.tz + (b.tz - a.tz) * t;
+      const tLen = Math.hypot(tx, tz) || 1;
+      tx /= tLen;
+      tz /= tLen;
+      if (tx * (x - cx) + tz * (z - cz) < 0) {
+        tx = -tx;
+        tz = -tz;
+      }
+      return { x, y, z, ux: tx, uz: tz };
+    }
+  }
+  return undefined;
+}
 
 /** Builds the 4-way Coastal Roundabout ring, crosswalks, splitter accents, streetlights, and geodesic fountain island. */
 export function buildCoastalRoundabout(
@@ -43,11 +89,28 @@ export function buildCoastalRoundabout(
       halfWidth,
       -1,
       0.012,
-      (a, b) =>
-        isCurbInsideRoad(a, b, -1, halfWidth, SNOW_COAST_BRIDGE_SAMPLES, ROAD_HALF_WIDTH) ||
-        isCurbInsideRoad(a, b, -1, halfWidth, COASTAL_LOOP_SAMPLES, ROAD_HALF_WIDTH) ||
-        isCurbInsideRoad(a, b, -1, halfWidth, SEA_BRIDGE_SAMPLES, ROAD_HALF_WIDTH) ||
-        isCurbInsideRoad(a, b, -1, halfWidth, DELTA_ENTRY_SAMPLES, ROAD_HALF_WIDTH),
+      undefined,
+      undefined,
+      (a, b) => {
+        let seg: [RoadSample, RoadSample] | null = [a, b];
+        for (const armSamples of [
+          SNOW_COAST_BRIDGE_SAMPLES,
+          COASTAL_LOOP_SAMPLES,
+          SEA_BRIDGE_SAMPLES,
+          DELTA_ENTRY_SAMPLES,
+        ]) {
+          seg = clipCurbOutsideRoad(
+            seg[0],
+            seg[1],
+            -1,
+            halfWidth,
+            armSamples,
+            ROAD_HALF_WIDTH,
+          );
+          if (!seg) return null;
+        }
+        return seg;
+      },
     ),
   );
 
@@ -62,28 +125,24 @@ export function buildCoastalRoundabout(
   const ringDashes = buildInstancedDashes(dashMatrices, dashMat, 2.0, 0.25);
   if (ringDashes) group.add(ringDashes);
 
-  // Zebra crosswalks & red brick splitter strips at each of the 4 approach arms
-  const armTargets: [number, number][] = [
-    [-83.5, 196], // North: Snow Coast Bridge
-    [-64.2, 216.8], // East: Coastal Beach Road
-    [-83.5, 232], // South: Ocean Bridge
-    [-99.8, 216.5], // West: Delta Entry
+  // Zebra crosswalks & red brick splitter strips aligned directly to each of the 4 actual approach splines
+  const armSplines = [
+    SNOW_COAST_BRIDGE_SAMPLES,
+    COASTAL_LOOP_SAMPLES,
+    SEA_BRIDGE_SAMPLES,
+    DELTA_ENTRY_SAMPLES,
   ];
+  const crossDist = radius + halfWidth + 1.8;
 
   const whiteStripeGeos: THREE.BufferGeometry[] = [];
   const brickGeos: THREE.BufferGeometry[] = [];
   const dummy = new THREE.Object3D();
 
-  for (const [ax, az] of armTargets) {
-    const dx = ax - cx;
-    const dz = az - cz;
-    const len = Math.hypot(dx, dz) || 1;
-    const ux = dx / len;
-    const uz = dz / len;
+  for (const armSamples of armSplines) {
+    const pose = sampleArmAtRadius(armSamples, cx, cz, crossDist);
+    if (!pose) continue;
+    const { x: crossX, y: baseY, z: crossZ, ux, uz } = pose;
     const yaw = Math.atan2(ux, uz);
-    const crossDist = radius + halfWidth + 1.8;
-    const crossX = cx + ux * crossDist;
-    const crossZ = cz + uz * crossDist;
     const nx = -uz;
     const nz = ux;
 
@@ -91,7 +150,7 @@ export function buildCoastalRoundabout(
       if (s === 0) continue;
       const lat = s * 1.08;
       const stripe = new THREE.BoxGeometry(0.42, 0.025, 2.2);
-      dummy.position.set(crossX + nx * lat, ROAD_BASE_Y + 0.042, crossZ + nz * lat);
+      dummy.position.set(crossX + nx * lat, baseY + 0.046, crossZ + nz * lat);
       dummy.rotation.set(0, yaw, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
@@ -99,9 +158,10 @@ export function buildCoastalRoundabout(
       whiteStripeGeos.push(stripe);
     }
 
-    const splitter = new THREE.BoxGeometry(0.86, 0.045, 3.6);
-    dummy.position.set(crossX, ROAD_BASE_Y + 0.052, crossZ);
+    const splitter = new THREE.BoxGeometry(0.86, 0.036, 3.6);
+    dummy.position.set(crossX, baseY + 0.052, crossZ);
     dummy.rotation.set(0, yaw, 0);
+    dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();
     splitter.applyMatrix4(dummy.matrix);
     brickGeos.push(splitter);
@@ -118,11 +178,20 @@ export function buildCoastalRoundabout(
     roughness: 0.88,
     flatShading: true,
     polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
+  });
+  const crosswalkMat = new THREE.MeshStandardMaterial({
+    color: '#f5e7b2',
+    roughness: 0.75,
+    metalness: 0,
+    flatShading: true,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
   });
   addMergedMesh(group, brickGeos, brickMat, false);
-  addMergedMesh(group, whiteStripeGeos, dashMat, false);
+  addMergedMesh(group, whiteStripeGeos, crosswalkMat, false);
 
   // Landscaped central island: lawn disc, walkways, hedges, benches, trees & geodesic fountain
   const islandY = ROAD_BASE_Y + 0.14;

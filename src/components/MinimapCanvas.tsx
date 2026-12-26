@@ -100,7 +100,7 @@ function renderStaticMapLayer(canvasSize: number): HTMLCanvasElement {
     }
     if (spec.closed) ctx.closePath();
 
-    if (spec.id === 'highway-4l') {
+    if (spec.id === 'highway-4l' || spec.id === 'colossal-hill-road') {
       ctx.strokeStyle = '#cbd5e1';
       ctx.lineWidth = Math.max(2.6, canvasSize * 0.015);
     } else if (spec.surface === 'track') {

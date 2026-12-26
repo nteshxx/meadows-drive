@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { CircleCollider } from '../../../types/world';
+import { getMasonryDetailTexture, getNanoPlasterTexture } from '../../shared/detailTextures';
 import { buildInstancedMesh, type PropPlacement } from '../../shared/foliageFactory';
 import { addMergedMesh, pushTransformedGeometry } from '../../shared/geometryMerge';
 import { ROAD_BASE_Y } from '../../terrainMath';
@@ -231,8 +232,10 @@ export function createCityLandmarks(parent: THREE.Group): {
   }
   for (const tx of [-142, -130, -104, -92]) {
     treePlacements.push({ x: tx, y: ROAD_BASE_Y, z: 161.2, scale: 0.85, yaw: tx * 0.3 });
-    pushBox(woodGeos, tx + 4.0, 0.32, 160.8, 1.9, 0.16, 0.6);
-    pushBox(metalGeos, tx + 4.0, 0.16, 160.8, 1.7, 0.24, 0.45);
+    if (tx < -98) {
+      pushBox(woodGeos, tx + 4.0, 0.32, 160.8, 1.9, 0.16, 0.6);
+      pushBox(metalGeos, tx + 4.0, 0.16, 160.8, 1.7, 0.24, 0.45);
+    }
   }
 
   // ============================================================================
@@ -293,6 +296,9 @@ export function createCityLandmarks(parent: THREE.Group): {
   unitCyl.dispose();
   spireGeo.dispose();
 
+  const plasterMap = getNanoPlasterTexture();
+  const masonryMap = getMasonryDetailTexture();
+
   const emit = (
     geos: THREE.BufferGeometry[],
     color: string,
@@ -301,6 +307,7 @@ export function createCityLandmarks(parent: THREE.Group): {
     castShadow = true,
     emissive?: string,
     emissiveIntensity = 0.45,
+    map?: THREE.Texture,
   ): void => {
     if (geos.length === 0) return;
     const mat = new THREE.MeshStandardMaterial({
@@ -308,14 +315,15 @@ export function createCityLandmarks(parent: THREE.Group): {
       roughness,
       metalness,
       flatShading: true,
+      ...(map ? { map } : {}),
       ...(emissive ? { emissive, emissiveIntensity } : {}),
     });
-    addMergedMesh(parent, geos, mat, castShadow, true);
+    addMergedMesh(parent, geos, mat, castShadow, true, Boolean(map), map ? 0.26 : undefined);
   };
 
-  emit(stoneGeos, '#c5c7c9', 0.9, 0.03, false);
-  emit(creamGeos, '#ede2cc', 0.86, 0.03, true);
-  emit(brickGeos, '#b86852', 0.9, 0.02, true);
+  emit(stoneGeos, '#c5c7c9', 0.9, 0.03, false, undefined, 0, masonryMap);
+  emit(creamGeos, '#ede2cc', 0.86, 0.03, true, undefined, 0, plasterMap);
+  emit(brickGeos, '#b86852', 0.9, 0.02, true, undefined, 0, masonryMap);
   emit(lawnGeos, '#5cb554', 0.94, 0, false);
   emit(woodGeos, '#7d5636', 0.9, 0.02, true);
   emit(metalGeos, '#3b444f', 0.55, 0.45, true);

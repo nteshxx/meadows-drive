@@ -368,6 +368,6 @@ export function addRearDetails(
   else if (model === 'roadster') roadster();
   else offroad();
   for (const [material, geometry] of batches) {
-    addMergedMesh(body, geometry, material, material === paint || material === trim);
+    addMergedMesh(body, geometry, material, false);
   }
 }

@@ -106,7 +106,12 @@ const PEDAL_CONTROLS: {
   className: string;
 }[] = [
   { control: 'backward', label: 'Brake or reverse', shortLabel: 'BRAKE', className: 'pedal-brake' },
-  { control: 'brake', label: 'Handbrake or drift', shortLabel: 'DRIFT', className: 'pedal-drift' },
+  {
+    control: 'brake',
+    label: 'Handbrake or drift',
+    shortLabel: 'HANDBRAKE',
+    className: 'pedal-drift',
+  },
   { control: 'forward', label: 'Accelerate', shortLabel: 'GAS', className: 'pedal-gas' },
 ];
 
@@ -525,7 +530,10 @@ export function HudOverlay({
             </div>
             <div className="race-sectors-row">
               {[0, 1, 2].map((idx) => {
-                const secMs = race.lastSectorsMs[idx] ?? null;
+                const showCurrent = race.currentSectorsMs[0] !== null;
+                const secMs = showCurrent
+                  ? (race.currentSectorsMs[idx] ?? null)
+                  : (race.lastSectorsMs[idx] ?? null);
                 const bestMs = race.bestSectorsMs[idx] ?? null;
                 const isBest = secMs !== null && bestMs !== null && secMs <= bestMs;
                 return (
@@ -977,24 +985,7 @@ export function HudOverlay({
                 aria-pressed={Boolean(activePedals[control])}
                 {...bindPedal(control)}
               >
-                {control === 'backward' ? (
-                  <svg
-                    className="pedal-icon"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <circle cx="12" cy="12" r="6.5" />
-                    <path d="M4.2 6.8a9.5 9.5 0 0 0 0 10.4" />
-                    <path d="M19.8 6.8a9.5 9.5 0 0 1 0 10.4" />
-                    <line x1="12" y1="8.8" x2="12" y2="12.2" />
-                    <circle cx="12" cy="15" r="0.6" fill="currentColor" />
-                  </svg>
-                ) : control === 'brake' ? (
+                {control === 'brake' ? (
                   <svg
                     className="pedal-icon"
                     viewBox="0 0 24 24"

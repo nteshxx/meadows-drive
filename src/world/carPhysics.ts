@@ -115,8 +115,7 @@ const SPAWN_ROAD_POOLS: RoadSpawnPoint[][] = ALL_ROAD_SPECS.filter(
     spec.id !== 'desert-pier-sandbar' &&
     spec.id !== 'lake-wooden-pier' &&
     spec.id !== 'desert-pyramid-ramp' &&
-    spec.id !== 'circuit-pit' &&
-    spec.id !== 'circuit-paddock-pass',
+    spec.id !== 'circuit-pit',
 )
   .map((spec) => {
     const pts: RoadSpawnPoint[] = [];

@@ -95,7 +95,15 @@ export function createRoads(scene: THREE.Scene): {
     isCurbInsideRoad(a, b, 1, ROAD_HALF_WIDTH, CITY_MEADOWS_CONNECTOR_SAMPLES, ROAD_HALF_WIDTH);
 
   roadReceiverGeos.push(
-    createRibbonGeometry(MEADOWS_LOOP_SAMPLES, true, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, 0.03),
+    createRibbonGeometry(
+      MEADOWS_LOOP_SAMPLES,
+      true,
+      -ROAD_HALF_WIDTH,
+      ROAD_HALF_WIDTH,
+      0.03,
+      2,
+      (a, b) => isInsideCoveredBridge(a) && isInsideCoveredBridge(b),
+    ),
   );
 
   // Outer curb (side = 1 on CCW loop): clipped cleanly at East/West/South connector mouths and inside Covered Bridge

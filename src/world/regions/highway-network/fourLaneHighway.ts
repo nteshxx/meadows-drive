@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import type { CircleCollider, RoadSample, WallCollider } from '../../../types/world';
 import { buildInstancedMesh } from '../../shared/foliageFactory';
+import { getWayfindingSignTexture } from '../../shared/detailTextures';
 import { addMergedMesh, pushTransformedGeometry } from '../../shared/geometryMerge';
 import {
   addGuardrailAlongSamples,
   addSplineBridgeSupports,
   buildInstancedDashes,
+  clipCurbOutsideRoad,
   collectDashedLineMatrices,
   conformBranchRibbonToParents,
   createCurbGeometry,
@@ -16,14 +18,16 @@ import {
   trimBranchSamples,
 } from '../../shared/roadBuilder';
 import {
-  CIRCUIT_PADDOCK_PASS_SAMPLES,
-  DESERT_ENTRY_SAMPLES,
+  CURB_WIDTH,
   DESERT_HIGHWAY_SAMPLES,
-  EAST_HIGHWAY_ROUNDABOUT,
-  EAST_HIGHWAY_ROUNDABOUT_SAMPLES,
+  DESERT_ROUNDABOUT,
+  DESERT_ROUNDABOUT_SAMPLES,
+  EAST_CONNECTOR_SAMPLES,
+  EAST_LAKE_CONNECTOR_SAMPLES,
+  getHighway4LHalfWidth,
   HIGHWAY_4L_HALF_WIDTH,
   HIGHWAY_4L_SAMPLES,
-  HIGHWAY_NORTH_SLIP_SAMPLES,
+  MOUNTAIN_BRIDGE_SAMPLES,
   ROAD_HALF_WIDTH,
 } from '../../terrainMath';
 
@@ -77,13 +81,14 @@ function addCenterMedianBarrier(
   unitBox.dispose();
 }
 
-/** Places an overhead steel directional gantry spanning all 4 highway lanes. */
+/** Places an overhead steel directional gantry spanning all 4 highway lanes with crisp regional signage. */
 function addHighwayGantry(
+  group: THREE.Group,
   steelGeos: THREE.BufferGeometry[],
   signGeos: THREE.BufferGeometry[],
-  signTextGeos: THREE.BufferGeometry[],
   sample: RoadSample,
   colliders: CircleCollider[],
+  signs: readonly [readonly [string, string], readonly [string, string]],
 ): void {
   const yaw = Math.atan2(sample.tx, sample.tz);
   const nx = -sample.tz;
@@ -116,24 +121,36 @@ function addHighwayGantry(
   pushTransformedGeometry(steelGeos, beamGeo, mtx);
   beamGeo.dispose();
 
-  // Two green highway overhead signboards (one per carriageway)
+  // Two green highway overhead signboards with double-sided crisp wayfinding artwork
+  const faceGeo = new THREE.PlaneGeometry(5.0, 1.72);
   for (const side of [-1, 1] as const) {
     const sx = sample.x + nx * side * 3.9;
     const sz = sample.z + nz * side * 3.9;
-    const boardGeo = new THREE.BoxGeometry(5.2, 1.85, 0.16);
+    const boardGeo = new THREE.BoxGeometry(5.2, 1.88, 0.16);
     mtx.compose(pos.set(sx, sample.y + clearH + 0.55, sz), quat, scl.set(1, 1, 1));
     pushTransformedGeometry(signGeos, boardGeo, mtx);
     boardGeo.dispose();
 
-    const stripGeo = new THREE.BoxGeometry(4.2, 0.32, 0.22);
-    mtx.compose(pos.set(sx, sample.y + clearH + 0.85, sz), quat, scl.set(1, 1, 1));
-    pushTransformedGeometry(signTextGeos, stripGeo, mtx);
-    stripGeo.dispose();
+    const [title, sub] = side < 0 ? signs[0] : signs[1];
+    const placardMat = new THREE.MeshStandardMaterial({
+      map: getWayfindingSignTexture(title, sub, '#f5d142', '#1b5e3a'),
+      roughness: 0.55,
+    });
+    for (const fDir of [-1, 1] as const) {
+      const face = new THREE.Mesh(faceGeo, placardMat);
+      face.position.set(
+        sx + sample.tx * fDir * 0.095,
+        sample.y + clearH + 0.55,
+        sz + sample.tz * fDir * 0.095,
+      );
+      face.rotation.y = yaw + (fDir > 0 ? 0 : Math.PI);
+      group.add(face);
+    }
   }
 }
 
 /**
- * Builds the 4-Lane Divided North-South Expressway (Paddock Pass -> Central Flyover -> Dune Desert),
+ * Builds the 4-Lane Divided North-South Expressway (Colossal Alpine Pass -> Central Flyover -> Dune Desert),
  * including center Jersey median, dual slip ramps at East Highway Roundabout, and overhead gantries.
  */
 export function buildFourLaneHighway(group: THREE.Group): {
@@ -148,40 +165,41 @@ export function buildFourLaneHighway(group: THREE.Group): {
 
   const trimmedMain = trimBranchSamples(
     HIGHWAY_4L_SAMPLES,
-    hw,
-    CIRCUIT_PADDOCK_PASS_SAMPLES,
-    DESERT_ENTRY_SAMPLES,
+    rHW,
+    undefined,
+    DESERT_ROUNDABOUT_SAMPLES,
   );
-  const mainGeo = createRibbonGeometry(trimmedMain, false, -hw, hw, 0.032, 6);
+  const mainGeo = createRibbonGeometry(
+    trimmedMain,
+    false,
+    (s) => -getHighway4LHalfWidth(s.z),
+    (s) => getHighway4LHalfWidth(s.z),
+    0.032,
+    6,
+  );
   conformBranchRibbonToParents(
     mainGeo,
     [
       {
-        samples: CIRCUIT_PADDOCK_PASS_SAMPLES,
-        closed: false,
-        halfWidth: rHW,
-        yOffset: 0.028,
-      },
-      {
-        samples: DESERT_ENTRY_SAMPLES,
-        closed: false,
-        halfWidth: rHW,
-        yOffset: 0.0,
+        samples: DESERT_ROUNDABOUT_SAMPLES,
+        closed: true,
+        halfWidth: DESERT_ROUNDABOUT.halfWidth,
+        yOffset: 0.032,
       },
     ],
     3.2,
   );
 
-  // Subtle asphalt shading warming slightly toward desert sand near the south end
+  // Smoothly blend asphalt color from north expressway into Desert Roundabout concrete
   const mPos = mainGeo.attributes.position;
   if (mPos) {
     const northAsphalt = new THREE.Color('#5a616a');
-    const southAsphalt = new THREE.Color('#747470');
+    const southAsphalt = new THREE.Color('#7a7d80');
     const vCol = new THREE.Color();
     const cols = new Float32Array(mPos.count * 3);
     for (let i = 0; i < mPos.count; i++) {
       const vz = mPos.getZ(i);
-      vCol.copy(northAsphalt).lerp(southAsphalt, smoothstep(160, 245, vz));
+      vCol.copy(northAsphalt).lerp(southAsphalt, smoothstep(160, 248, vz));
       cols[i * 3] = vCol.r;
       cols[i * 3 + 1] = vCol.g;
       cols[i * 3 + 2] = vCol.b;
@@ -205,26 +223,44 @@ export function buildFourLaneHighway(group: THREE.Group): {
   mainMesh.receiveShadow = true;
   group.add(mainMesh);
 
-  // North & South Slip Ramps linking East Highway Roundabout <-> 4-Lane Expressway
+  // South Slip Ramp linking East Connector <-> 4-Lane Expressway
   const rampGeos: THREE.BufferGeometry[] = [];
-  const slipConfigs = [
-    {
-      samples: trimBranchSamples(
-        HIGHWAY_NORTH_SLIP_SAMPLES,
-        rHW,
-        EAST_HIGHWAY_ROUNDABOUT_SAMPLES,
-        HIGHWAY_4L_SAMPLES,
-      ),
-      sideCheck: EAST_HIGHWAY_ROUNDABOUT_SAMPLES,
-    },
+  const slipConfigs: {
+    samples: RoadSample[];
+    startParent: {
+      samples: readonly RoadSample[];
+      closed: boolean;
+      halfWidth: number;
+      yOffset: number;
+    };
+    extraStartParents?: readonly {
+      samples: readonly RoadSample[];
+      closed: boolean;
+      halfWidth: number;
+      yOffset: number;
+    }[];
+  }[] = [
     {
       samples: trimBranchSamples(
         DESERT_HIGHWAY_SAMPLES,
         rHW,
-        EAST_HIGHWAY_ROUNDABOUT_SAMPLES,
+        EAST_CONNECTOR_SAMPLES,
         HIGHWAY_4L_SAMPLES,
       ),
-      sideCheck: EAST_HIGHWAY_ROUNDABOUT_SAMPLES,
+      startParent: {
+        samples: EAST_CONNECTOR_SAMPLES,
+        closed: false,
+        halfWidth: rHW,
+        yOffset: 0.028,
+      },
+      extraStartParents: [
+        {
+          samples: EAST_LAKE_CONNECTOR_SAMPLES,
+          closed: false,
+          halfWidth: rHW,
+          yOffset: 0.028,
+        },
+      ],
     },
   ];
 
@@ -237,12 +273,8 @@ export function buildFourLaneHighway(group: THREE.Group): {
     conformBranchRibbonToParents(
       g,
       [
-        {
-          samples: EAST_HIGHWAY_ROUNDABOUT_SAMPLES,
-          closed: true,
-          halfWidth: EAST_HIGHWAY_ROUNDABOUT.halfWidth,
-          yOffset: 0.032,
-        },
+        cfg.startParent,
+        ...(cfg.extraStartParents ?? []),
         {
           samples: HIGHWAY_4L_SAMPLES,
           closed: false,
@@ -263,14 +295,24 @@ export function buildFourLaneHighway(group: THREE.Group): {
           side,
           0.01,
           (a, b) =>
-            isCurbInsideRoad(
-              a,
-              b,
-              side,
-              rHW,
-              EAST_HIGHWAY_ROUNDABOUT_SAMPLES,
-              EAST_HIGHWAY_ROUNDABOUT.halfWidth + 0.3,
-            ) || isCurbInsideRoad(a, b, side, rHW, HIGHWAY_4L_SAMPLES, hw + 0.3),
+            isCurbInsideRoad(a, b, side, rHW, HIGHWAY_4L_SAMPLES, hw + 0.3),
+          undefined,
+          (a, b) => {
+            let seg: [RoadSample, RoadSample] | null = [a, b];
+            for (const sp of [cfg.startParent, ...(cfg.extraStartParents ?? [])]) {
+              seg = clipCurbOutsideRoad(
+                seg[0],
+                seg[1],
+                side,
+                rHW,
+                sp.samples,
+                sp.halfWidth,
+                sp.closed,
+              );
+              if (!seg) return null;
+            }
+            return seg;
+          },
         ),
       );
     }
@@ -279,35 +321,58 @@ export function buildFourLaneHighway(group: THREE.Group): {
       spacing: 4.4,
       yOffset: 0.048,
       skipSample: (mx, mz) =>
-        minDistSqToSamples(EAST_HIGHWAY_ROUNDABOUT_SAMPLES, mx, mz) < (rHW + 0.8) ** 2 ||
+        minDistSqToSamples(cfg.startParent.samples, mx, mz) < (cfg.startParent.halfWidth + 0.8) ** 2 ||
+        (cfg.extraStartParents?.some(
+          (sp) => minDistSqToSamples(sp.samples, mx, mz) < (sp.halfWidth + 0.8) ** 2,
+        ) ??
+          false) ||
         minDistSqToSamples(HIGHWAY_4L_SAMPLES, mx, mz) < (hw + 0.8) ** 2,
     });
   }
 
-  // Outer curbs along the 4-lane highway (clipped at slip-ramp merges, ends, and flyover deck)
+  // Outer curbs along the 4-lane highway (clipped at Mountain Bridge junction, slip-ramp merge, Desert Roundabout, and flyover deck)
   for (const side of [-1, 1] as const) {
     curbGeos.push(
       createCurbGeometry(
-        trimmedMain,
+        HIGHWAY_4L_SAMPLES,
         false,
-        hw,
+        (s) => getHighway4LHalfWidth(s.z),
         side,
         0.01,
         (a, b) =>
           a.isBridge ||
           b.isBridge ||
-          isCurbInsideRoad(a, b, side, hw, HIGHWAY_NORTH_SLIP_SAMPLES, rHW + 0.4) ||
-          isCurbInsideRoad(a, b, side, hw, DESERT_HIGHWAY_SAMPLES, rHW + 0.4) ||
-          isCurbInsideRoad(a, b, side, hw, CIRCUIT_PADDOCK_PASS_SAMPLES, rHW + 0.4) ||
-          isCurbInsideRoad(a, b, side, hw, DESERT_ENTRY_SAMPLES, rHW + 0.4),
+          isCurbInsideRoad(a, b, side, hw, DESERT_HIGHWAY_SAMPLES, rHW + 0.4),
+        undefined,
+        (a, b) => {
+          const curHw = getHighway4LHalfWidth((a.z + b.z) * 0.5);
+          const clippedBridge = clipCurbOutsideRoad(
+            a,
+            b,
+            side,
+            curHw,
+            MOUNTAIN_BRIDGE_SAMPLES,
+            rHW,
+          );
+          if (!clippedBridge) return null;
+          return clipCurbOutsideRoad(
+            clippedBridge[0],
+            clippedBridge[1],
+            side,
+            curHw,
+            DESERT_ROUNDABOUT_SAMPLES,
+            DESERT_ROUNDABOUT.halfWidth + CURB_WIDTH,
+            true,
+          );
+        },
       ),
     );
   }
 
-  // White dashed lane dividers (one in each 2-lane carriageway)
+  // White dashed lane dividers (one in each 2-lane carriageway, stopping cleanly before the 2-lane south taper)
+  const roundaboutEdgeSkipSq = (DESERT_ROUNDABOUT.halfWidth + 0.9) ** 2;
   const junctionSkip = (mx: number, mz: number): boolean =>
-    minDistSqToSamples(CIRCUIT_PADDOCK_PASS_SAMPLES, mx, mz) < (rHW + 2.5) ** 2 ||
-    minDistSqToSamples(DESERT_ENTRY_SAMPLES, mx, mz) < (rHW + 2.5) ** 2;
+    mz > 200 || minDistSqToSamples(DESERT_ROUNDABOUT_SAMPLES, mx, mz) < roundaboutEdgeSkipSq;
 
   for (const laneOffset of [-3.95, 3.95]) {
     collectDashedLineMatrices(whiteDashMatrices, trimmedMain, false, {
@@ -318,14 +383,47 @@ export function buildFourLaneHighway(group: THREE.Group): {
     });
   }
 
-  // Solid white shoulder edge lines & double yellow center median stripes
+  collectDashedLineMatrices(yellowDashMatrices, trimmedMain, false, {
+    spacing: 4.5,
+    yOffset: 0.048,
+    skipSample: (mx, mz) =>
+      mz <= 202 || minDistSqToSamples(DESERT_ROUNDABOUT_SAMPLES, mx, mz) < roundaboutEdgeSkipSq,
+  });
+
+  // Solid white shoulder edge lines & double yellow center median stripes (clipped cleanly before Desert Roundabout)
+  const shoulderSkipSq = (DESERT_ROUNDABOUT.halfWidth + 0.35) ** 2;
+  const skipSouthShoulder = (a: RoadSample, b: RoadSample): boolean => {
+    const mx = (a.x + b.x) * 0.5;
+    const mz = (a.z + b.z) * 0.5;
+    return (
+      mz > 234 &&
+      (minDistSqToSamples(DESERT_ROUNDABOUT_SAMPLES, a.x, a.z) < shoulderSkipSq ||
+        minDistSqToSamples(DESERT_ROUNDABOUT_SAMPLES, b.x, b.z) < shoulderSkipSq ||
+        minDistSqToSamples(DESERT_ROUNDABOUT_SAMPLES, mx, mz) < shoulderSkipSq)
+    );
+  };
+  const skipSouthMedian = (a: RoadSample, b: RoadSample): boolean => (a.z + b.z) * 0.5 > 202;
   const whiteStripeGeos = [
-    createSolidStripeGeometry(trimmedMain, false, -7.15, 0.14, 0.046),
-    createSolidStripeGeometry(trimmedMain, false, 7.15, 0.14, 0.046),
+    createSolidStripeGeometry(
+      trimmedMain,
+      false,
+      (s) => -(getHighway4LHalfWidth(s.z) - 0.65),
+      0.14,
+      0.046,
+      skipSouthShoulder,
+    ),
+    createSolidStripeGeometry(
+      trimmedMain,
+      false,
+      (s) => getHighway4LHalfWidth(s.z) - 0.65,
+      0.14,
+      0.046,
+      skipSouthShoulder,
+    ),
   ];
   const yellowStripeGeos = [
-    createSolidStripeGeometry(trimmedMain, false, -0.56, 0.11, 0.047),
-    createSolidStripeGeometry(trimmedMain, false, 0.56, 0.11, 0.047),
+    createSolidStripeGeometry(trimmedMain, false, -0.56, 0.11, 0.047, skipSouthMedian),
+    createSolidStripeGeometry(trimmedMain, false, 0.56, 0.11, 0.047, skipSouthMedian),
   ];
 
   // Center concrete Jersey median barrier (with openings at ends & slip-ramp merges)
@@ -336,8 +434,8 @@ export function buildFourLaneHighway(group: THREE.Group): {
     (a, b) => {
       const mx = (a.x + b.x) * 0.5;
       const mz = (a.z + b.z) * 0.5;
-      if (mz < -226 || mz > 234) return false;
-      if (minDistSqToSamples(HIGHWAY_NORTH_SLIP_SAMPLES, mx, mz) < 15 ** 2) return false;
+      if (mz < -226 || mz > 202) return false;
+      if (minDistSqToSamples(MOUNTAIN_BRIDGE_SAMPLES, mx, mz) < 15 ** 2) return false;
       if (minDistSqToSamples(DESERT_HIGHWAY_SAMPLES, mx, mz) < 15 ** 2) return false;
       return true;
     },
@@ -373,13 +471,20 @@ export function buildFourLaneHighway(group: THREE.Group): {
   // Overhead highway directional gantries at north & south straightaways
   const steelGeos: THREE.BufferGeometry[] = [];
   const signGreenGeos: THREE.BufferGeometry[] = [];
-  const signWhiteGeos: THREE.BufferGeometry[] = [];
   const northGantry = trimmedMain.find((s) => s.z >= -124 && !s.isBridge);
   const southGantry = trimmedMain.find((s) => s.z >= 124 && !s.isBridge);
-  if (northGantry)
-    addHighwayGantry(steelGeos, signGreenGeos, signWhiteGeos, northGantry, colliders);
-  if (southGantry)
-    addHighwayGantry(steelGeos, signGreenGeos, signWhiteGeos, southGantry, colliders);
+  if (northGantry) {
+    addHighwayGantry(group, steelGeos, signGreenGeos, northGantry, colliders, [
+      ['COLOSSAL PASS', '4-LANE DRIFT // CANYON'],
+      ['CENTRAL FLYOVER', 'MEADOWS // LAKESHORE'],
+    ]);
+  }
+  if (southGantry) {
+    addHighwayGantry(group, steelGeos, signGreenGeos, southGantry, colliders, [
+      ['DUNE DESERT', 'PYRAMID // OASIS PIER'],
+      ['SUNNY COAST', 'LIGHTHOUSE // DELTA'],
+    ]);
+  }
 
   const rampMat = new THREE.MeshStandardMaterial({
     color: '#626972',
@@ -446,7 +551,6 @@ export function buildFourLaneHighway(group: THREE.Group): {
     new THREE.MeshStandardMaterial({ color: '#246b42', roughness: 0.75, flatShading: true }),
     true,
   );
-  addMergedMesh(group, signWhiteGeos, whiteLineMat, false);
 
   const whiteDashes = buildInstancedDashes(whiteDashMatrices, whiteLineMat, 2.2, 0.22);
   if (whiteDashes) group.add(whiteDashes);

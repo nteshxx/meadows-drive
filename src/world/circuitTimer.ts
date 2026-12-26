@@ -1,4 +1,4 @@
-import type { RaceTelemetry, RegionId, SurfaceType } from '../types/world';
+import type { RaceTelemetry, SurfaceType } from '../types/world';
 import { CIRCUIT_HALF_WIDTH, CIRCUIT_LOOP_SAMPLES, CIRCUIT_START_LINE } from './terrainMath';
 
 interface GateSegment {
@@ -6,11 +6,16 @@ interface GateSegment {
   az: number;
   bx: number;
   bz: number;
+  y: number;
+  tx: number;
+  tz: number;
 }
 
 const GATE_COUNT = 12;
 const SECTOR_1_GATE = 4;
 const SECTOR_2_GATE = 8;
+const GATE_Y_TOLERANCE = 2.6;
+const CIRCUIT_CORRIDOR_RADIUS_SQ = (CIRCUIT_HALF_WIDTH + 22) ** 2;
 
 function buildCircuitGates(): GateSegment[] {
   const n = CIRCUIT_LOOP_SAMPLES.length;
@@ -26,7 +31,7 @@ function buildCircuitGates(): GateSegment[] {
     }
   }
 
-  const gateHalfWidth = CIRCUIT_HALF_WIDTH + 4.5;
+  const gateHalfWidth = CIRCUIT_HALF_WIDTH + 3.5;
   const gates: GateSegment[] = [];
   for (let g = 0; g < GATE_COUNT; g++) {
     const idx = (startIdx + Math.round((g / GATE_COUNT) * n)) % n;
@@ -39,12 +44,32 @@ function buildCircuitGates(): GateSegment[] {
       az: s.z - nz * gateHalfWidth,
       bx: s.x + nx * gateHalfWidth,
       bz: s.z + nz * gateHalfWidth,
+      y: s.y,
+      tx: s.tx,
+      tz: s.tz,
     });
   }
   return gates;
 }
 
 const CIRCUIT_GATES = buildCircuitGates();
+
+function closestTrackSampleDistanceSq(
+  x: number,
+  y: number,
+  z: number,
+): { distSq: number; dy: number } {
+  let bestDistSq = Infinity;
+  let bestDy = Infinity;
+  for (const s of CIRCUIT_LOOP_SAMPLES) {
+    const dSq = (s.x - x) ** 2 + (s.z - z) ** 2;
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      bestDy = Math.abs(s.y - y);
+    }
+  }
+  return { distSq: bestDistSq, dy: bestDy };
+}
 
 function segmentsIntersect(
   p1x: number,
@@ -92,12 +117,15 @@ export class CircuitTimer {
     this.bestLapMs = initialBestLapMs;
   }
 
-  public setBestLapForCar(bestLapMs: number | null): void {
+  public setBestLapForCar(bestLapMs: number | null, x: number, z: number): void {
     this.bestLapMs = bestLapMs;
     this.bestSectorsMs = [null, null, null];
+    this.lastLapMs = null;
+    this.lastSectorsMs = [null, null, null];
+    this.resetSession(x, z);
   }
 
-  public resetSession(x: number, z: number): void {
+  public resetSession(x: number, z: number, clearLastLap = false): void {
     this.active = false;
     this.lap = 0;
     this.nextGate = 0;
@@ -105,6 +133,10 @@ export class CircuitTimer {
     this.currentSectorsMs = [null, null, null];
     this.currentSector = 1;
     this.offCircuitSec = 0;
+    if (clearLastLap) {
+      this.lastLapMs = null;
+      this.lastSectorsMs = [null, null, null];
+    }
     this.prevX = x;
     this.prevZ = z;
     this.hasPrev = true;
@@ -114,15 +146,20 @@ export class CircuitTimer {
     nowMs: number,
     dt: number,
     x: number,
+    y: number,
     z: number,
-    region: RegionId,
     surface: SurfaceType,
     onNewBestLap: (lapMs: number) => void,
   ): RaceTelemetry {
-    const onTrackSurface = region === 'circuit' && (surface === 'track' || surface === 'bridge');
+    const trackProx = closestTrackSampleDistanceSq(x, y, z);
+    const inCircuitCorridor = trackProx.distSq <= CIRCUIT_CORRIDOR_RADIUS_SQ && trackProx.dy < 5.5;
+    const onCircuitSurface =
+      (surface === 'track' || surface === 'bridge') &&
+      trackProx.distSq <= (CIRCUIT_HALF_WIDTH + 4.5) ** 2 &&
+      trackProx.dy < GATE_Y_TOLERANCE;
 
     if (!this.active) {
-      if (onTrackSurface) {
+      if (onCircuitSurface) {
         this.active = true;
         this.lap = 0;
         this.nextGate = 0;
@@ -137,7 +174,7 @@ export class CircuitTimer {
       return this.snapshot(false);
     }
 
-    if (region !== 'circuit') {
+    if (!inCircuitCorridor) {
       this.offCircuitSec += dt;
       if (this.offCircuitSec >= 2.5) {
         this.resetSession(x, z);
@@ -149,8 +186,11 @@ export class CircuitTimer {
 
     if (this.hasPrev) {
       const gate = CIRCUIT_GATES[this.nextGate];
+      const moveDot = gate ? (x - this.prevX) * gate.tx + (z - this.prevZ) * gate.tz : 0;
       if (
         gate &&
+        moveDot > 0 &&
+        Math.abs(y - gate.y) <= GATE_Y_TOLERANCE &&
         segmentsIntersect(this.prevX, this.prevZ, x, z, gate.ax, gate.az, gate.bx, gate.bz)
       ) {
         if (this.nextGate === 0) {
@@ -158,15 +198,12 @@ export class CircuitTimer {
             const completedLapMs = Math.max(1000, Math.round(nowMs - this.lapStartMs));
             const s3Ms = Math.max(100, Math.round(nowMs - this.sectorStartMs));
             this.currentSectorsMs[2] = s3Ms;
+            const bestS3 = this.bestSectorsMs[2];
+            if (bestS3 === null || s3Ms < bestS3) {
+              this.bestSectorsMs[2] = s3Ms;
+            }
             this.lastLapMs = completedLapMs;
             this.lastSectorsMs = [...this.currentSectorsMs];
-            for (let i = 0; i < 3; i++) {
-              const sec = this.lastSectorsMs[i] ?? null;
-              const bestSec = this.bestSectorsMs[i] ?? null;
-              if (sec !== null && (bestSec === null || sec < bestSec)) {
-                this.bestSectorsMs[i] = sec;
-              }
-            }
             if (this.bestLapMs === null || completedLapMs < this.bestLapMs) {
               this.bestLapMs = completedLapMs;
               onNewBestLap(completedLapMs);
@@ -180,11 +217,21 @@ export class CircuitTimer {
           this.nextGate = 1;
         } else {
           if (this.nextGate === SECTOR_1_GATE) {
-            this.currentSectorsMs[0] = Math.max(100, Math.round(nowMs - this.sectorStartMs));
+            const s1Ms = Math.max(100, Math.round(nowMs - this.lapStartMs));
+            this.currentSectorsMs[0] = s1Ms;
+            const bestS1 = this.bestSectorsMs[0];
+            if (bestS1 === null || s1Ms < bestS1) {
+              this.bestSectorsMs[0] = s1Ms;
+            }
             this.sectorStartMs = nowMs;
             this.currentSector = 2;
           } else if (this.nextGate === SECTOR_2_GATE) {
-            this.currentSectorsMs[1] = Math.max(100, Math.round(nowMs - this.sectorStartMs));
+            const s2Ms = Math.max(100, Math.round(nowMs - this.sectorStartMs));
+            this.currentSectorsMs[1] = s2Ms;
+            const bestS2 = this.bestSectorsMs[1];
+            if (bestS2 === null || s2Ms < bestS2) {
+              this.bestSectorsMs[1] = s2Ms;
+            }
             this.sectorStartMs = nowMs;
             this.currentSector = 3;
           }
@@ -203,7 +250,7 @@ export class CircuitTimer {
     this.prevZ = z;
     this.hasPrev = true;
 
-    const offTrack = region === 'circuit' && surface !== 'track' && surface !== 'bridge';
+    const offTrack = surface !== 'track' && !(surface === 'bridge' && onCircuitSurface);
     return this.snapshot(offTrack);
   }
 
@@ -214,6 +261,7 @@ export class CircuitTimer {
       currentLapMs: this.currentLapMs,
       lastLapMs: this.lastLapMs,
       bestLapMs: this.bestLapMs,
+      currentSectorsMs: [...this.currentSectorsMs],
       lastSectorsMs: [...this.lastSectorsMs],
       bestSectorsMs: [...this.bestSectorsMs],
       currentSector: this.currentSector,

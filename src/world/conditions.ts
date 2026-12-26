@@ -1,5 +1,17 @@
 import type { DriveConditions, SurfaceType, TimeMode } from '../types/world';
-import { TUNNEL_PORTAL_HALF_X, TUNNEL_Z } from './terrainMath';
+import {
+  COVERED_BRIDGE_MAX_X,
+  COVERED_BRIDGE_MIN_X,
+  COVERED_BRIDGE_Z,
+  SNOW_TUNNEL_END_Z,
+  SNOW_TUNNEL_FLOOR_Y,
+  SNOW_TUNNEL_START_Z,
+  SNOW_TUNNEL_X,
+  TUNNEL_CEILING_CLEARANCE,
+  TUNNEL_FLOOR_Y,
+  TUNNEL_PORTAL_HALF_X,
+  TUNNEL_Z,
+} from './terrainMath';
 
 export const CYCLE_SECONDS = 360;
 
@@ -48,13 +60,26 @@ export class Conditions {
     this.settings = settings;
   }
 
-  update(dt: number, reduced: boolean, x: number, z: number, surface: SurfaceType): void {
+  update(dt: number, reduced: boolean, x: number, y: number, z: number, surface: SurfaceType): void {
     if (this.settings.time === 'cycle') this.seconds = (this.seconds + dt) % CYCLE_SECONDS;
     const target = lightAt(this.settings.time, this.seconds);
     const step = reduced ? 2 : dt / 0.85;
     this.light += Math.max(-step, Math.min(step, target - this.light));
-    this.shelter =
-      surface === 'tunnel' || (Math.abs(z - TUNNEL_Z) < 6 && Math.abs(x) < TUNNEL_PORTAL_HALF_X);
+    const inHillTunnel =
+      y < TUNNEL_FLOOR_Y + TUNNEL_CEILING_CLEARANCE &&
+      Math.abs(z - TUNNEL_Z) < 6 &&
+      Math.abs(x) < TUNNEL_PORTAL_HALF_X;
+    const inSnowTunnel =
+      y < SNOW_TUNNEL_FLOOR_Y + TUNNEL_CEILING_CLEARANCE &&
+      Math.abs(x - SNOW_TUNNEL_X) < 6 &&
+      z >= SNOW_TUNNEL_START_Z &&
+      z <= SNOW_TUNNEL_END_Z;
+    const inCoveredBridge =
+      y < 5.5 &&
+      Math.abs(z - COVERED_BRIDGE_Z) < 5 &&
+      x >= COVERED_BRIDGE_MIN_X &&
+      x <= COVERED_BRIDGE_MAX_X;
+    this.shelter = surface === 'tunnel' || inHillTunnel || inSnowTunnel || inCoveredBridge;
     this.rain = 0;
     this.snow = 0;
     this.dust = 0;

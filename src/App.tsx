@@ -83,6 +83,7 @@ export function App() {
     currentLapMs: 0,
     lastLapMs: null,
     bestLapMs: null,
+    currentSectorsMs: [null, null, null],
     lastSectorsMs: [null, null, null],
     bestSectorsMs: [null, null, null],
     currentSector: 1,

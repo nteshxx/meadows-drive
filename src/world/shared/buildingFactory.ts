@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { CircleCollider } from '../../types/world';
 import { getTerrainHeight } from '../terrainMath';
+import { getMasonryDetailTexture, getNanoPlasterTexture } from './detailTextures';
+import { applyWorldPlanarUvs } from './detailTextures';
 import { mergeAndDisposeGeometries, pushTransformedGeometry } from './geometryMerge';
 
 interface VillageHouseSpec {
@@ -108,20 +110,18 @@ export function buildVillageBuildings(
     );
     roofGeosByColor.set(spec.roofColor, roofBucket);
 
-    // Front door & side windows
+    // Front door, timber porch posts + canopy overhang, shuttered windows, and stepping stone
     const doorH = 1.45;
     pushPart(trimGeos, unitBox, 0, plinthH + doorH * 0.5, depth * 0.5 + 0.04, 0.85, doorH, 0.08);
+    pushPart(trimGeos, unitBox, -0.62, plinthH + 0.92, depth * 0.5 + 0.52, 0.14, 1.85, 0.14);
+    pushPart(trimGeos, unitBox, 0.62, plinthH + 0.92, depth * 0.5 + 0.52, 0.14, 1.85, 0.14);
+    pushPart(trimGeos, unitBox, 0, plinthH + 1.88, depth * 0.5 + 0.38, 1.65, 0.12, 0.85);
+    pushPart(plinthGeos, unitBox, 0, plinthH * 0.4, depth * 0.5 + 0.42, 1.35, 0.35, 0.72);
     for (const sx of [-1, 1] as const) {
-      pushPart(
-        glassGeos,
-        unitBox,
-        sx * width * 0.28,
-        plinthH + wallHeight * 0.58,
-        depth * 0.5 + 0.04,
-        0.65,
-        0.65,
-        0.06,
-      );
+      const wx = sx * width * 0.28;
+      pushPart(glassGeos, unitBox, wx, plinthH + wallHeight * 0.58, depth * 0.5 + 0.04, 0.65, 0.65, 0.06);
+      pushPart(trimGeos, unitBox, wx - 0.42, plinthH + wallHeight * 0.58, depth * 0.5 + 0.04, 0.18, 0.66, 0.06);
+      pushPart(trimGeos, unitBox, wx + 0.42, plinthH + wallHeight * 0.58, depth * 0.5 + 0.04, 0.18, 0.66, 0.06);
       pushPart(
         glassGeos,
         unitBox,
@@ -145,6 +145,16 @@ export function buildVillageBuildings(
         1.1,
         0.52,
       );
+      pushPart(
+        plinthGeos,
+        unitBox,
+        width * 0.26,
+        plinthH + wallHeight + roofHeight * 0.55 + 0.58,
+        -depth * 0.18,
+        0.68,
+        0.14,
+        0.68,
+      );
     }
 
     colliders.push({
@@ -157,19 +167,25 @@ export function buildVillageBuildings(
   unitBox.dispose();
   unitGable.dispose();
 
+  const plasterMap = getNanoPlasterTexture();
+  const masonryMap = getMasonryDetailTexture();
+
   const addBucket = (
     geos: THREE.BufferGeometry[],
     color: string,
     roughness = 0.88,
     emissive?: string,
+    map?: THREE.Texture,
   ): void => {
     const merged = mergeAndDisposeGeometries(geos);
     if (!merged) return;
+    if (map) applyWorldPlanarUvs(merged, 0.3);
     const mat = new THREE.MeshStandardMaterial({
       color,
       roughness,
       metalness: 0.03,
       flatShading: true,
+      ...(map ? { map } : {}),
       ...(emissive ? { emissive, emissiveIntensity: 0.35 } : {}),
     });
     const mesh = new THREE.Mesh(merged, mat);
@@ -178,12 +194,12 @@ export function buildVillageBuildings(
     parent.add(mesh);
   };
 
-  addBucket(plinthGeos, '#8b8e94', 0.94);
-  addBucket(trimGeos, '#5c3c24', 0.9);
+  addBucket(plinthGeos, '#8b8e94', 0.94, undefined, masonryMap);
+  addBucket(trimGeos, '#5c3c24', 0.9, undefined, plasterMap);
   addBucket(glassGeos, '#ffe8a3', 0.25, '#ffd470');
-  addBucket(chimneyGeos, '#91493c', 0.92);
-  for (const [color, geos] of wallGeosByColor) addBucket(geos, color, 0.9);
-  for (const [color, geos] of roofGeosByColor) addBucket(geos, color, 0.85);
+  addBucket(chimneyGeos, '#91493c', 0.92, undefined, masonryMap);
+  for (const [color, geos] of wallGeosByColor) addBucket(geos, color, 0.9, undefined, plasterMap);
+  for (const [color, geos] of roofGeosByColor) addBucket(geos, color, 0.85, undefined, masonryMap);
 
   return colliders;
 }

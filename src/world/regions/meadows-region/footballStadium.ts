@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { CircleCollider, WallCollider } from '../../../types/world';
+import { getMasonryDetailTexture, getNanoPlasterTexture } from '../../shared/detailTextures';
 import { addMergedMesh, pushTransformedGeometry } from '../../shared/geometryMerge';
 import {
   conformBranchRibbonToParents,
@@ -275,7 +276,7 @@ export function createFootballStadium(scene: THREE.Scene): {
     pushBox(teamNavyGeos, side * 5.2, 2.9, 20.2, 1.4, 5.8, 1.4);
     pushBox(concreteGeos, side * 7.2, 1.4, 20.4, 2.2, 2.8, 1.5);
     pushBox(teamRedGeos, side * 7.2, 2.95, 20.4, 2.5, 0.3, 1.8);
-    colliders.push({ x: cx + side * 7.2, z: cz + 20.4, radius: 1.4, minY: -1, maxY: 4 });
+    colliders.push({ x: cx + side * 7.2, z: cz + 20.4, radius: 0.95, minY: -1, maxY: 4 });
   }
   pushBox(teamRedGeos, 0, 5.65, 20.2, 12.2, 0.9, 1.6);
   pushBox(roofWhiteGeos, 0, 6.2, 20.2, 12.6, 0.35, 1.9);
@@ -322,6 +323,15 @@ export function createFootballStadium(scene: THREE.Scene): {
     }
   }
 
+  // Rooftop Press & VIP Broadcast Box atop South Stand + perimeter corner pennants
+  pushBox(concreteGeos, 0, 8.6, 17.6, 11.4, 2.2, 3.4);
+  pushBox(screenGlowGeos, 0, 8.6, 15.85, 9.8, 1.25, 0.14);
+  pushBox(roofWhiteGeos, 0, 9.85, 17.6, 12.2, 0.3, 4.0);
+  for (let px = -22; px <= 22; px += 11) {
+    pushBox(px % 2 === 0 ? teamRedGeos : seatGoldGeos, px, 8.15, -20.1, 0.9, 1.2, 0.16);
+    pushBox(px % 2 === 0 ? seatGoldGeos : teamRedGeos, px, 8.15, 20.1, 0.9, 1.2, 0.16);
+  }
+
   // Solid perimeter wall colliders so cars drive around the exterior & driveway cleanly
   const perimWalls: [number, number, number, number][] = [
     [-28.1, -20.5, 28.1, -20.5], // North
@@ -346,6 +356,9 @@ export function createFootballStadium(scene: THREE.Scene): {
   unitBox.dispose();
   unitCyl.dispose();
 
+  const plasterMap = getNanoPlasterTexture();
+  const masonryMap = getMasonryDetailTexture();
+
   const emit = (
     geos: THREE.BufferGeometry[],
     color: string,
@@ -356,6 +369,7 @@ export function createFootballStadium(scene: THREE.Scene): {
     emissiveIntensity = 0.6,
     transparent = false,
     opacity = 1,
+    map?: THREE.Texture,
   ): void => {
     if (geos.length === 0) return;
     const mat = new THREE.MeshStandardMaterial({
@@ -363,18 +377,19 @@ export function createFootballStadium(scene: THREE.Scene): {
       roughness,
       metalness,
       flatShading: true,
+      ...(map ? { map } : {}),
       ...(emissive ? { emissive, emissiveIntensity } : {}),
       ...(transparent ? { transparent, opacity } : {}),
     });
-    addMergedMesh(parent, geos, mat, castShadow, true);
+    addMergedMesh(parent, geos, mat, castShadow, true, Boolean(map), map ? 0.22 : undefined);
   };
 
   emit(grassDark, '#43a341', 0.94, 0, false);
   emit(grassLight, '#54ba4f', 0.94, 0, false);
   emit(whiteLines, '#f4f6f8', 0.8, 0, false);
-  emit(trackGeos, '#ba5541', 0.92, 0, false);
-  emit(concreteGeos, '#d6dbe0', 0.88, 0.03, true);
-  emit(roofWhiteGeos, '#f3f5f8', 0.78, 0.06, true);
+  emit(trackGeos, '#ba5541', 0.92, 0, false, undefined, 0, false, 1, plasterMap);
+  emit(concreteGeos, '#d6dbe0', 0.88, 0.03, true, undefined, 0, false, 1, masonryMap);
+  emit(roofWhiteGeos, '#f3f5f8', 0.78, 0.06, true, undefined, 0, false, 1, plasterMap);
   emit(steelGeos, '#3f4a57', 0.5, 0.5, true);
   emit(teamRedGeos, '#cc4337', 0.82, 0.04, true);
   emit(teamNavyGeos, '#2e4766', 0.82, 0.06, true);

@@ -51,7 +51,8 @@ class Parts {
     geo.computeVertexNormals();
     const mesh = new THREE.Mesh(geo, material);
     mesh.name = name;
-    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
     parent.add(mesh);
     return mesh;
   }

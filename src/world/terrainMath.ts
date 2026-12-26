@@ -5,7 +5,21 @@ export const WORLD_SIZE = 960;
 export const PLAYABLE_RADIUS = 440;
 export const WATER_LEVEL = -0.65;
 export const ROAD_HALF_WIDTH = 4.2;
+export const HIGHWAY_4L_HALF_WIDTH = 7.8;
+export const COLOSSAL_HILL_HALF_WIDTH = HIGHWAY_4L_HALF_WIDTH;
 export const CIRCUIT_HALF_WIDTH = 6.5;
+
+/** Smoothly tapers the 4-Lane Expressway south approach from 7.8 m down to 2-lane Desert Entry width (4.2 m). */
+export function getHighway4LHalfWidth(z: number): number {
+  const taper = smoothstep(202, 240, z);
+  return HIGHWAY_4L_HALF_WIDTH + (ROAD_HALF_WIDTH - HIGHWAY_4L_HALF_WIDTH) * taper;
+}
+
+/** Smoothly tapers Colossal Hill Road from 4-lane highway width (7.8 m) down to 2-lane Canyon Loop width (4.2 m) approaching (-288, -306). */
+export function getColossalHillHalfWidth(x: number): number {
+  const taper = 1 - smoothstep(-286, -232, x);
+  return COLOSSAL_HILL_HALF_WIDTH + (ROAD_HALF_WIDTH - COLOSSAL_HILL_HALF_WIDTH) * taper;
+}
 export const CIRCUIT_PIT_HALF_WIDTH = 3.2;
 export const CURB_WIDTH = 0.45;
 export const ROAD_BASE_Y = 0.08;
@@ -64,7 +78,7 @@ function getArchDeckY(x: number, startX: number, endX: number, peakY: number): n
   if (x <= startX || x >= endX) return ROAD_BASE_Y;
   const u = (x - startX) / (endX - startX);
   const arch = Math.sin(u * Math.PI);
-  return ROAD_BASE_Y + (peakY - ROAD_BASE_Y) * arch ** 1.35;
+  return ROAD_BASE_Y + (peakY - ROAD_BASE_Y) * arch ** 1.65;
 }
 
 function buildRoadSamples(
@@ -104,15 +118,15 @@ function buildMeadowsLoopSamples(): RoadSample[] {
       [64, 0],
       [59.13, -24.49],
       [45.25, -45.25],
-      [29, -57.05],
-      [17, -63.8],
+      [33, -57.2],
+      [22, -63.4],
       [15, COVERED_BRIDGE_Z],
       [8, COVERED_BRIDGE_Z],
       [0, COVERED_BRIDGE_Z],
       [-8, COVERED_BRIDGE_Z],
       [-17, COVERED_BRIDGE_Z],
-      [-19, -63.8],
-      [-29, -57.05],
+      [-24, -63.4],
+      [-35, -57.2],
       [-45.25, -45.25],
       [-59.13, -24.49],
       [-64, 0],
@@ -136,12 +150,12 @@ function buildMeadowsLoopSamples(): RoadSample[] {
         s.tx = -1;
         s.tz = 0;
         s.isBridge = true;
-      } else if (s.x >= -27 && s.x < COVERED_BRIDGE_MIN_X) {
-        const u = smoothstep(-27, COVERED_BRIDGE_MIN_X, s.x);
+      } else if (s.x >= -33 && s.x < COVERED_BRIDGE_MIN_X) {
+        const u = smoothstep(-33, COVERED_BRIDGE_MIN_X, s.x);
         s.y = ROAD_BASE_Y + (1.75 - ROAD_BASE_Y) * u;
         s.isBridge = s.x >= -21;
-      } else if (s.x > COVERED_BRIDGE_MAX_X && s.x <= 25) {
-        const u = 1 - smoothstep(COVERED_BRIDGE_MAX_X, 25, s.x);
+      } else if (s.x > COVERED_BRIDGE_MAX_X && s.x <= 31) {
+        const u = 1 - smoothstep(COVERED_BRIDGE_MAX_X, 31, s.x);
         s.y = ROAD_BASE_Y + (1.75 - ROAD_BASE_Y) * u;
         s.isBridge = s.x <= 19;
       }
@@ -157,15 +171,46 @@ function buildMeadowsLoopSamples(): RoadSample[] {
 /** Single full-circle Sunny Meadows loop crossing the river via the northern Covered Bridge and southern Arch Bridge. */
 export const MEADOWS_LOOP_SAMPLES: RoadSample[] = buildMeadowsLoopSamples();
 
-export const EAST_HIGHWAY_ROUNDABOUT = {
-  x: 110,
+export const EAST_CONNECTOR_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [64, 0],
+    [88, 0],
+    [110, 0],
+  ],
+  26,
+  false,
+);
+
+export const EAST_LAKE_CONNECTOR_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [110, 0],
+    [124, 0],
+    [137, 0],
+  ],
+  18,
+  false,
+);
+
+export const WEST_CONNECTOR_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [-64, 0],
+    [-96, 0],
+    [-142, 0],
+    [-160, 0],
+  ],
+  34,
+  false,
+);
+
+export const SNOW_MEADOWS_ROUNDABOUT = {
+  x: -172,
   z: 0,
   radius: 12,
   halfWidth: ROAD_HALF_WIDTH,
 } as const;
 
-export const EAST_HIGHWAY_ROUNDABOUT_SAMPLES: RoadSample[] = (() => {
-  const { x: cx, z: cz, radius } = EAST_HIGHWAY_ROUNDABOUT;
+export const SNOW_MEADOWS_ROUNDABOUT_SAMPLES: RoadSample[] = (() => {
+  const { x: cx, z: cz, radius } = SNOW_MEADOWS_ROUNDABOUT;
   const count = 64;
   const samples: RoadSample[] = [];
   for (let i = 0; i < count; i++) {
@@ -181,37 +226,6 @@ export const EAST_HIGHWAY_ROUNDABOUT_SAMPLES: RoadSample[] = (() => {
   }
   return samples;
 })();
-
-export const EAST_CONNECTOR_SAMPLES: RoadSample[] = buildRoadSamples(
-  [
-    [64, 0],
-    [82, 0],
-    [99, 0],
-  ],
-  26,
-  false,
-);
-
-export const EAST_LAKE_CONNECTOR_SAMPLES: RoadSample[] = buildRoadSamples(
-  [
-    [121, 0],
-    [129, 0],
-    [137, 0],
-  ],
-  14,
-  false,
-);
-
-export const WEST_CONNECTOR_SAMPLES: RoadSample[] = buildRoadSamples(
-  [
-    [-64, 0],
-    [-96, 0],
-    [-142, 0],
-    [-168, 0],
-  ],
-  36,
-  false,
-);
 
 export const STADIUM_ANCHOR = { x: -126, y: ROAD_BASE_Y, z: -34 } as const;
 
@@ -266,9 +280,10 @@ export const PINE_FOREST_ROAD_SAMPLES: RoadSample[] = buildRoadSamples(
     [-142, 0.6, -236],
     [-158, 0.9, -206],
     [-174, 1.35, -170],
-    [-188, 2.2, -126],
-    [-200, 3.2, -82],
-    [-212, 3.6, -50],
+    [-186, 2.2, -126],
+    [-196, 3.22, -82],
+    [-204, 3.68, -62],
+    [-212, 3.68, -50],
   ],
   180,
   false,
@@ -332,16 +347,18 @@ export const MOUNTAIN_SWITCHBACK_SAMPLES: RoadSample[] = buildRoadSamples(
     [43, 1.95, -217],
     [54, 2.75, -229],
     [74, 3.9, -238],
-    [98, 5.2, -234],
-    [116, 6.4, -248],
-    [112, 7.6, -268],
-    [88, 8.9, -272],
+    [98, 5.1, -235],
+    [115, 6.2, -246],
+    [117, 7.2, -260],
+    [107, 8.1, -270],
+    [88, 8.9, -273],
     [56, 10.4, -274],
     [32, 12.0, -286],
     [10, 13.8, -296],
     [-16, 15.5, -298],
-    [-42, 16.5, -278],
-    [-30, 16.5, -256],
+    [-38, 16.4, -286],
+    [-43, 16.5, -268],
+    [-30, 16.5, -257],
     [-12, 16.5, -262],
     [6, 16.5, -262],
   ],
@@ -358,24 +375,23 @@ function buildMountainBridgeSamples(): RoadSample[] {
       [78, 13.6, -220],
       [112, 9.8, -178],
       [122, 5.4, -142],
-      [125, 1.9, -118],
-      [125.5, 0.42, -104],
-      [125.5, ROAD_BASE_Y, -95],
-      [121.0, ROAD_BASE_Y, -64],
-      [114.0, ROAD_BASE_Y, -32],
-      [110.0, ROAD_BASE_Y, -11],
+      [124.5, 1.9, -118],
+      [121.0, 0.42, -100],
+      [112.0, ROAD_BASE_Y, -87],
+      [101.0, ROAD_BASE_Y, -84],
+      [93.4, ROAD_BASE_Y, -84],
     ],
-    156,
+    140,
     false,
   );
 
   for (let i = 0; i < samples.length; i++) {
     const s = samples[i];
     if (!s) continue;
-    if (s.z > -100 || s.y < ROAD_BASE_Y) {
-      s.y = Math.max(ROAD_BASE_Y, s.z > -95 ? ROAD_BASE_Y : s.y);
+    if (s.z > -98 || s.y < ROAD_BASE_Y) {
+      s.y = Math.max(ROAD_BASE_Y, s.z > -92 ? ROAD_BASE_Y : s.y);
     }
-    s.isBridge = i >= 4 && s.z < -104 && s.y > ROAD_BASE_Y + 0.4;
+    s.isBridge = i >= 3 && s.y > ROAD_BASE_Y + 0.4;
   }
   return samples;
 }
@@ -385,31 +401,33 @@ export const MOUNTAIN_BRIDGE_SAMPLES: RoadSample[] = buildMountainBridgeSamples(
 function buildColossalHillRoadSamples(): RoadSample[] {
   const samples = buildRoadSamples(
     [
-      [162, 0.08, -252],
-      [150, 0.12, -253.2],
-      [139, 0.55, -267],
-      [136, 1.45, -290],
-      [116, 2.75, -304],
-      [88, 4.45, -304],
-      [64, 6.1, -305],
-      [52, 7.15, -312],
-      [52, 8.2, -324],
-      [64, 9.25, -332],
-      [92, 11.1, -334],
-      [120, 13.0, -335],
-      [136, 14.1, -343],
-      [136, 15.1, -355],
-      [122, 16.1, -363],
-      [96, 17.25, -362],
-      [68, 18.35, -355],
-      [48, 19.95, -363],
-      [34, 21.8, -380],
+      [154, 0.08, -252],
+      [153, 0.14, -269],
+      [143, 0.55, -285],
+      [124, 1.65, -298],
+      [96, 3.25, -301],
+      [68, 5.0, -300],
+      [56, 5.9, -305],
+      [51, 6.9, -317],
+      [56, 7.9, -329],
+      [68, 8.9, -334],
+      [94, 10.7, -334],
+      [120, 12.6, -335],
+      [132, 13.7, -340],
+      [137, 14.8, -352],
+      [132, 15.9, -364],
+      [120, 16.7, -369],
+      [92, 17.5, -364],
+      [68, 18.4, -359],
+      [48, 20.0, -366],
+      [34, 21.8, -381],
       [4, 24.4, -402],
       [-36, 24.8, -398],
-      [-64, 22.8, -372],
-      [-56, 21.0, -344],
-      [-84, 19.6, -330],
-      [-108, 18.8, -346],
+      [-61, 23.0, -377],
+      [-62, 21.4, -353],
+      [-69, 20.3, -339],
+      [-87, 19.5, -334],
+      [-108, 18.8, -345],
       [-132, 18.2, -350],
       [-164, 17.4, -341],
       [-196, 16.2, -332],
@@ -417,16 +435,16 @@ function buildColossalHillRoadSamples(): RoadSample[] {
       [-260, 14.2, -314],
       [-288, 13.8, -306],
     ],
-    380,
+    400,
     false,
   );
   for (const s of samples) {
-    s.isBridge = s.x <= -134 && s.x >= -194 && s.z <= -328;
+    s.isBridge = s.x <= -144 && s.x >= -184 && s.z <= -328;
   }
   return samples;
 }
 
-/** Alpine switchback climbing from Paddock Pass across the Colossal Northern Hill + Wooden Truss Bridge to Canyon Mesa. */
+/** Wide 4-lane alpine drift highway climbing from the North Expressway across the Colossal Northern Hill + Wooden Truss Bridge to Canyon Mesa. */
 export const COLOSSAL_HILL_ROAD_SAMPLES: RoadSample[] = buildColossalHillRoadSamples();
 
 export const SNOW_TUNNEL_X = -344;
@@ -459,12 +477,14 @@ function buildSnowCoastBridgeSamples(): RoadSample[] {
   const samples = buildRoadSamples(
     [
       [-312, 14.7, -236],
-      [-326, 18.8, -204],
-      [-340, 23.2, -172],
+      [-322, 15.2, -222],
+      [-330, 18.4, -198],
+      [-340, 22.8, -170],
       [SNOW_TUNNEL_X, SNOW_TUNNEL_FLOOR_Y, SNOW_TUNNEL_START_Z],
       [SNOW_TUNNEL_X, SNOW_TUNNEL_FLOOR_Y, -119],
       [SNOW_TUNNEL_X, SNOW_TUNNEL_FLOOR_Y, SNOW_TUNNEL_END_Z],
-      [-362, 24.4, -46],
+      [-344, 25.4, -74],
+      [-358, 24.4, -44],
       [-388, 21.8, 10],
       [-388, 17.8, 72],
       [-358, 12.6, 124],
@@ -489,7 +509,7 @@ function buildSnowCoastBridgeSamples(): RoadSample[] {
       s.isBridge = false;
     } else if (s.x < -330 && s.z > SNOW_TUNNEL_END_Z && s.z <= 28) {
       s.isBridge = true;
-    } else if (s.x >= -284 && s.x <= -248 && s.z >= 136 && s.z <= 164 && s.y > 3.6) {
+    } else if (s.x >= -288 && s.x <= -248 && s.z >= 136 && s.z <= 164 && s.y > 3.6) {
       s.isBridge = true;
     }
   }
@@ -499,35 +519,50 @@ function buildSnowCoastBridgeSamples(): RoadSample[] {
 /** Canyon Mesa → Snow Mountain Tunnel → Landwasser Multi-Arch Snow Viaduct → Coastal Loop. */
 export const SNOW_COAST_BRIDGE_SAMPLES: RoadSample[] = buildSnowCoastBridgeSamples();
 
-export const SOUTH_CONNECTOR_SAMPLES: RoadSample[] = buildRoadSamples(
+const SOUTH_COASTAL_CORRIDOR: readonly RoadSample[] = buildRoadSamples(
   [
     [36, 52.92],
     [45, 88],
     [57, 134],
-    [64, 160],
-    [76, 174],
-    [88, 182],
+    [69, 159],
+    [84, 182],
+    [94, 198],
+    [95, 211],
+    [83, 221],
+    [62, 223],
+    [24, 224],
+    [-22, 224],
+    [-44, 221],
+    [-64.2, 216.8],
   ],
-  56,
+  148,
   false,
 );
+
+const SOUTH_COASTAL_SEAM_INDEX = (() => {
+  let best = 0;
+  let bestDist = Infinity;
+  for (let i = 0; i < SOUTH_COASTAL_CORRIDOR.length; i++) {
+    const s = SOUTH_COASTAL_CORRIDOR[i];
+    if (!s) continue;
+    const d = Math.abs(s.z - 182);
+    if (d < bestDist) {
+      bestDist = d;
+      best = i;
+    }
+  }
+  return best;
+})();
+
+export const SOUTH_CONNECTOR_SAMPLES: RoadSample[] = SOUTH_COASTAL_CORRIDOR.slice(
+  0,
+  SOUTH_COASTAL_SEAM_INDEX + 1,
+).map((s) => ({ ...s }));
 
 export const LIGHTHOUSE_HEADLAND = { x: 84, z: 258 } as const;
 
 function buildCoastalLoopSamples(): RoadSample[] {
-  const samples = buildRoadSamples(
-    [
-      [88, 182],
-      [98, 202],
-      [82, 222],
-      [24, 224],
-      [-22, 224],
-      [-44, 221],
-      [-64.2, 216.8],
-    ],
-    92,
-    false,
-  );
+  const samples = SOUTH_COASTAL_CORRIDOR.slice(SOUTH_COASTAL_SEAM_INDEX).map((s) => ({ ...s }));
 
   for (const s of samples) {
     if (s.z > 208 && s.x >= -20 && s.x <= 22) {
@@ -569,12 +604,6 @@ export const COASTAL_ROUNDABOUT_SAMPLES: RoadSample[] = (() => {
 
 export const WINDMILL_POS = { x: 150, z: 52 } as const;
 export const LAKESHORE_STREET_HALF_WIDTH = 3.5;
-export const LAKESHORE_ROUNDABOUT = {
-  x: 284,
-  z: 28,
-  radius: 12,
-  halfWidth: ROAD_HALF_WIDTH,
-} as const;
 
 /** Coast-to-Turtle-Island sandbar crossing, turnaround pad, and sculpted Turtle Island anchor. */
 export const TURTLE_TURNAROUND = { x: 10, z: 308, y: 0.04, radius: 12 } as const;
@@ -597,7 +626,7 @@ export const DESERT_LANDMARKS = {
   pyramid: { x: 330, z: 224, baseY: 4.1, height: 24, halfBase: 20 } as const,
   oasis: { x: 292, z: 254, radius: 12 } as const,
   duneCamp: { x: 224, z: 186 } as const,
-  ferryPier: { x: 254, z: 318, length: 24, headingDeg: 90 } as const,
+  ferryPier: { x: 254, z: 324.2, length: 20, headingDeg: 90 } as const,
   buggyWash: { x: 202, z: 184 } as const,
 } as const;
 
@@ -611,11 +640,9 @@ export const DELTA_LANDMARKS = {
   ricePaddies: { x: -232, z: 326, w: 50, h: 38 } as const,
 } as const;
 
-/** Canyon Mesa landmark anchors (mining outpost, dry riverbed). */
+/** Canyon Mesa landmark anchors (mining outpost). */
 export const CANYON_LANDMARKS = {
   outpost: { x: -276, z: -246 } as const,
-  riverbedFrom: [-246, -282] as const,
-  riverbedTo: [-214, -288] as const,
 } as const;
 
 /** Redesigned 1.5x expanded Lakeshore Lake perimeter loop with broad smooth SW bridge curve. */
@@ -642,82 +669,69 @@ export const LAKEFRONT_LOOP_SAMPLES: RoadSample[] = (() => {
     true,
   );
   for (const s of samples) {
-    if (s.z > 14 && s.x >= 162 && s.x <= 194) {
-      s.y = getArchDeckY(s.x, 162, 194, 1.95);
-      s.isBridge = s.x >= 165 && s.x <= 191;
+    if (s.z > 14 && s.x >= 158 && s.x <= 198) {
+      s.y = getArchDeckY(s.x, 158, 198, 1.65);
+      s.isBridge = s.x >= 163 && s.x <= 193;
     }
   }
   return samples;
 })();
 
-/** Lakeshore Central Roundabout connecting the lake avenue and main N-S / E-W boulevards. */
-export const LAKESHORE_ROUNDABOUT_SAMPLES: RoadSample[] = (() => {
-  const { x: cx, z: cz, radius } = LAKESHORE_ROUNDABOUT;
-  const count = 64;
-  const samples: RoadSample[] = [];
-  for (let i = 0; i < count; i++) {
-    const a = (i / count) * Math.PI * 2;
-    samples.push({
-      x: cx + Math.cos(a) * radius,
-      z: cz + Math.sin(a) * radius,
-      y: ROAD_BASE_Y,
-      tx: -Math.sin(a),
-      tz: Math.cos(a),
-      isBridge: false,
-    });
-  }
-  return samples;
-})();
-
-/** Lakefront-to-Roundabout diagonal boulevard. */
+/** Lakefront-to-Central 4-Way intersection avenue curving east onto z = 28. */
 export const LAKESHORE_LAKE_AVENUE_SAMPLES: RoadSample[] = buildRoadSamples(
   [
     [242, 14],
-    [257, 21],
-    [272, 28],
+    [256, 21.5],
+    [270, 27.2],
+    [278, 28],
+    [284, 28],
   ],
-  24,
+  28,
   false,
 );
 
-/** Main North-South boulevard from the Central Roundabout north along the residential grid, curving west to the lakefront. */
+/** Main North-South boulevard from the Central 4-Way intersection north along the residential grid, curving west to the lakefront. */
 export const LAKESHORE_NS_BOULEVARD_SAMPLES: RoadSample[] = buildRoadSamples(
   [
-    [284, 16],
+    [284, 28],
+    [284, 0],
     [284, -22],
     [284, -44],
-    [284, -64],
-    [270, -66],
+    [280.5, -59],
+    [269, -66],
+    [256.5, -60],
     [252, -52],
   ],
-  64,
+  68,
   false,
 );
 
-/** Main East-West boulevard from the Central Roundabout east through the residential city. */
+/** Main East-West boulevard from the Central 4-Way intersection east through the residential city. */
 export const LAKESHORE_EW_BOULEVARD_SAMPLES: RoadSample[] = buildRoadSamples(
   [
-    [296, 28],
+    [284, 28],
     [350, 28],
     [406, 28],
   ],
-  48,
+  52,
   false,
 );
 
 /** Main South boulevard curving gracefully through the western desert dunes to join Desert Roundabout. */
 export const LAKESHORE_SOUTH_BOULEVARD_SAMPLES: RoadSample[] = buildRoadSamples(
   [
-    [284, 40],
+    [284, 28],
+    [284, 48],
     [284, 72],
     [284, 92],
     [280, 134],
     [264, 176],
-    [240, 216],
-    [222, 246],
-    [214, 255],
+    [246, 206],
+    [226, 226],
+    [215, 242],
+    [214, 253],
   ],
-  96,
+  104,
   false,
 );
 
@@ -754,28 +768,18 @@ export const LAKESHORE_MID_NS_STREET_SAMPLES: RoadSample[] = buildRoadSamples(
   false,
 );
 
-/** East-West cul-de-sac street in the NE block (with circular turnaround bulbs). */
-export const LAKESHORE_CULDESAC_SAMPLES: RoadSample[] = buildRoadSamples(
-  [
-    [324, -8],
-    [350, -8],
-    [376, -8],
-  ],
-  28,
-  false,
-);
-
-/** Southwest coastal waterfront loop south of the Lake Bridge around the beachfront villas. */
+/** Southwest coastal waterfront loop south of the Lake Bridge meeting South Blvd at a T-junction. */
 export const LAKESHORE_SW_COASTAL_SAMPLES: RoadSample[] = buildRoadSamples(
   [
-    [200, 22],
-    [188, 46],
-    [184, 70],
-    [192, 84],
+    [204, 21],
+    [198, 38],
+    [186, 56],
+    [184, 72],
+    [194, 85],
     [224, 85],
     [256, 76],
-    [270, 52],
-    [276, 37],
+    [272, 66],
+    [284, 62],
   ],
   76,
   false,
@@ -805,9 +809,9 @@ export const LAKE_PIER_SAMPLES: RoadSample[] = (() => {
     false,
   );
   for (const s of samples) {
-    const smoothU = smoothstep(139.5, 145.5, s.x);
+    const smoothU = smoothstep(142.8, 150.5, s.x);
     s.y = ROAD_BASE_Y + (0.68 - ROAD_BASE_Y) * smoothU;
-    s.isBridge = s.x >= 139.5;
+    s.isBridge = s.x >= 142.8;
   }
   return samples;
 })();
@@ -816,19 +820,40 @@ export const SNOWMAN_PLAZA = { x: -232, z: 16 } as const;
 export const SNOW_CABIN_POS = { x: -206, z: -22 } as const;
 export const YETI_CAVE_POS = { x: -420, z: -32 } as const;
 
-export const SNOW_LOOP_SAMPLES: RoadSample[] = buildRoadSamples(
-  [
-    [-228, 4.8, -68],
-    [-212, 3.6, -50],
-    [-186, 1.8, -28],
-    [-168, ROAD_BASE_Y, 0],
-    [-182, 1.4, 34],
-    [-208, 2.9, 52],
-    [-226, 3.56, 62],
-  ],
-  140,
-  false,
-);
+export const SNOW_LOOP_SAMPLES: RoadSample[] = (() => {
+  const curve = new THREE.CatmullRomCurve3(
+    [
+      new THREE.Vector3(-234, 4.45, -90),
+      new THREE.Vector3(-223.5, 4.48, -63.5),
+      new THREE.Vector3(-212, 3.68, -50),
+      new THREE.Vector3(-195, 2.15, -36.5),
+      new THREE.Vector3(-179.5, 0.58, -24.8),
+      new THREE.Vector3(-172, ROAD_BASE_Y, -12),
+    ],
+    false,
+    'catmullrom',
+    0.5,
+  );
+  const raw = buildRoadSamples(
+    curve.getPoints(120).map((p) => [p.x, p.y, p.z] as const),
+    120,
+    false,
+  );
+  const samples = raw.filter((s) => s.x > -223.4);
+  for (const s of samples) {
+    s.y = Math.max(ROAD_BASE_Y, s.y);
+  }
+  const firstSample = samples[0];
+  samples.unshift({
+    x: -223.5,
+    y: 4.48,
+    z: -63.5,
+    tx: firstSample ? firstSample.tx : 0.49,
+    tz: firstSample ? firstSample.tz : 0.87,
+    isBridge: false,
+  });
+  return samples;
+})();
 
 // ---- Skyline City road grid & connectors (x in [-146, -52], z in [90, 154]) ----
 
@@ -893,7 +918,7 @@ export const CITY_MEADOWS_CONNECTOR_SAMPLES: RoadSample[] = buildRoadSamples(
   false,
 );
 
-export const CITY_MUSEUM_ANCHOR = { x: -175, y: 0.85, z: 147.8, yaw: -0.11 } as const;
+export const CITY_MUSEUM_ANCHOR = { x: -175, y: 0.85, z: 145.6, yaw: -0.11 } as const;
 
 function nearestRoadSampleAtX(samples: readonly RoadSample[], targetX: number): RoadSample {
   let best: RoadSample = {
@@ -917,16 +942,16 @@ function nearestRoadSampleAtX(samples: readonly RoadSample[], targetX: number): 
 }
 
 export const CITY_MUSEUM_DRIVEWAY_SAMPLES: RoadSample[] = (() => {
-  const westMouth = nearestRoadSampleAtX(SNOW_COAST_BRIDGE_SAMPLES, -187.5);
-  const eastMouth = nearestRoadSampleAtX(SNOW_COAST_BRIDGE_SAMPLES, -162.5);
+  const westMouth = nearestRoadSampleAtX(SNOW_COAST_BRIDGE_SAMPLES, -190.5);
+  const eastMouth = nearestRoadSampleAtX(SNOW_COAST_BRIDGE_SAMPLES, -159.5);
   return buildRoadSamples(
     [
       [westMouth.x, westMouth.y, westMouth.z],
-      [-186.2, 0.96, 161.4],
-      [-181.2, CITY_MUSEUM_ANCHOR.y, 158.2],
+      [-188.5, 1.12, 163.5],
+      [-182.5, CITY_MUSEUM_ANCHOR.y, 158.6],
       [-175.0, CITY_MUSEUM_ANCHOR.y, 157.4],
-      [-168.8, CITY_MUSEUM_ANCHOR.y, 158.8],
-      [-164.0, 0.68, 162.8],
+      [-167.5, CITY_MUSEUM_ANCHOR.y, 158.8],
+      [-161.8, 0.72, 163.8],
       [eastMouth.x, eastMouth.y, eastMouth.z],
     ],
     44,
@@ -936,7 +961,7 @@ export const CITY_MUSEUM_DRIVEWAY_SAMPLES: RoadSample[] = (() => {
 
 // ---- Expansion region connectors (desert / delta / canyon) ----
 
-/** 4-way roundabout connecting Lakeshore South Blvd (N), Desert Entry (WNW), Sea Bridge (SW), and Ferry Pier Sandbar (ESE). */
+/** 4-way roundabout connecting Lakeshore South Blvd (N), 4-Lane Expressway (WNW), Sea Bridge (SW), and Ferry Pier Sandbar (ESE). */
 export const DESERT_ROUNDABOUT = {
   x: 214,
   z: 266,
@@ -967,7 +992,7 @@ export const DESERT_PIER_TURNAROUND = { x: 254, z: 316, y: ROAD_BASE_Y, radius: 
 /** Turtle-Island-style sandbar road connecting Desert Roundabout ESE to the Ferry Pier at (254, 316). */
 export const DESERT_PIER_ROAD_SAMPLES: RoadSample[] = buildRoadSamples(
   [
-    [223, 271.5],
+    [225.2, 272.7],
     [234, 281],
     [246, 297],
     [253, 308],
@@ -977,81 +1002,56 @@ export const DESERT_PIER_ROAD_SAMPLES: RoadSample[] = buildRoadSamples(
   false,
 );
 
-/** Coastal Loop SE junction → sweeping Desert Entry meeting Desert Roundabout WNW. */
-export const DESERT_ENTRY_SAMPLES: RoadSample[] = buildRoadSamples(
-  [
-    [88, 182],
-    [118, 208],
-    [152, 236],
-    [184, 256],
-    [194, 260],
-    [203, 263],
-  ],
-  80,
-  false,
-);
-
-/** Curved East road branch → 4-Lane Expressway South Slip Ramp (starts at East Highway Roundabout S). */
+/** Curved East road branch → 4-Lane Expressway South Slip Ramp (meets East Connector at (110, 0)). */
 export const DESERT_HIGHWAY_SAMPLES: RoadSample[] = buildRoadSamples(
   [
-    [110, 11],
-    [109, 34],
-    [110, 54],
+    [110, 0],
+    [110, 12],
+    [114, 32],
+    [116, 54],
     [115, 74],
   ],
-  36,
+  40,
   false,
 );
 
-/** North Slip Ramp connecting East Highway Roundabout NNW onto the 4-Lane Expressway. */
-export const HIGHWAY_NORTH_SLIP_SAMPLES: RoadSample[] = buildRoadSamples(
-  [
-    [105, -11],
-    [100, -28],
-    [95, -48],
-    [92, -66],
-  ],
-  36,
-  false,
-);
-
-export const HIGHWAY_4L_HALF_WIDTH = 7.8;
-
-/** Continuous 4-Lane Divided North-South Expressway (Paddock Pass → Central Flyover → Dune Desert). */
+/** Continuous 4-Lane Divided North-South Expressway (Colossal Alpine Pass → Central Flyover → Desert Roundabout). */
 export const HIGHWAY_4L_SAMPLES: RoadSample[] = (() => {
   const samples = buildRoadSamples(
     [
-      [162, ROAD_BASE_Y, -252],
-      [154, ROAD_BASE_Y, -234],
+      [154, ROAD_BASE_Y, -252],
+      [152, ROAD_BASE_Y, -234],
       [144, ROAD_BASE_Y, -214],
       [130, ROAD_BASE_Y, -192],
       [112, ROAD_BASE_Y, -176],
       [98, ROAD_BASE_Y, -148],
       [94, ROAD_BASE_Y, -108],
-      [92, ROAD_BASE_Y, -66],
-      [90, ROAD_BASE_Y, -48],
-      [88.5, 1.45, -34],
-      [87.3, 4.1, -20],
+      [93.5, ROAD_BASE_Y, -92],
+      [92, ROAD_BASE_Y, -64],
+      [90, 0.75, -50],
+      [88.5, 2.35, -36],
+      [87.5, 4.25, -22],
       [87.0, 5.6, -12],
       [87.0, 5.6, 0],
       [87.3, 5.6, 12],
-      [89.0, 4.1, 20],
-      [92.5, 1.45, 34],
-      [97.5, ROAD_BASE_Y, 48],
-      [106, ROAD_BASE_Y, 64],
+      [88.5, 4.25, 22],
+      [91.5, 2.35, 36],
+      [96.0, 0.75, 50],
+      [104, ROAD_BASE_Y, 64],
       [115, ROAD_BASE_Y, 74],
       [124, ROAD_BASE_Y, 110],
       [138, ROAD_BASE_Y, 146],
-      [162, ROAD_BASE_Y, 188],
-      [182, ROAD_BASE_Y, 224],
-      [190, ROAD_BASE_Y, 246],
-      [192, ROAD_BASE_Y, 259],
+      [150, ROAD_BASE_Y, 186],
+      [164, ROAD_BASE_Y, 218],
+      [181, ROAD_BASE_Y, 243],
+      [194, ROAD_BASE_Y, 254.6],
+      [202.7, ROAD_BASE_Y, 259.6],
     ],
-    280,
+    272,
     false,
   );
   for (const s of samples) {
-    s.isBridge = s.z >= -14 && s.z <= 14 && s.y >= 4.2;
+    s.isBridge = s.z >= -44 && s.z <= 44 && s.y >= 0.75;
   }
   return samples;
 })();
@@ -1061,6 +1061,7 @@ function buildSeaBridgeSamples(): RoadSample[] {
   const samples = buildRoadSamples(
     [
       [-83.5, ROAD_BASE_Y, 232],
+      [-85.1, ROAD_BASE_Y, 238.6],
       [-88, 0.55, 250],
       [-96, 2.35, 276],
       [-100, 4.0, 310],
@@ -1070,9 +1071,9 @@ function buildSeaBridgeSamples(): RoadSample[] {
       [88, 5.2, 390],
       [148, 4.4, 360],
       [172, 3.4, 320],
-      [186, 1.5, 286],
-      [198, 0.35, 276],
-      [205, ROAD_BASE_Y, 271],
+      [185, 1.4, 287],
+      [196, ROAD_BASE_Y, 277],
+      [202.8, ROAD_BASE_Y, 272.6],
     ],
     240,
     false,
@@ -1097,13 +1098,17 @@ export const DELTA_ENTRY_SAMPLES: RoadSample[] = buildRoadSamples(
   false,
 );
 
-/** Snow Loop west link → Delta Village: curved snow road passing cleanly under the overpass bridge into Delta Entry. */
+/** Snow-Meadows Roundabout south arm → sweeping alpine snow curve down into Delta Village. */
 function buildDeltaSnowLinkSamples(): RoadSample[] {
   const samples = buildRoadSamples(
     [
-      [-226, 3.56, 62],
-      [-226, 3.38, 76],
-      [-244, 2.45, 102],
+      [-172, ROAD_BASE_Y, 12],
+      [-175.5, ROAD_BASE_Y, 22],
+      [-190, 1.45, 38],
+      [-212, 3.05, 53],
+      [-226, 3.45, 66],
+      [-236, 3.15, 84],
+      [-248, 2.25, 106],
       [-263, 0.88, 128],
       [-270, 0.3, 152],
       [-272, 0.22, 178],
@@ -1115,7 +1120,7 @@ function buildDeltaSnowLinkSamples(): RoadSample[] {
       [-178, ROAD_BASE_Y, 287],
       [-160, ROAD_BASE_Y, 276],
     ],
-    144,
+    184,
     false,
   );
   // Mark samples over the meandering west stream as a low footbridge with smooth approach ramps
@@ -1125,7 +1130,7 @@ function buildDeltaSnowLinkSamples(): RoadSample[] {
     if (s.z < 260 || s.x < -215) continue;
     const dx = Math.abs(s.x - streamCenter(s.z));
     const deckEnd = streamHalf(s.z) + 2;
-    const rampEnd = deckEnd + 10;
+    const rampEnd = deckEnd + 11.5;
     if (dx < rampEnd) {
       const u = dx <= deckEnd ? 1 : 1 - smoothstep(deckEnd, rampEnd, dx);
       s.y = ROAD_BASE_Y + (1.02 - ROAD_BASE_Y) * u;
@@ -1136,25 +1141,110 @@ function buildDeltaSnowLinkSamples(): RoadSample[] {
 }
 export const DELTA_SNOW_LINK_SAMPLES: RoadSample[] = buildDeltaSnowLinkSamples();
 
-/** Great Pyramid west ceremonial ramp climbing onto the mid-pyramid overlook terrace. */
+/** Great Pyramid west overlook rotunda plaza allowing smooth panoramic turnaround at the top of the ramp. */
+export const PYRAMID_TURNAROUND = {
+  x: DESERT_LANDMARKS.pyramid.x - 24.5,
+  z: DESERT_LANDMARKS.pyramid.z,
+  y: 8.6,
+  radius: 5.8,
+} as const;
+
+/** Great Pyramid west ceremonial ramp climbing gently onto the mid-pyramid overlook rotunda. */
 export const PYRAMID_RAMP_SAMPLES: RoadSample[] = (() => {
   const { x: px, z: pz } = DESERT_LANDMARKS.pyramid;
   const samples = buildRoadSamples(
     [
-      [px - 48, 3.7, pz],
-      [px - 38, 4.9, pz],
-      [px - 27, 7.2, pz],
-      [px - 20, 8.6, pz],
-      [px - 17, 8.6, pz],
+      [px - 58, 3.7, pz],
+      [px - 45, 5.9, pz],
+      [px - 32, 8.2, pz],
+      [px - 29, 8.6, pz],
+      [PYRAMID_TURNAROUND.x, PYRAMID_TURNAROUND.y, pz],
     ],
-    28,
+    36,
     false,
   );
   for (const s of samples) {
-    s.isBridge = s.x >= px - 40;
+    s.isBridge = s.x >= px - 42;
   }
   return samples;
 })();
+
+/** Sandy approach road connecting Lakeshore South Blvd cleanly up to the Great Pyramid ceremonial ramp. */
+export const DESERT_PYRAMID_LINK_SAMPLES: RoadSample[] = (() => {
+  const { x: px, z: pz } = DESERT_LANDMARKS.pyramid;
+  const rampJoinX = px - 58;
+  const curve = new THREE.CatmullRomCurve3(
+    [
+      new THREE.Vector3(246, ROAD_BASE_Y, 206),
+      new THREE.Vector3(251.5, 0.45, 212.0),
+      new THREE.Vector3(257.5, 1.32, 218.5),
+      new THREE.Vector3(264.0, 2.38, 222.8),
+      new THREE.Vector3(268.5, 3.11, pz),
+      new THREE.Vector3(rampJoinX, 3.7, pz),
+      new THREE.Vector3(rampJoinX + 4.0, 4.38, pz),
+    ],
+    false,
+    'catmullrom',
+    0.5,
+  );
+  const raw = buildRoadSamples(
+    curve.getPoints(56).map((p) => [p.x, p.y, p.z] as const),
+    56,
+    false,
+  );
+  const samples = raw.filter((s) => s.x < rampJoinX - 0.15);
+  for (const s of samples) {
+    s.y = Math.max(ROAD_BASE_Y, s.y);
+  }
+  const rampStart = PYRAMID_RAMP_SAMPLES[0];
+  samples.push({
+    x: rampJoinX,
+    y: rampStart ? rampStart.y : 3.7,
+    z: pz,
+    tx: rampStart ? rampStart.tx : 1,
+    tz: rampStart ? rampStart.tz : 0,
+    isBridge: false,
+  });
+  return samples;
+})();
+
+/** Direct scenic saddle linking Pine Forest Road east-west across to Canyon Mesa Loop. */
+export const PINE_CANYON_LINK_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [-178.2, 1.59, -156.5],
+    [-190, 1.82, -154.5],
+    [-210, 3.1, -153.5],
+    [-230, 4.35, -154.5],
+    [-243.8, 4.66, -156.8],
+  ],
+  36,
+  false,
+);
+
+/** Direct Lakefront-to-Circuit pit entry avenue outside the paddock grandstands. */
+export const CIRCUIT_SOUTH_LINK_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [176, ROAD_BASE_Y, -71.3],
+    [178, ROAD_BASE_Y, -88],
+    [182, ROAD_BASE_Y, -104],
+    [185, ROAD_BASE_Y, -113.5],
+    [187.2, ROAD_BASE_Y, -119.8],
+  ],
+  34,
+  false,
+);
+
+/** SW Skyline City connector linking West Ave / South St directly onto the Art Museum Plaza & Snow-Coast Bridge. */
+export const CITY_MUSEUM_WEST_LINK_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [-146, ROAD_BASE_Y, 154],
+    [-148.5, ROAD_BASE_Y, 165],
+    [-153.5, 0.28, 170.5],
+    [-159.4, 0.41, 171.9],
+  ],
+  24,
+  false,
+);
 
 /**
  * Canyon Mesa rim road (dirt) across the terraced plateaus, curving smoothly south into Frost Peak.
@@ -1166,13 +1256,14 @@ export const CANYON_LOOP_SAMPLES: RoadSample[] = buildRoadSamples(
     [-312, 14.6, -290],
     [-322, 14.9, -264],
     [-312, 14.7, -236],
-    [-288, 13.9, -222],
-    [-258, 7.6, -224],
-    [-242, 5.8, -210],
+    [-288, 13.8, -222],
+    [-270, 11.2, -223],
+    [-254, 8.2, -221],
+    [-242, 5.8, -206],
     [-242, 5.0, -180],
     [-244, 4.5, -140],
-    [-236, 4.2, -102],
-    [-228, 4.8, -68],
+    [-234, 4.45, -90],
+    [-223.5, 4.48, -63.5],
   ],
   220,
   false,
@@ -1190,12 +1281,6 @@ if (canyonRoadEnd && snowRoadStart) {
   canyonRoadEnd.tx = snowRoadStart.tx;
   canyonRoadEnd.tz = snowRoadStart.tz;
 }
-const snowRoadEnd = SNOW_LOOP_SAMPLES[SNOW_LOOP_SAMPLES.length - 1];
-const deltaLinkStart = DELTA_SNOW_LINK_SAMPLES[0];
-if (snowRoadEnd && deltaLinkStart) {
-  snowRoadEnd.tx = deltaLinkStart.tx;
-  snowRoadEnd.tz = deltaLinkStart.tz;
-}
 const deltaLinkEnd = DELTA_SNOW_LINK_SAMPLES[DELTA_SNOW_LINK_SAMPLES.length - 1];
 const deltaEntryEnd = DELTA_ENTRY_SAMPLES[DELTA_ENTRY_SAMPLES.length - 1];
 if (deltaLinkEnd && deltaEntryEnd) {
@@ -1207,9 +1292,12 @@ if (deltaLinkEnd && deltaEntryEnd) {
 export const CIRCUIT_LOOP_SAMPLES: RoadSample[] = (() => {
   const samples = buildRoadSamples(
     [
-      [192, ROAD_BASE_Y, -118], // Pit Straight entry
+      [194, ROAD_BASE_Y, -118], // Pit Straight entry
+      [222, ROAD_BASE_Y, -118], // Grid Straight west
       [252, ROAD_BASE_Y, -118], // Start/Finish Line
-      [314, ROAD_BASE_Y, -118], // T1 braking zone
+      [282, ROAD_BASE_Y, -118], // Pit Straight east
+      [310, ROAD_BASE_Y, -118], // T1 braking zone
+      [334, ROAD_BASE_Y, -123], // T1 turn-in
       [352, 0.14, -138], // T1 Hairpin entry
       [358, 0.38, -174], // T1 Exit
       [330, 0.78, -208], // T2 Fast Left (Esses)
@@ -1221,12 +1309,19 @@ export const CIRCUIT_LOOP_SAMPLES: RoadSample[] = (() => {
       [174, 4.45, -238], // Back Straight Overpass south deck (over paddock road)
       [182, 1.55, -212], // T6 Chicane entry (descent)
       [162, 0.42, -176], // T7 Chicane exit
-      [166, ROAD_BASE_Y, -138], // T8 Final Sweeper onto Straight
+      [166, ROAD_BASE_Y, -138], // T8 Final Sweeper
+      [178, ROAD_BASE_Y, -122], // T8 exit onto Pit Straight
     ],
     260,
     true,
   );
   for (const s of samples) {
+    if (s.z > -124 && s.z < -112 && s.x >= 198 && s.x <= 306) {
+      s.z = -118;
+      s.y = ROAD_BASE_Y;
+      s.tx = 1;
+      s.tz = 0;
+    }
     s.isBridge = s.x < 198 && s.z <= -224 && s.z >= -284 && s.y > 1.85;
   }
   return samples;
@@ -1247,58 +1342,12 @@ export const CIRCUIT_PIT_SAMPLES: RoadSample[] = buildRoadSamples(
   false,
 );
 
-/** Paddock pass road running under the Back Straight Overpass through the infield onto the Start Line approach. */
-export const CIRCUIT_PADDOCK_PASS_SAMPLES: RoadSample[] = buildRoadSamples(
-  [
-    [162, 0.08, -252],
-    [175, 0.08, -252], // Passes directly under the Back Straight Overpass bridge
-    [214, 0.08, -250],
-    [232, 0.08, -224],
-    [228, 0.08, -178],
-    [218, 0.08, -148],
-    [205, 0.08, -130],
-    [207, 0.08, -121],
-    [222, 0.08, -116.5],
-  ],
-  120,
-  false,
-);
-
 const colossalStart = COLOSSAL_HILL_ROAD_SAMPLES[0];
-const paddockStart = CIRCUIT_PADDOCK_PASS_SAMPLES[0];
-if (colossalStart && paddockStart) {
-  colossalStart.tx = -paddockStart.tx;
-  colossalStart.tz = -paddockStart.tz;
+const highwayNorthEnd = HIGHWAY_4L_SAMPLES[0];
+if (colossalStart && highwayNorthEnd) {
+  colossalStart.tx = -highwayNorthEnd.tx;
+  colossalStart.tz = -highwayNorthEnd.tz;
 }
-
-/** Skyline Circuit T1-T2 exit overbridge: flat curve out into the infield before rising cleanly over the track into Lakeshore Estates. */
-export const CIRCUIT_EXIT_OVERBRIDGE_SAMPLES: RoadSample[] = (() => {
-  const samples = buildRoadSamples(
-    [
-      [354, 0.44, -179],
-      [336, 0.48, -184],
-      [316, 0.65, -188],
-      [298, 1.35, -198],
-      [296, 3.2, -216],
-      [308, 5.4, -230],
-      [324, 6.4, -232],
-      [334, 6.5, -230],
-      [352, 6.0, -222],
-      [374, 4.0, -204],
-      [394, 1.6, -176],
-      [404, ROAD_BASE_Y, -142],
-      [406, ROAD_BASE_Y, -96],
-      [406, ROAD_BASE_Y, -56],
-      [404, ROAD_BASE_Y, -30],
-    ],
-    160,
-    false,
-  );
-  for (const s of samples) {
-    s.isBridge = s.y > 1.85 && s.z < -170;
-  }
-  return samples;
-})();
 
 export const CIRCUIT_GRAVEL_TRAPS = [
   { x: 365, z: -146, radius: 14.5 }, // T1 Hairpin runoff
@@ -1312,13 +1361,6 @@ export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
     samples: MEADOWS_LOOP_SAMPLES,
     closed: true,
     halfWidth: ROAD_HALF_WIDTH,
-    surface: 'road',
-  },
-  {
-    id: 'east-highway-roundabout',
-    samples: EAST_HIGHWAY_ROUNDABOUT_SAMPLES,
-    closed: true,
-    halfWidth: EAST_HIGHWAY_ROUNDABOUT.halfWidth,
     surface: 'road',
   },
   {
@@ -1428,13 +1470,6 @@ export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
     surface: 'road',
   },
   {
-    id: 'lakeshore-roundabout',
-    samples: LAKESHORE_ROUNDABOUT_SAMPLES,
-    closed: true,
-    halfWidth: LAKESHORE_ROUNDABOUT.halfWidth,
-    surface: 'road',
-  },
-  {
     id: 'lakeshore-lake-avenue',
     samples: LAKESHORE_LAKE_AVENUE_SAMPLES,
     closed: false,
@@ -1477,13 +1512,6 @@ export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
     surface: 'road',
   },
   {
-    id: 'lakeshore-culdesac',
-    samples: LAKESHORE_CULDESAC_SAMPLES,
-    closed: false,
-    halfWidth: LAKESHORE_STREET_HALF_WIDTH,
-    surface: 'road',
-  },
-  {
     id: 'lakeshore-sw-coastal',
     samples: LAKESHORE_SW_COASTAL_SAMPLES,
     closed: false,
@@ -1505,17 +1533,25 @@ export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
     surface: 'cobblestone',
   },
   {
+    id: 'snow-meadows-roundabout',
+    samples: SNOW_MEADOWS_ROUNDABOUT_SAMPLES,
+    closed: true,
+    halfWidth: SNOW_MEADOWS_ROUNDABOUT.halfWidth,
+    surface: 'road',
+  },
+  {
     id: 'snow-loop',
     samples: SNOW_LOOP_SAMPLES,
     closed: false,
     halfWidth: ROAD_HALF_WIDTH,
-    surface: 'snow',
+    surface: 'road',
   },
   {
     id: 'colossal-hill-road',
     samples: COLOSSAL_HILL_ROAD_SAMPLES,
     closed: false,
-    halfWidth: ROAD_HALF_WIDTH,
+    halfWidth: COLOSSAL_HILL_HALF_WIDTH,
+    getHalfWidth: (s) => getColossalHillHalfWidth(s.x),
     surface: 'road',
   },
   {
@@ -1531,7 +1567,7 @@ export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
     samples: SNOW_COAST_BRIDGE_SAMPLES,
     closed: false,
     halfWidth: ROAD_HALF_WIDTH,
-    surface: 'snow',
+    surface: 'road',
   },
   {
     id: 'city-west-ave',
@@ -1604,6 +1640,34 @@ export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
     surface: 'cobblestone',
   },
   {
+    id: 'city-museum-west-link',
+    samples: CITY_MUSEUM_WEST_LINK_SAMPLES,
+    closed: false,
+    halfWidth: CITY_STREET_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'pine-canyon-link',
+    samples: PINE_CANYON_LINK_SAMPLES,
+    closed: false,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'circuit-south-link',
+    samples: CIRCUIT_SOUTH_LINK_SAMPLES,
+    closed: false,
+    halfWidth: ROAD_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'desert-pyramid-link',
+    samples: DESERT_PYRAMID_LINK_SAMPLES,
+    closed: false,
+    halfWidth: 3.4,
+    surface: 'cobblestone',
+  },
+  {
     id: 'desert-roundabout',
     samples: DESERT_ROUNDABOUT_SAMPLES,
     closed: true,
@@ -1618,22 +1682,8 @@ export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
     surface: 'sand',
   },
   {
-    id: 'desert-entry',
-    samples: DESERT_ENTRY_SAMPLES,
-    closed: false,
-    halfWidth: ROAD_HALF_WIDTH,
-    surface: 'road',
-  },
-  {
     id: 'desert-highway',
     samples: DESERT_HIGHWAY_SAMPLES,
-    closed: false,
-    halfWidth: ROAD_HALF_WIDTH,
-    surface: 'road',
-  },
-  {
-    id: 'highway-north-slip',
-    samples: HIGHWAY_NORTH_SLIP_SAMPLES,
     closed: false,
     halfWidth: ROAD_HALF_WIDTH,
     surface: 'road',
@@ -1643,6 +1693,7 @@ export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
     samples: HIGHWAY_4L_SAMPLES,
     closed: false,
     halfWidth: HIGHWAY_4L_HALF_WIDTH,
+    getHalfWidth: (s) => getHighway4LHalfWidth(s.z),
     surface: 'road',
   },
   {
@@ -1657,7 +1708,7 @@ export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
     samples: DELTA_SNOW_LINK_SAMPLES,
     closed: false,
     halfWidth: ROAD_HALF_WIDTH,
-    surface: 'snow',
+    surface: 'road',
   },
   {
     id: 'canyon-loop',
@@ -1687,20 +1738,6 @@ export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
     halfWidth: CIRCUIT_PIT_HALF_WIDTH,
     surface: 'track',
   },
-  {
-    id: 'circuit-paddock-pass',
-    samples: CIRCUIT_PADDOCK_PASS_SAMPLES,
-    closed: false,
-    halfWidth: ROAD_HALF_WIDTH,
-    surface: 'road',
-  },
-  {
-    id: 'circuit-exit-overbridge',
-    samples: CIRCUIT_EXIT_OVERBRIDGE_SAMPLES,
-    closed: false,
-    halfWidth: LAKESHORE_STREET_HALF_WIDTH,
-    surface: 'road',
-  },
 ];
 
 interface Segment2D {
@@ -1718,7 +1755,7 @@ interface Segment2D {
 
 function specToSegments(spec: RoadSplineSpec): Segment2D[] {
   const segs: Segment2D[] = [];
-  const { samples, closed, halfWidth, surface, isTunnel = false } = spec;
+  const { samples, closed, halfWidth, getHalfWidth, surface, isTunnel = false } = spec;
   const count = closed ? samples.length : samples.length - 1;
 
   for (let i = 0; i < count; i++) {
@@ -1726,6 +1763,7 @@ function specToSegments(spec: RoadSplineSpec): Segment2D[] {
     const b = samples[(i + 1) % samples.length];
     if (!a || !b) continue;
     const isBridge = a.isBridge && b.isBridge;
+    const segHalfWidth = getHalfWidth ? (getHalfWidth(a) + getHalfWidth(b)) * 0.5 : halfWidth;
     segs.push({
       ax: a.x,
       az: a.z,
@@ -1733,7 +1771,7 @@ function specToSegments(spec: RoadSplineSpec): Segment2D[] {
       bx: b.x,
       bz: b.z,
       by: b.y,
-      halfWidth,
+      halfWidth: segHalfWidth,
       surface: isBridge ? 'bridge' : surface,
       isBridge,
       isTunnel,
@@ -1912,12 +1950,58 @@ function queryRoadGridInto(
   out.isTunnel = bestIsTunnel;
 }
 
+/** Returns the lowest elevated bridge deck Y above `referenceY` at `(x, z)`, or null when sky is open overhead. */
+export function getOverheadBridgeY(x: number, z: number, referenceY: number): number | null {
+  ALL_ROAD_GRID.queryId = (ALL_ROAD_GRID.queryId + 1) >>> 0 || 1;
+  const qid = ALL_ROAD_GRID.queryId;
+  if (qid === 1) ALL_ROAD_GRID.seen.fill(0);
+
+  const cx = clampGridCoord(x);
+  const cz = clampGridCoord(z);
+  const minGx = Math.max(0, cx - 1);
+  const maxGx = Math.min(ROAD_GRID_DIM - 1, cx + 1);
+  const minGz = Math.max(0, cz - 1);
+  const maxGz = Math.min(ROAD_GRID_DIM - 1, cz + 1);
+
+  let lowestBridgeY = Infinity;
+  for (let gz = minGz; gz <= maxGz; gz++) {
+    const rowOffset = gz * ROAD_GRID_DIM;
+    for (let gx = minGx; gx <= maxGx; gx++) {
+      const bucket = ALL_ROAD_GRID.cells[rowOffset + gx];
+      if (!bucket) continue;
+      for (const segIdx of bucket) {
+        if (ALL_ROAD_GRID.seen[segIdx] === qid) continue;
+        ALL_ROAD_GRID.seen[segIdx] = qid;
+        const s = ALL_ROAD_GRID.segments[segIdx];
+        if (!s?.isBridge) continue;
+
+        const abx = s.bx - s.ax;
+        const abz = s.bz - s.az;
+        const lenSq = abx * abx + abz * abz;
+        const t =
+          lenSq > 0 ? Math.max(0, Math.min(1, ((x - s.ax) * abx + (z - s.az) * abz) / lenSq)) : 0;
+        const px = s.ax + abx * t;
+        const pz = s.az + abz * t;
+        const dist = Math.hypot(x - px, z - pz);
+        if (dist > s.halfWidth + 2.8) continue;
+
+        const segY = s.ay + (s.by - s.ay) * t;
+        if (segY > referenceY + 2.4 && segY < lowestBridgeY) {
+          lowestBridgeY = segY;
+        }
+      }
+    }
+  }
+  return lowestBridgeY < Infinity ? lowestBridgeY : null;
+}
+
 /** Computes closest road/bridge proximity and surface metadata. */
 export function getRoadProximity(x: number, z: number, referenceY?: number): RoadProximity {
   queryRoadGridInto(x, z, ALL_ROAD_GRID, PROXIMITY_ROAD_SCRATCH, referenceY);
   const best = PROXIMITY_ROAD_SCRATCH;
   const turtleTurnDist = Math.hypot(x - TURTLE_TURNAROUND.x, z - TURTLE_TURNAROUND.z);
   const desertTurnDist = Math.hypot(x - DESERT_PIER_TURNAROUND.x, z - DESERT_PIER_TURNAROUND.z);
+  const pyramidTurnDist = Math.hypot(x - PYRAMID_TURNAROUND.x, z - PYRAMID_TURNAROUND.z);
   const useTurtleTurn =
     turtleTurnDist <= TURTLE_TURNAROUND.radius + 1.5 &&
     (referenceY === undefined || Math.abs(TURTLE_TURNAROUND.y - referenceY) <= 3.0) &&
@@ -1927,19 +2011,33 @@ export function getRoadProximity(x: number, z: number, referenceY?: number): Roa
     desertTurnDist <= DESERT_PIER_TURNAROUND.radius + 1.5 &&
     (referenceY === undefined || Math.abs(DESERT_PIER_TURNAROUND.y - referenceY) <= 3.0) &&
     desertTurnDist - DESERT_PIER_TURNAROUND.radius < best.distance - best.halfWidth;
+  const usePyramidTurn =
+    !useTurtleTurn &&
+    !useDesertTurn &&
+    pyramidTurnDist <= PYRAMID_TURNAROUND.radius + 1.5 &&
+    referenceY !== undefined &&
+    Math.abs(PYRAMID_TURNAROUND.y - referenceY) <= 3.0 &&
+    pyramidTurnDist - PYRAMID_TURNAROUND.radius < best.distance - best.halfWidth;
   const activeTurn = useTurtleTurn
-    ? { pad: TURTLE_TURNAROUND, dist: turtleTurnDist }
+    ? { pad: TURTLE_TURNAROUND, dist: turtleTurnDist, surface: 'sand' as const, bridge: false }
     : useDesertTurn
-      ? { pad: DESERT_PIER_TURNAROUND, dist: desertTurnDist }
-      : null;
+      ? { pad: DESERT_PIER_TURNAROUND, dist: desertTurnDist, surface: 'sand' as const, bridge: false }
+      : usePyramidTurn
+        ? {
+            pad: PYRAMID_TURNAROUND,
+            dist: pyramidTurnDist,
+            surface: 'cobblestone' as const,
+            bridge: true,
+          }
+        : null;
 
   const distance = activeTurn ? activeTurn.dist : best.distance;
   const halfWidth = activeTurn ? activeTurn.pad.radius : best.halfWidth;
   const closestX = activeTurn ? activeTurn.pad.x : best.closestX;
   const closestZ = activeTurn ? activeTurn.pad.z : best.closestZ;
   const y = activeTurn ? activeTurn.pad.y + 0.025 : best.y;
-  const surface = activeTurn ? 'sand' : best.surface;
-  const isBridge = activeTurn ? false : best.isBridge;
+  const surface = activeTurn ? activeTurn.surface : best.surface;
+  const isBridge = activeTurn ? activeTurn.bridge : best.isBridge;
   const isTunnel = activeTurn ? false : best.isTunnel;
   const onRoad = distance <= halfWidth + CURB_WIDTH;
   const onBridge = isBridge && distance <= halfWidth + 0.35;
@@ -2267,13 +2365,25 @@ export function getTerrainHeight(x: number, z: number): number {
     height = height * (1 - pyramidPad) + DESERT_LANDMARKS.pyramid.baseY * pyramidPad;
   }
 
-  // Grade terrain safely beneath road decks (0.16 m recess) while meeting the shoulder cleanly outside 0.6..3.6 m
+  // Grade terrain safely beneath road decks (0.18 m recess) while keeping coarse terrain triangles below road lips
   queryRoadGridInto(x, z, LAND_ROAD_GRID, TERRAIN_ROAD_SCRATCH);
   const edgeDist = Math.max(0, TERRAIN_ROAD_SCRATCH.distance - TERRAIN_ROAD_SCRATCH.halfWidth);
-  const flatten = 1 - smoothstep(4.2, 16.0, edgeDist);
-  const underRoadRecess = 0.16 * (1 - smoothstep(0.6, 3.6, edgeDist));
+  const flatten = 1 - smoothstep(5.4, 16.5, edgeDist);
+  const underRoadRecess = 0.18 * (1 - smoothstep(1.2, 4.4, edgeDist));
   const roadGroundY = Math.max(WATER_LEVEL - 0.25, TERRAIN_ROAD_SCRATCH.y - underRoadRecess);
   height = height * (1 - flatten) + roadGroundY * flatten;
+
+  // Deepen the rocky gorge under the Colossal Hill wooden truss bridge (x in [-184, -144]) so terrain never pokes through deck
+  if (x >= -188 && x <= -140 && z >= -364 && z <= -318) {
+    const u = Math.max(0, Math.min(1, (x + 144) / (-184 + 144)));
+    const gorgeZ = -347.8 + (-335.5 - -347.8) * u;
+    const endFade = smoothstep(-144.2, -149.0, x) * smoothstep(-183.8, -179.0, x);
+    const crossFade = 1 - smoothstep(8.5, 21.0, Math.abs(z - gorgeZ));
+    const gorgeCut = endFade * crossFade;
+    if (gorgeCut > 0.001) {
+      height = Math.min(height, height * (1 - gorgeCut) + 12.2 * gorgeCut);
+    }
+  }
 
   // Carve North-South meandering river channel (originating at northern foothills z ≈ -162)
   const riverNorthFade = smoothstep(-166, -148, z);
