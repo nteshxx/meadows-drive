@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { applyWorldPlanarUvs } from './detailTextures';
 
 /** Normalizes indexed/UV attributes, merges geometries into a single draw call, and disposes sources. */
 export function mergeAndDisposeGeometries(
@@ -14,6 +15,8 @@ export function mergeAndDisposeGeometries(
     if (out !== geo) geo.dispose();
     if (!keepUvs) {
       out.deleteAttribute('uv');
+    } else if (!out.attributes.uv && out.attributes.position) {
+      out.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(out.attributes.position.count * 2), 2));
     }
     if (!out.attributes.normal) {
       out.computeVertexNormals();
@@ -36,9 +39,13 @@ export function addMergedMesh(
   castShadow = false,
   receiveShadow = true,
   keepUvs = false,
+  worldUvScale?: number,
 ): THREE.Mesh | null {
-  const merged = mergeAndDisposeGeometries(geometries, keepUvs);
+  const merged = mergeAndDisposeGeometries(geometries, keepUvs && worldUvScale === undefined);
   if (!merged) return null;
+  if (worldUvScale !== undefined) {
+    applyWorldPlanarUvs(merged, worldUvScale);
+  }
   const mesh = new THREE.Mesh(merged, material);
   mesh.castShadow = castShadow;
   mesh.receiveShadow = receiveShadow;

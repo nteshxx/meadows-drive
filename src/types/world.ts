@@ -60,6 +60,7 @@ export interface RaceTelemetry {
   currentLapMs: number;
   lastLapMs: number | null;
   bestLapMs: number | null;
+  currentSectorsMs: readonly [number | null, number | null, number | null];
   lastSectorsMs: readonly [number | null, number | null, number | null];
   bestSectorsMs: readonly [number | null, number | null, number | null];
   currentSector: 1 | 2 | 3;

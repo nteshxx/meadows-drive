@@ -3,11 +3,13 @@ import { type Atmosphere, createWater } from '../atmosphere';
 import {
   createSeededRandom,
   getCanyonBlend,
+  getCircuitBlend,
   getCircuitGravelBlend,
   getCoastalSandBlend,
   getDeltaBlend,
   getDesertBlend,
   getLakeBeachBlend,
+  getMountainBlend,
   getPineForestBlend,
   getSnowBlend,
   getTerrainHeight,
@@ -24,7 +26,7 @@ export function createTerrainAndWater(scene: THREE.Scene, sky: Atmosphere): Terr
   const group = new THREE.Group();
   group.name = 'TerrainAndWater';
 
-  const segments = 168;
+  const segments = 200;
   const baseGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, segments, segments);
   baseGeo.rotateX(-Math.PI / 2);
 
@@ -57,76 +59,160 @@ export function createTerrainAndWater(scene: THREE.Scene, sky: Atmosphere): Terr
     const hillGreen = new THREE.Color('#4aa248');
     const pineFloorA = new THREE.Color('#3b7b44');
     const pineFloorB = new THREE.Color('#336c3b');
+    const mtnMeadow = new THREE.Color('#4c8f4b');
+    const mtnGranite = new THREE.Color('#778188');
+    const mtnSummitSnow = new THREE.Color('#e3eef8');
     const snowA = new THREE.Color('#edf5fc');
     const snowB = new THREE.Color('#dfeaf5');
     const desertSandA = new THREE.Color('#e8c988');
     const desertSandB = new THREE.Color('#dcb874');
-    const canyonRockA = new THREE.Color('#b3835a');
-    const canyonRockB = new THREE.Color('#a3744f');
-    const deltaGrassA = new THREE.Color('#69b95e');
-    const deltaGrassB = new THREE.Color('#5cad52');
+    const canyonFloorA = new THREE.Color('#d29f6c');
+    const canyonFloorB = new THREE.Color('#c48c59');
+    const canyonRockA = new THREE.Color('#b66a42');
+    const canyonRockB = new THREE.Color('#a45a38');
+    const deltaGrassA = new THREE.Color('#5eab53');
+    const deltaGrassB = new THREE.Color('#519847');
+    const circuitGrassA = new THREE.Color('#52aa4e');
+    const circuitGrassB = new THREE.Color('#489747');
+    const circuitRock = new THREE.Color('#6e7b77');
+    const lakeHill = new THREE.Color('#56a24b');
+
+    const meadowBase = new THREE.Color();
+    const canyonTone = new THREE.Color();
+    const desertTone = new THREE.Color();
+    const snowTone = new THREE.Color();
+    const mtnTone = new THREE.Color();
+    const circuitTone = new THREE.Color();
+    const beachTone = new THREE.Color();
+    const deltaTone = new THREE.Color();
+    const pineTone = new THREE.Color();
+    const lakeTone = new THREE.Color();
     const triColor = new THREE.Color();
+
+    const smooth = (e0: number, e1: number, x: number): number => {
+      const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+      return t * t * (3 - 2 * t);
+    };
 
     for (let i = 0; i < tPos.count; i += 3) {
       const avgX = (tPos.getX(i) + tPos.getX(i + 1) + tPos.getX(i + 2)) / 3;
       const avgY = (tPos.getY(i) + tPos.getY(i + 1) + tPos.getY(i + 2)) / 3;
       const avgZ = (tPos.getZ(i) + tPos.getZ(i + 1) + tPos.getZ(i + 2)) / 3;
-      const jitter = (rand() - 0.5) * 0.05;
-      const sandBlend = getCoastalSandBlend(avgX, avgZ);
-      const pineBlend = getPineForestBlend(avgX, avgZ);
-      const snowBlend = getSnowBlend(avgX, avgZ);
-      const desertBlend = getDesertBlend(avgX, avgZ);
-      const deltaBlend = getDeltaBlend(avgX, avgZ);
-      const canyonBlend = getCanyonBlend(avgX, avgZ);
-      const circuitGravelBlend = getCircuitGravelBlend(avgX, avgZ);
-      const lakeBeachBlend = getLakeBeachBlend(avgX, avgZ);
+      const jitter = (rand() - 0.5) * 0.045;
 
-      if (avgY < WATER_LEVEL + 0.48) {
-        triColor.copy(sandColor);
-      } else if (desertBlend > 0.22) {
-        // Dune Desert: warm sand tones, rocky only on the steep dune crests
-        const crest = avgY > 4.6 ? 0.35 : 0;
-        const dune = rand() > 0.5 ? desertSandA : desertSandB;
-        triColor.copy(dune).lerp(headlandRock, crest * desertBlend);
-      } else if (canyonBlend > 0.3 && avgY > 6.4) {
-        // Canyon Mesa: warm rock strata on the terraced steps
-        const strata = rand() > 0.5 ? canyonRockA : canyonRockB;
-        triColor.copy(strata).lerp(hillGreen, 1 - canyonBlend);
-      } else if (deltaBlend > 0.3 && avgY < 3.2) {
-        // Delta Village: lush wetland greens with darker banks
-        const deltaGrass = rand() > 0.5 ? deltaGrassA : deltaGrassB;
-        triColor.copy(deltaGrass).lerp(hillGreen, 0.3);
-      } else if (snowBlend > 0.15) {
-        const baseGreen = rand() > 0.5 ? lushGreenA : lushGreenB;
-        const snowTone = rand() > 0.5 ? snowA : snowB;
-        triColor.copy(baseGreen).lerp(snowTone, snowBlend);
-      } else if (sandBlend > 0.2) {
-        if (avgY > 2.35) {
-          triColor.copy(headlandRock);
-        } else {
-          const baseGreen = rand() > 0.5 ? lushGreenA : lushGreenB;
-          const beachColor = rand() > 0.5 ? beachSandA : beachSandB;
-          triColor.copy(baseGreen).lerp(beachColor, sandBlend);
-        }
-      } else if (pineBlend > 0.2) {
-        const baseGreen = rand() > 0.5 ? lushGreenA : lushGreenB;
-        const pineFloor = rand() > 0.5 ? pineFloorA : pineFloorB;
-        triColor.copy(baseGreen).lerp(pineFloor, pineBlend);
-      } else if (circuitGravelBlend > 0.25) {
-        const baseGreen = rand() > 0.5 ? lushGreenA : lushGreenB;
-        const gravelTone = rand() > 0.5 ? beachSandA : beachSandB;
-        triColor.copy(baseGreen).lerp(gravelTone, circuitGravelBlend);
-      } else if (lakeBeachBlend > 0.22 && avgY < 1.5) {
-        const baseGreen = rand() > 0.5 ? lushGreenA : lushGreenB;
-        const beachColor = rand() > 0.5 ? beachSandA : beachSandB;
-        triColor.copy(baseGreen).lerp(beachColor, lakeBeachBlend);
-      } else if (avgY > 2.2) {
-        triColor.copy(hillGreen);
+      const wCoast = getCoastalSandBlend(avgX, avgZ);
+      const wPine = getPineForestBlend(avgX, avgZ);
+      const wMtn = getMountainBlend(avgX, avgZ);
+      const wSnow = getSnowBlend(avgX, avgZ);
+      const desertShoreKeep = smooth(170, 230, avgX) * smooth(320, 380, avgZ);
+      const wDesert = Math.max(getDesertBlend(avgX, avgZ), desertShoreKeep);
+      const wDelta = getDeltaBlend(avgX, avgZ);
+      const wCanyon = getCanyonBlend(avgX, avgZ);
+      const wCircuit = getCircuitBlend(avgX, avgZ);
+      const wGravel = getCircuitGravelBlend(avgX, avgZ);
+      const wLakeBeach = getLakeBeachBlend(avgX, avgZ) * (1 - smooth(1.1, 2.0, avgY));
+      // East Lakeshore perimeter blend so East end-of-world hills harmonize with Lake, Circuit & Desert
+      const wLake =
+        smooth(125, 165, avgX) * (1 - smooth(125, 165, avgZ)) * smooth(-110, -75, avgZ) * (1 - wLakeBeach);
+
+      // Compute biome target palette colors smoothly
+      const hillLerp = smooth(2.0, 9.5, avgY);
+      meadowBase.copy(rand() > 0.5 ? lushGreenA : lushGreenB).lerp(hillGreen, hillLerp * 0.72);
+
+      // Desert: sunlit sand blending to warm rocky crests on upper perimeter ridges
+      desertTone
+        .copy(rand() > 0.5 ? desertSandA : desertSandB)
+        .lerp(headlandRock, smooth(5.2, 14.0, avgY) * 0.38);
+
+      // Canyon: dry ochre-sand canyon basin transitioning smoothly up into stratified red sandstone & cliff shelves
+      canyonTone
+        .copy(rand() > 0.5 ? canyonFloorA : canyonFloorB)
+        .lerp(rand() > 0.5 ? canyonRockA : canyonRockB, smooth(4.5, 12.5, avgY));
+
+      // Frost Peak: bright alpine snow, exposing dark alpine slate only on the steepest Yeti peaks
+      snowTone
+        .copy(rand() > 0.5 ? snowA : snowB)
+        .lerp(mtnGranite, smooth(24.0, 36.0, avgY) * 0.28);
+
+      // Alpine Switchbacks & Northern End-of-World Mountains: mountain forest -> granite cliffs -> high snow caps
+      mtnTone
+        .copy(mtnMeadow)
+        .lerp(mtnGranite, smooth(6.5, 15.5, avgY))
+        .lerp(mtnSummitSnow, smooth(19.5, 29.0, avgY) * 0.88);
+
+      // Pine Forest floor
+      pineTone.copy(rand() > 0.5 ? pineFloorA : pineFloorB);
+
+      // Delta Village wetland greens extending smoothly across the SW world-edge hills
+      deltaTone.copy(rand() > 0.5 ? deltaGrassA : deltaGrassB).lerp(hillGreen, smooth(3.0, 12.0, avgY) * 0.35);
+
+      // Coast sand & rocky headland
+      beachTone
+        .copy(rand() > 0.5 ? beachSandA : beachSandB)
+        .lerp(headlandRock, smooth(2.0, 4.2, avgY));
+
+      // Skyline Circuit turf, gravel traps & NE mountain foothills
+      circuitTone
+        .copy(rand() > 0.5 ? circuitGrassA : circuitGrassB)
+        .lerp(circuitRock, smooth(5.0, 15.0, avgY) * 0.55)
+        .lerp(rand() > 0.5 ? beachSandA : beachSandB, wGravel);
+
+      // East Lakeshore green & outer hills
+      lakeTone
+        .copy(rand() > 0.5 ? lushGreenA : lushGreenB)
+        .lerp(lakeHill, smooth(2.5, 11.0, avgY));
+
+      // Continuous weighted additive blend across every active region (zero hard border seams)
+      const totalBiomeWeight =
+        wDesert +
+        wCanyon +
+        wSnow +
+        wMtn +
+        wPine +
+        wDelta +
+        wCoast +
+        wCircuit +
+        wLake +
+        wLakeBeach +
+        wGravel;
+
+      if (totalBiomeWeight <= 1e-4) {
+        triColor.copy(meadowBase);
       } else {
-        triColor.copy(rand() > 0.5 ? lushGreenA : lushGreenB);
+        const norm = totalBiomeWeight > 1 ? 1 / totalBiomeWeight : 1;
+        const wMeadow = Math.max(0, 1 - totalBiomeWeight);
+        let r = meadowBase.r * wMeadow;
+        let g = meadowBase.g * wMeadow;
+        let b = meadowBase.b * wMeadow;
+
+        const accum = (c: THREE.Color, w: number) => {
+          if (w <= 0) return;
+          const wn = w * norm;
+          r += c.r * wn;
+          g += c.g * wn;
+          b += c.b * wn;
+        };
+
+        accum(desertTone, wDesert);
+        accum(canyonTone, wCanyon);
+        accum(snowTone, wSnow);
+        accum(mtnTone, wMtn);
+        accum(pineTone, wPine);
+        accum(deltaTone, wDelta);
+        accum(beachTone, wCoast);
+        accum(circuitTone, wCircuit);
+        accum(lakeTone, wLake);
+        accum(rand() > 0.5 ? beachSandA : beachSandB, wLakeBeach + wGravel * (1 - wCircuit));
+        triColor.setRGB(r, g, b);
       }
 
-      triColor.offsetHSL(0, jitter * 0.4, jitter);
+      // Smooth shoreline sand transition near water level
+      const shoreWeight = 1 - smooth(WATER_LEVEL + 0.12, WATER_LEVEL + 0.65, avgY);
+      if (shoreWeight > 0) {
+        triColor.lerp(sandColor, shoreWeight);
+      }
+
+      triColor.offsetHSL(0, jitter * 0.35, jitter);
       for (let v = 0; v < 3; v++) {
         const idx = (i + v) * 3;
         colors[idx] = triColor.r;
@@ -151,7 +237,7 @@ export function createTerrainAndWater(scene: THREE.Scene, sky: Atmosphere): Terr
 
   // Depth-aware animated water plane synced to the sky dome (shoreline foam + sun/moon reflections)
   const { material: waterMat, clock } = createWater(sky);
-  const waterSegs = 168;
+  const waterSegs = 200;
   const waterGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, waterSegs, waterSegs);
   waterGeo.rotateX(-Math.PI / 2);
   waterGeo.translate(0, WATER_LEVEL, 0);

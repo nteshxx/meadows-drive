@@ -1444,13 +1444,17 @@ kbd {
 }
 
 .pedal-brake {
-  width: 3.45rem;
-  height: 3.45rem;
-  border-radius: 999px;
+  width: 3.8rem;
+  height: 4.35rem;
+  justify-content: flex-end;
+  padding-bottom: 0.45rem;
+  border-color: rgba(248, 113, 113, 0.56);
+  background: rgba(34, 24, 28, 0.76);
+  border-radius: 0.95rem;
 }
 
 .pedal-drift {
-  width: 3.6rem;
+  min-width: 4.45rem;
   height: 3.9rem;
   border-radius: 0.9rem;
 }
@@ -1486,11 +1490,28 @@ kbd {
   );
 }
 
+.pedal-brake .pedal-treads {
+  background: repeating-linear-gradient(
+    to right,
+    rgba(248, 113, 113, 0.42) 0 4px,
+    transparent 4px 10px
+  );
+}
+
 .pedal-label {
   font-size: 0.56rem;
   font-weight: 800;
   letter-spacing: 0.08em;
   opacity: 0.9;
+}
+
+.pedal-drift .pedal-label {
+  font-size: 0.5rem;
+  letter-spacing: 0.04em;
+}
+
+.pedal-brake .pedal-label {
+  color: #fecaca;
 }
 
 .pedal-gas .pedal-label {
@@ -1533,12 +1554,12 @@ kbd {
   }
 
   .pedal-brake {
-    width: 3.05rem;
-    height: 3.05rem;
+    width: 3.35rem;
+    height: 3.85rem;
   }
 
   .pedal-drift {
-    width: 3.2rem;
+    min-width: 4.05rem;
     height: 3.5rem;
   }
 
@@ -1594,13 +1615,18 @@ kbd {
   }
 
   .pedal-brake {
-    width: 2.85rem;
-    height: 2.85rem;
+    width: 3.1rem;
+    height: 3.55rem;
   }
 
   .pedal-drift {
-    width: 2.95rem;
+    min-width: 3.85rem;
     height: 3.25rem;
+  }
+
+  .pedal-drift .pedal-label {
+    font-size: 0.48rem;
+    letter-spacing: 0.03em;
   }
 
   .pedal-gas {

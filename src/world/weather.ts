@@ -6,7 +6,7 @@ import { createSeededRandom } from './terrainMath';
 export function precipitation(parent: THREE.Group) {
   const random = createSeededRandom(8543);
   const geometry = new THREE.BufferGeometry();
-  const coords = Float32Array.from({ length: 2100 * 3 }, () => random());
+  const coords = Float32Array.from({ length: 1500 * 3 }, () => random());
   geometry.setAttribute('position', new THREE.BufferAttribute(coords, 3));
   const uniforms = {
     uCenter: { value: new THREE.Vector3() },
@@ -41,7 +41,7 @@ export function precipitation(parent: THREE.Group) {
         vAlpha=(1.-smoothstep(17.,30.,d))*smoothstep(1.,4.,-cam.z)*smoothstep(-6.,-.5,delta.y);
         float size=mix(mix(123.,51.,uSnow),95.,uDust);
         if (uDust>0.) vAlpha*=smoothstep(4.,13.,-cam.z);
-        gl_PointSize=clamp(size/max(1.,-cam.z),1.4,24.);
+        gl_PointSize=clamp(size/max(1.2,-cam.z),1.4,15.);
       }`,
       fragmentShader: `
       uniform float uSnow, uDust, uNight, uDensity;
@@ -53,8 +53,10 @@ export function precipitation(parent: THREE.Group) {
         float shape=mix(drop*.44,flake*.96,uSnow);
         float sand=1.-smoothstep(.03,.49,length(p*vec2(1.,3.8)));
         shape=mix(shape,sand*.25,uDust);
+        float alpha=shape*vAlpha*uDensity;
+        if (alpha < 0.006) discard;
         vec3 tint=mix(vec3(.82,.92,1.),vec3(.92,.63,.33),uDust);
-        gl_FragColor=vec4(tint*(1.-.47*uNight),shape*vAlpha*uDensity);
+        gl_FragColor=vec4(tint*(1.-.47*uNight),alpha);
         #include <colorspace_fragment>
       }`,
     }),

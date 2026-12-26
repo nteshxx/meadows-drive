@@ -14,18 +14,20 @@ import {
 import {
   BANK_DRIVEWAY_SAMPLES,
   COASTAL_LOOP_SAMPLES,
+  DELTA_SNOW_LINK_SAMPLES,
   DESERT_HIGHWAY_SAMPLES,
   EAST_CONNECTOR_SAMPLES,
   EAST_HIGHWAY_ROUNDABOUT,
   EAST_HIGHWAY_ROUNDABOUT_SAMPLES,
   EAST_LAKE_CONNECTOR_SAMPLES,
-  HIGHWAY_NORTH_SLIP_SAMPLES,
   LAKEFRONT_LOOP_SAMPLES,
   MEADOWS_LOOP_SAMPLES,
   MOUNTAIN_BRIDGE_SAMPLES,
   ROAD_BASE_Y,
   ROAD_HALF_WIDTH,
   SNOW_LOOP_SAMPLES,
+  SNOW_MEADOWS_ROUNDABOUT,
+  SNOW_MEADOWS_ROUNDABOUT_SAMPLES,
   SOUTH_CONNECTOR_SAMPLES,
   STADIUM_DRIVEWAY_SAMPLES,
   WEST_CONNECTOR_SAMPLES,
@@ -140,11 +142,20 @@ export const highwayNetworkRegion: RegionDefinition = {
         samples: WEST_CONNECTOR_SAMPLES,
         insideJunction: (x, z) =>
           x > -68.5 ||
-          minDistSqToSamples(SNOW_LOOP_SAMPLES, x, z) < roadEdgeDistSq ||
+          minDistSqToSamples(SNOW_MEADOWS_ROUNDABOUT_SAMPLES, x, z) < roadEdgeDistSq ||
           minDistSqToSamples(STADIUM_DRIVEWAY_SAMPLES, x, z) < (2.8 + 0.6) ** 2 ||
           minDistSqToSamples(BANK_DRIVEWAY_SAMPLES, x, z) < (2.6 + 0.6) ** 2,
-        targetSamples: SNOW_LOOP_SAMPLES,
+        targetSamples: SNOW_MEADOWS_ROUNDABOUT_SAMPLES,
         extraJunctionSamples: [STADIUM_DRIVEWAY_SAMPLES, BANK_DRIVEWAY_SAMPLES],
+        trimEnd: SNOW_MEADOWS_ROUNDABOUT_SAMPLES,
+        conformParents: [
+          {
+            samples: SNOW_MEADOWS_ROUNDABOUT_SAMPLES,
+            closed: true,
+            halfWidth: SNOW_MEADOWS_ROUNDABOUT.halfWidth,
+            yOffset: 0.032,
+          },
+        ],
       },
       {
         samples: SOUTH_CONNECTOR_SAMPLES,
@@ -216,7 +227,6 @@ export const highwayNetworkRegion: RegionDefinition = {
           isCurbInsideRoad(a, b, -1, rHW, EAST_CONNECTOR_SAMPLES, ROAD_HALF_WIDTH) ||
           isCurbInsideRoad(a, b, -1, rHW, MOUNTAIN_BRIDGE_SAMPLES, ROAD_HALF_WIDTH) ||
           isCurbInsideRoad(a, b, -1, rHW, DESERT_HIGHWAY_SAMPLES, ROAD_HALF_WIDTH) ||
-          isCurbInsideRoad(a, b, -1, rHW, HIGHWAY_NORTH_SLIP_SAMPLES, ROAD_HALF_WIDTH) ||
           isCurbInsideRoad(a, b, -1, rHW, EAST_LAKE_CONNECTOR_SAMPLES, ROAD_HALF_WIDTH),
       ),
     );
@@ -241,6 +251,79 @@ export const highwayNetworkRegion: RegionDefinition = {
     monumentBase.castShadow = true;
     group.add(monumentBase);
     colliders.push({ x: rcx, z: rcz, radius: islandR, minY: -2, maxY: 4 });
+
+    // 3-Way Snow-Meadows Roundabout connecting West Connector (E), Frost Peak Loop (N), and Delta Snow Link (S)
+    const {
+      x: smx,
+      z: smz,
+      radius: smRad,
+      halfWidth: smHW,
+    } = SNOW_MEADOWS_ROUNDABOUT;
+    const smGeo = createRibbonGeometry(SNOW_MEADOWS_ROUNDABOUT_SAMPLES, true, -smHW, smHW, 0.032);
+    const smPos = smGeo.attributes.position;
+    if (smPos) {
+      const eastCol = new THREE.Color('#7f868e');
+      const westCol = new THREE.Color('#b6c4d4');
+      const mix = new THREE.Color();
+      const cols = new Float32Array(smPos.count * 3);
+      for (let i = 0; i < smPos.count; i++) {
+        const u = THREE.MathUtils.smoothstep(smPos.getX(i), smx + 8, smx - 8);
+        mix.lerpColors(eastCol, westCol, u);
+        cols[i * 3] = mix.r;
+        cols[i * 3 + 1] = mix.g;
+        cols[i * 3 + 2] = mix.b;
+      }
+      smGeo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+      const smMesh = new THREE.Mesh(
+        smGeo,
+        new THREE.MeshStandardMaterial({
+          color: '#ffffff',
+          vertexColors: true,
+          roughness: 0.9,
+          metalness: 0.03,
+          flatShading: true,
+          polygonOffset: true,
+          polygonOffsetFactor: -0.7,
+          polygonOffsetUnits: -0.7,
+        }),
+      );
+      smMesh.receiveShadow = true;
+      group.add(smMesh);
+    }
+    curbGeos.push(
+      createCurbGeometry(SNOW_MEADOWS_ROUNDABOUT_SAMPLES, true, smHW, 1, 0.012),
+      createCurbGeometry(
+        SNOW_MEADOWS_ROUNDABOUT_SAMPLES,
+        true,
+        smHW,
+        -1,
+        0.012,
+        (a, b) =>
+          isCurbInsideRoad(a, b, -1, smHW, WEST_CONNECTOR_SAMPLES, ROAD_HALF_WIDTH) ||
+          isCurbInsideRoad(a, b, -1, smHW, SNOW_LOOP_SAMPLES, ROAD_HALF_WIDTH) ||
+          isCurbInsideRoad(a, b, -1, smHW, DELTA_SNOW_LINK_SAMPLES, ROAD_HALF_WIDTH),
+      ),
+    );
+    collectDashedLineMatrices(yellowDashMatrices, SNOW_MEADOWS_ROUNDABOUT_SAMPLES, true, {
+      lateralOffset: 0,
+      spacing: 4.4,
+      yOffset: 0.048,
+    });
+
+    const smIslandR = smRad - smHW;
+    const smIsland = new THREE.Mesh(
+      new THREE.CylinderGeometry(smIslandR, smIslandR + 0.25, 0.26, 24),
+      new THREE.MeshStandardMaterial({ color: '#c4d8e8', roughness: 0.9, flatShading: true }),
+    );
+    smIsland.position.set(smx, ROAD_BASE_Y + 0.13, smz);
+    smIsland.receiveShadow = true;
+    group.add(smIsland);
+
+    const smMonument = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.5, 0.85, 8), curbMat);
+    smMonument.position.set(smx, ROAD_BASE_Y + 0.55, smz);
+    smMonument.castShadow = true;
+    group.add(smMonument);
+    colliders.push({ x: smx, z: smz, radius: smIslandR, minY: -2, maxY: 4 });
 
     addMergedMesh(group, roadGeos, roadMat, false);
     addMergedMesh(group, curbGeos, curbMat, false);

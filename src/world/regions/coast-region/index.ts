@@ -312,7 +312,8 @@ export const coastRegion: RegionDefinition = {
       attempts++;
       const x = (rand() - 0.5) * 260;
       const z = 178 + rand() * 68;
-      if (isNearPoint(x, z, LIGHTHOUSE_HEADLAND.x, LIGHTHOUSE_HEADLAND.z, 18)) continue;
+      if (isNearPoint(x, z, LIGHTHOUSE_HEADLAND.x, LIGHTHOUSE_HEADLAND.z, 23)) continue;
+      if (isNearPoint(x, z, LIGHTHOUSE_HEADLAND.x - 9, LIGHTHOUSE_HEADLAND.z - 14, 12)) continue;
 
       const road = getRoadProximity(x, z);
       if (road.distance < road.halfWidth + 4.2) continue;
@@ -345,8 +346,8 @@ export const coastRegion: RegionDefinition = {
       const nearHeadland = i < 16;
       const x = nearHeadland ? LIGHTHOUSE_HEADLAND.x + (rand() - 0.5) * 52 : (rand() - 0.5) * 270;
       const z = nearHeadland ? LIGHTHOUSE_HEADLAND.z + (rand() - 0.5) * 44 : 185 + rand() * 64;
-      if (isNearPoint(x, z, LIGHTHOUSE_HEADLAND.x, LIGHTHOUSE_HEADLAND.z, 7.5)) continue;
-      if (isNearPoint(x, z, LIGHTHOUSE_HEADLAND.x - 7.5, LIGHTHOUSE_HEADLAND.z - 6, 4.8)) continue;
+      if (isNearPoint(x, z, LIGHTHOUSE_HEADLAND.x, LIGHTHOUSE_HEADLAND.z, 20)) continue;
+      if (isNearPoint(x, z, LIGHTHOUSE_HEADLAND.x - 9, LIGHTHOUSE_HEADLAND.z - 14, 8.5)) continue;
 
       const road = getRoadProximity(x, z);
       if (road.distance < road.halfWidth + 2.8) continue;

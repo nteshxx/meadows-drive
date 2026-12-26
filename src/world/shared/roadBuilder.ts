@@ -640,7 +640,7 @@ export function buildSandbarChannelMarkers(
   );
   if (markerMesh) {
     markerMesh.name = 'Sandbar channel markers';
-    markerMesh.castShadow = true;
+    markerMesh.castShadow = false;
     markerMesh.receiveShadow = true;
     group.add(markerMesh);
   }

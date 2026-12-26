@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { CircleCollider } from '../../../types/world';
+import { getMasonryDetailTexture, getNanoPlasterTexture } from '../../shared/detailTextures';
 import { addMergedMesh, pushTransformedGeometry } from '../../shared/geometryMerge';
 import { ROAD_BASE_Y } from '../../terrainMath';
 
@@ -153,13 +154,23 @@ export function createCityBuildings(parent: THREE.Group): {
     // Podium lobby
     pushBox(b.creamStone, tx, 1.8, tz, 9.6, 3.6, 10.6);
     pushBox(b.slateGlass, tx, 1.6, tz, 8.2, 2.5, 10.7);
-    // Main shaft
+    // Main shaft + vertical curtain-wall pilasters
     pushBox(b.navyWall, tx, 10.6, tz, 8.2, 14.0, 8.6);
     addWindowBands(tx, tz, 8.2, 8.6, 5.2, 5, 2.5, b.slateGlass, 1.15);
-    // Upper setback & crown
+    for (const px of [-2.4, 0, 2.4]) {
+      pushBox(b.creamStone, tx + px, 10.6, tz + 4.38, 0.28, 13.8, 0.18);
+      pushBox(b.creamStone, tx + px, 10.6, tz - 4.38, 0.28, 13.8, 0.18);
+    }
+    // Entrance vestibule canopy over South lobby
+    pushBox(b.darkMetal, tx, 3.45, tz + 5.75, 5.2, 0.22, 2.2);
+    pushBox(b.tealAccent, tx, 3.62, tz + 5.75, 5.35, 0.1, 2.3);
+    // Upper setback & crown + rooftop helipad marking
     pushBox(b.navyWall, tx, 20.1, tz, 6.0, 5.0, 6.2);
     addWindowBands(tx, tz, 6.0, 6.2, 18.8, 2, 2.2, b.warmGlass, 1.0);
     pushBox(b.tealAccent, tx, 22.8, tz, 6.3, 0.35, 6.5);
+    pushBox(b.whiteTrim, tx - 0.5, 23.02, tz - 0.8, 1.8, 0.05, 0.24);
+    pushBox(b.whiteTrim, tx + 0.5, 23.02, tz - 0.8, 1.8, 0.05, 0.24);
+    pushBox(b.whiteTrim, tx, 23.02, tz - 0.8, 0.24, 0.05, 1.6);
     // Rooftop spire & HVAC
     pushBox(b.darkMetal, tx + 1.4, 23.3, tz + 1.2, 1.4, 0.8, 1.4);
     pushCyl(b.whiteTrim, tx - 0.8, 25.4, tz - 0.8, 0.16, 5.0, 0.16);
@@ -360,6 +371,9 @@ export function createCityBuildings(parent: THREE.Group): {
   unitCyl.dispose();
   hipRoof.dispose();
 
+  const plasterMap = getNanoPlasterTexture();
+  const masonryMap = getMasonryDetailTexture();
+
   const emit = (
     geos: THREE.BufferGeometry[],
     color: string,
@@ -368,6 +382,7 @@ export function createCityBuildings(parent: THREE.Group): {
     castShadow = true,
     emissive?: string,
     emissiveIntensity = 0.3,
+    map?: THREE.Texture,
   ): void => {
     if (geos.length === 0) return;
     const mat = new THREE.MeshStandardMaterial({
@@ -375,24 +390,25 @@ export function createCityBuildings(parent: THREE.Group): {
       roughness,
       metalness,
       flatShading: true,
+      ...(map ? { map } : {}),
       ...(emissive ? { emissive, emissiveIntensity } : {}),
     });
-    addMergedMesh(parent, geos, mat, castShadow, true);
+    addMergedMesh(parent, geos, mat, castShadow, true, Boolean(map), map ? 0.22 : undefined);
   };
 
-  emit(b.concrete, '#c7ccd1', 0.9, 0.03, false);
+  emit(b.concrete, '#c7ccd1', 0.9, 0.03, false, undefined, 0, plasterMap);
   emit(b.darkMetal, '#343c47', 0.55, 0.45, true);
   emit(b.slateGlass, '#4a85a8', 0.2, 0.45, false, '#6cb9db', 0.28);
   emit(b.warmGlass, '#ffe9a8', 0.22, 0.25, false, '#ffd36b', 0.48);
   emit(b.tealAccent, '#32b8b5', 0.42, 0.2, true, '#3be0dc', 0.32);
-  emit(b.creamStone, '#ede3cf', 0.88, 0.02, true);
-  emit(b.brickRed, '#a84f40', 0.9, 0.02, true);
-  emit(b.coralWall, '#d96b57', 0.86, 0.02, true);
-  emit(b.sageWall, '#6ca378', 0.86, 0.02, true);
-  emit(b.ochreWall, '#d9a452', 0.86, 0.02, true);
-  emit(b.navyWall, '#364d69', 0.82, 0.08, true);
-  emit(b.terracotta, '#b8533b', 0.85, 0.02, true);
-  emit(b.whiteTrim, '#f2f4f7', 0.8, 0.05, true);
+  emit(b.creamStone, '#ede3cf', 0.88, 0.02, true, undefined, 0, plasterMap);
+  emit(b.brickRed, '#a84f40', 0.9, 0.02, true, undefined, 0, masonryMap);
+  emit(b.coralWall, '#d96b57', 0.86, 0.02, true, undefined, 0, plasterMap);
+  emit(b.sageWall, '#6ca378', 0.86, 0.02, true, undefined, 0, plasterMap);
+  emit(b.ochreWall, '#d9a452', 0.86, 0.02, true, undefined, 0, plasterMap);
+  emit(b.navyWall, '#364d69', 0.82, 0.08, true, undefined, 0, plasterMap);
+  emit(b.terracotta, '#b8533b', 0.85, 0.02, true, undefined, 0, masonryMap);
+  emit(b.whiteTrim, '#f2f4f7', 0.8, 0.05, true, undefined, 0, plasterMap);
   emit(b.charcoal, '#2a3038', 0.82, 0.1, true);
   emit(b.awningRed, '#cf4638', 0.8, 0.02, true);
   emit(b.awningTeal, '#35949c', 0.8, 0.02, true);

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { CircleCollider, WallCollider } from '../../../types/world';
+import { getNanoPlasterTexture } from '../../shared/detailTextures';
 import { addMergedMesh } from '../../shared/geometryMerge';
 import { addSplineBridgeSupports } from '../../shared/roadBuilder';
 import {
@@ -22,6 +23,7 @@ export function createMeadowsLandmarks(scene: THREE.Scene): {
 
   const barnRedMat = new THREE.MeshStandardMaterial({
     color: '#a93b32',
+    map: getNanoPlasterTexture(),
     roughness: 0.86,
     metalness: 0.03,
     flatShading: true,
@@ -92,7 +94,7 @@ export function createMeadowsLandmarks(scene: THREE.Scene): {
       bz: COVERED_BRIDGE_Z + wallZ,
       halfThickness: 0.14,
       minYOffset: -0.3,
-      maxYOffset: 3.4,
+      maxYOffset: 4.15,
     });
 
     const lowerWall = new THREE.Mesh(new THREE.BoxGeometry(spanLen, 1.35, 0.24), barnRedMat);
@@ -102,15 +104,15 @@ export function createMeadowsLandmarks(scene: THREE.Scene): {
     bridgeBody.add(lowerWall);
 
     const upperWall = new THREE.Mesh(new THREE.BoxGeometry(spanLen, 0.85, 0.24), barnRedMat);
-    upperWall.position.set(0, 3.0, wallZ);
+    upperWall.position.set(0, 3.75, wallZ);
     upperWall.castShadow = true;
     upperWall.receiveShadow = true;
     bridgeBody.add(upperWall);
 
-    const postGeo = new THREE.BoxGeometry(0.32, 3.45, 0.3);
+    const postGeo = new THREE.BoxGeometry(0.32, 4.2, 0.3);
     for (let px = -spanLen * 0.45; px <= spanLen * 0.45 + 0.1; px += spanLen / 6) {
       const post = new THREE.Mesh(postGeo, timberMat);
-      post.position.set(px, 1.72, wallZ);
+      post.position.set(px, 2.1, wallZ);
       post.castShadow = true;
       bridgeBody.add(post);
     }
@@ -118,9 +120,9 @@ export function createMeadowsLandmarks(scene: THREE.Scene): {
 
   // Portal header beams & triangular gable pediments at West & East ends tucked neatly under roof slopes
   const gableShape = new THREE.Shape();
-  gableShape.moveTo(-ROAD_HALF_WIDTH, 3.26);
-  gableShape.lineTo(ROAD_HALF_WIDTH, 3.26);
-  gableShape.lineTo(0, 5.76);
+  gableShape.moveTo(-ROAD_HALF_WIDTH, 4.01);
+  gableShape.lineTo(ROAD_HALF_WIDTH, 4.01);
+  gableShape.lineTo(0, 6.51);
   gableShape.closePath();
   const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: 0.34, bevelEnabled: false });
   gableGeo.translate(0, 0, -0.17);
@@ -132,7 +134,7 @@ export function createMeadowsLandmarks(scene: THREE.Scene): {
       new THREE.BoxGeometry(0.36, 0.72, ROAD_HALF_WIDTH * 2),
       barnRedMat,
     );
-    header.position.set(endX, 2.94, 0);
+    header.position.set(endX, 3.69, 0);
     header.castShadow = true;
     bridgeBody.add(header);
 
@@ -142,7 +144,7 @@ export function createMeadowsLandmarks(scene: THREE.Scene): {
     bridgeBody.add(pediment);
 
     const lantern = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.36, 0.28), lanternMat);
-    lantern.position.set(endX + dir * 0.22, 2.86, 0);
+    lantern.position.set(endX + dir * 0.22, 3.61, 0);
     bridgeBody.add(lantern);
 
     // Portal corner colliders to keep cars cleanly aligned outside the bridge mouth
@@ -162,13 +164,36 @@ export function createMeadowsLandmarks(scene: THREE.Scene): {
     const slope = new THREE.Mesh(new THREE.BoxGeometry(spanLen + 1.4, 0.22, roofSlopeW), roofMat);
     slope.position.set(
       0,
-      3.42 + Math.sin(roofAngle) * roofSlopeW * 0.45,
+      4.17 + Math.sin(roofAngle) * roofSlopeW * 0.45,
       side * Math.cos(roofAngle) * roofSlopeW * 0.48,
     );
     slope.rotation.x = side * roofAngle;
     slope.castShadow = true;
     slope.receiveShadow = true;
     bridgeBody.add(slope);
+  }
+
+  // Timber ridge beam + diagonal Howe-truss braces between side posts + stone wing abutment piers
+  const ridgeCap = new THREE.Mesh(new THREE.BoxGeometry(spanLen + 1.6, 0.22, 0.42), timberMat);
+  ridgeCap.position.set(0, 6.63, 0);
+  ridgeCap.castShadow = true;
+  bridgeBody.add(ridgeCap);
+
+  const abutmentMat = new THREE.MeshStandardMaterial({
+    color: '#8c9096',
+    map: getNanoPlasterTexture(),
+    roughness: 0.92,
+    flatShading: true,
+  });
+  for (const dir of [-1, 1] as const) {
+    const abutX = dir * (spanLen * 0.5 + 0.55);
+    for (const side of [-1, 1] as const) {
+      const pier = new THREE.Mesh(new THREE.BoxGeometry(1.4, 2.2, 1.1), abutmentMat);
+      pier.position.set(abutX, -0.5, side * (ROAD_HALF_WIDTH + 0.72));
+      pier.castShadow = true;
+      pier.receiveShadow = true;
+      bridgeBody.add(pier);
+    }
   }
 
   group.add(bridgeBody);

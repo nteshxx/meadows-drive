@@ -193,6 +193,7 @@ export class WorldEngine {
   private readonly wallColliders: WallCollider[];
   private carModel: CarModelId = 'sport-coupe';
   private carProfile = getCarProfile('sport-coupe');
+  private contactShadowOpacity = 1;
   private fpsAccum = 0;
   private fpsTotalFrames = 0;
   private fpsSlowFrames = 0;
@@ -224,6 +225,8 @@ export class WorldEngine {
   private lastRaceHudUpdate = 0;
   private lastRaceActive = false;
   private lastRaceLap = -1;
+  private lastRaceSector: 1 | 2 | 3 = 1;
+  private lastRaceOffTrack = false;
   private lastPreferenceSave = 0;
   private lastSavedMarkVersion = 0;
   private lastReportedSpeed = 0;
@@ -291,9 +294,21 @@ export class WorldEngine {
     this.carState = createInitialCarState();
     this.circuitTimer.resetSession(this.carState.x, this.carState.z);
     this.applyCameraProjectionDefaults();
+    this.environment.update(0, this.carState, false, this.conditions);
     this.syncCarTransform();
     this.snapCamera();
+    // Pre-warm all dynamic particles, smoke, skidmarks, and clouds so toggling weather/drifting never stutters
+    const hiddenBeforeCompile: THREE.Object3D[] = [];
+    this.scene.traverse((obj) => {
+      if (!obj.visible) {
+        hiddenBeforeCompile.push(obj);
+        obj.visible = true;
+      }
+    });
     this.renderer.compile(this.scene, this.camera);
+    for (const obj of hiddenBeforeCompile) {
+      obj.visible = false;
+    }
 
     this.lastReportedSpeed = 0;
     this.lastReportedGear = this.carState.gear;
@@ -511,8 +526,10 @@ export class WorldEngine {
   public setConditions(settings: DriveConditions): void {
     this.conditions.select(settings);
     const store = useGamePreferencesStore.getState();
-    store.setConditions(settings);
-    store.setCycleSeconds(this.conditions.getCycleSeconds());
+    store.setConditionsAndCycle(
+      settings,
+      settings.time === 'cycle' ? this.conditions.getCycleSeconds() : undefined,
+    );
   }
 
   private readonly flushPreferences = (): void => {
@@ -536,9 +553,11 @@ export class WorldEngine {
     this.lastRaceLap = -1;
     this.onRaceTelemetry?.(this.circuitTimer.snapshot(false));
     this.impactPulse = 0;
+    this.contactShadowOpacity = 1;
     this.driftEffects.reset();
     this.resetCameraOrbit();
     this.syncCarTransform();
+    this.environment.invalidateShadow();
     this.snapCamera();
     const region = getRegionAtExtended(this.carState.x, this.carState.z);
     this.lastReportedSpeed = 0;
@@ -571,13 +590,17 @@ export class WorldEngine {
       surface: surf.surface,
     });
     this.impactPulse = 0;
+    this.contactShadowOpacity = 1;
     this.driftEffects.reset();
-    this.circuitTimer.resetSession(spot.x, spot.z);
+    this.circuitTimer.resetSession(spot.x, spot.z, true);
     this.lastRaceActive = false;
     this.lastRaceLap = -1;
+    this.lastRaceSector = 1;
+    this.lastRaceOffTrack = false;
     this.onRaceTelemetry?.(this.circuitTimer.snapshot(false));
     this.resetCameraOrbit();
     this.syncCarTransform();
+    this.environment.invalidateShadow();
     this.snapCamera();
     const region = getRegionAtExtended(this.carState.x, this.carState.z);
     this.lastReportedSpeed = 0;
@@ -655,12 +678,23 @@ export class WorldEngine {
     this.sound.setEngineType(this.carProfile.engine);
     const store = useGamePreferencesStore.getState();
     store.setCarModel(model);
-    this.circuitTimer.setBestLapForCar(store.bestLapTimes[model] ?? null);
+    this.circuitTimer.setBestLapForCar(
+      store.bestLapTimes[model] ?? null,
+      this.carState.x,
+      this.carState.z,
+    );
+    this.lastRaceActive = false;
+    this.lastRaceLap = -1;
+    this.lastRaceSector = 1;
+    this.lastRaceOffTrack = false;
     this.onRaceTelemetry?.(this.circuitTimer.snapshot(false));
     this.scene.remove(this.car.root);
     disposeObjectTree(this.car.root);
     this.car = createCar(this.scene, model);
+    this.contactShadowOpacity = 1;
     this.syncCarTransform();
+    this.environment.invalidateShadow();
+    this.renderer.compile(this.car.root, this.camera, this.scene);
     this.onCarModelChange?.(model);
   }
 
@@ -800,7 +834,7 @@ export class WorldEngine {
     this.renderScaleTier += 1;
     const cap = this.renderScaleTier === 1 ? 1.0 : 0.85;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, cap));
-    this.renderer.shadowMap.enabled = this.renderScaleTier < 2;
+    this.environment.setShadowsEnabled(this.renderScaleTier < 2);
   }
 
   private syncCarTransform(): void {
@@ -828,7 +862,7 @@ export class WorldEngine {
 
     const headlightStrength = THREE.MathUtils.smoothstep(this.conditions.light, 0.78, 1.85);
     this.car.setHeadlights(headlightStrength, this.carState.steerAngle);
-    this.car.contactShadow.visible = this.carState.grounded;
+    this.car.setContactShadow(this.contactShadowOpacity);
 
     for (const wheel of this.car.wheels) {
       wheel.rotation.x = this.carState.wheelSpin;
@@ -1017,20 +1051,22 @@ export class WorldEngine {
     this.lastTime = now;
     this.elapsed += dt;
 
-    // Adaptive quality: sustained sub-55 FPS drops the render scale (1.5 -> 1.25 -> 1.0)
+    // Adaptive quality: sustained sub-48 FPS after startup warmup steps down pixel ratio (and shadows on Tier 2)
     if (dt > 0 && dt < 0.4) {
       this.instantaneousFps = 1 / dt;
-      this.fpsAccum += dt;
-      this.fpsTotalFrames += 1;
-      if (dt > 1 / 55) this.fpsSlowFrames += 1;
-      if (this.fpsAccum >= 1.5) {
-        const slowFrac = this.fpsSlowFrames / Math.max(1, this.fpsTotalFrames);
-        if (slowFrac > 0.22 && this.instantaneousFps < 55) {
-          this.maybeDegradeRenderScale();
+      if (this.elapsed > 3.5) {
+        this.fpsAccum += dt;
+        this.fpsTotalFrames += 1;
+        if (dt > 1 / 48) this.fpsSlowFrames += 1;
+        if (this.fpsAccum >= 1.5) {
+          const slowFrac = this.fpsSlowFrames / Math.max(1, this.fpsTotalFrames);
+          if (slowFrac > 0.32 && this.instantaneousFps < 48) {
+            this.maybeDegradeRenderScale();
+          }
+          this.fpsAccum = 0;
+          this.fpsTotalFrames = 0;
+          this.fpsSlowFrames = 0;
         }
-        this.fpsAccum = 0;
-        this.fpsTotalFrames = 0;
-        this.fpsSlowFrames = 0;
       }
     }
 
@@ -1053,6 +1089,10 @@ export class WorldEngine {
           this.impactPulse * Math.exp(-12 * dt),
           THREE.MathUtils.smoothstep(impact, 0.19, 1),
         );
+    const targetShadowOpacity = this.carState.grounded ? 1 : 0;
+    const shadowRate = this.carState.grounded ? 22 : 12;
+    this.contactShadowOpacity +=
+      (targetShadowOpacity - this.contactShadowOpacity) * (1 - Math.exp(-shadowRate * dt));
     this.syncCarTransform();
 
     const region = getRegionAtExtended(this.carState.x, this.carState.z);
@@ -1060,8 +1100,8 @@ export class WorldEngine {
       this.elapsed * 1000,
       dt,
       this.carState.x,
+      this.carState.y,
       this.carState.z,
-      region,
       this.carState.surface,
       (lapMs) => {
         useGamePreferencesStore.getState().setBestLapTime(this.carModel, lapMs);
@@ -1071,10 +1111,14 @@ export class WorldEngine {
       this.onRaceTelemetry &&
       (race.active !== this.lastRaceActive ||
         race.lap !== this.lastRaceLap ||
+        race.currentSector !== this.lastRaceSector ||
+        race.offTrack !== this.lastRaceOffTrack ||
         (race.active && now - this.lastRaceHudUpdate >= 80))
     ) {
       this.lastRaceActive = race.active;
       this.lastRaceLap = race.lap;
+      this.lastRaceSector = race.currentSector;
+      this.lastRaceOffTrack = race.offTrack;
       this.lastRaceHudUpdate = now;
       this.onRaceTelemetry(race);
     }
@@ -1083,6 +1127,7 @@ export class WorldEngine {
       dt,
       reducedMotion,
       this.carState.x,
+      this.carState.y,
       this.carState.z,
       this.carState.surface,
     );

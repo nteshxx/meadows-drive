@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { CircleCollider } from '../../../types/world';
+import { getMasonryDetailTexture, getNanoPlasterTexture } from '../../shared/detailTextures';
 import { buildInstancedMesh, type PropPlacement } from '../../shared/foliageFactory';
 import { addMergedMesh, pushTransformedGeometry } from '../../shared/geometryMerge';
 import {
@@ -191,11 +192,15 @@ export function createBankBuilding(scene: THREE.Scene): {
   for (const wz of [-3.2, 1.0, 5.2]) {
     pushBox(glassGlowGeos, -10.85, 4.2, wz, 0.16, 4.5, 2.0);
   }
-  // Golden entrance double doors
+  // Golden entrance double doors & portico lantern sconces
   pushBox(steelGeos, 0, 2.6, -5.85, 3.8, 3.8, 0.22);
   pushBox(goldGeos, 0, 2.6, -5.95, 3.2, 3.4, 0.1);
+  for (const sx of [-2.4, 2.4]) {
+    pushBox(steelGeos, sx, 3.15, -5.92, 0.24, 0.55, 0.24);
+    pushBox(glassGlowGeos, sx, 3.15, -6.04, 0.18, 0.36, 0.14);
+  }
 
-  // North Classical Portico: 6 tall marble columns + entablature + triangular pediment
+  // North Classical Portico: 6 tall marble columns + entablature + cornice dentils + triangular pediment
   for (const px of [-6.8, -4.1, -1.4, 1.4, 4.1, 6.8]) {
     pushBox(graniteGeos, px, 0.85, -8.3, 1.05, 0.4, 1.05);
     pushCyl(marbleGeos, px, 4.05, -8.3, 0.38, 6.0);
@@ -203,6 +208,9 @@ export function createBankBuilding(scene: THREE.Scene): {
   }
   // Portico roof slab & entablature beam + emerald & gold BANK header bar
   pushBox(marbleGeos, 0, 7.7, -7.2, 15.6, 0.85, 3.6);
+  for (let dx = -7.2; dx <= 7.21; dx += 0.9) {
+    pushBox(graniteGeos, dx, 7.22, -8.98, 0.22, 0.22, 0.24);
+  }
   pushBox(emeraldGeos, 0, 7.7, -9.05, 11.0, 0.52, 0.14);
   pushBox(goldGeos, 0, 7.7, -9.12, 8.6, 0.26, 0.08);
   // Extruded triangular pediment + central golden coin medallion
@@ -328,6 +336,9 @@ export function createBankBuilding(scene: THREE.Scene): {
   unitCyl.dispose();
   unitGable.dispose();
 
+  const plasterMap = getNanoPlasterTexture();
+  const masonryMap = getMasonryDetailTexture();
+
   const emit = (
     geos: THREE.BufferGeometry[],
     color: string,
@@ -336,6 +347,7 @@ export function createBankBuilding(scene: THREE.Scene): {
     castShadow = true,
     emissive?: string,
     emissiveIntensity = 0.45,
+    map?: THREE.Texture,
   ): void => {
     if (geos.length === 0) return;
     const mat = new THREE.MeshStandardMaterial({
@@ -343,13 +355,14 @@ export function createBankBuilding(scene: THREE.Scene): {
       roughness,
       metalness,
       flatShading: true,
+      ...(map ? { map } : {}),
       ...(emissive ? { emissive, emissiveIntensity } : {}),
     });
-    addMergedMesh(parent, geos, mat, castShadow, true);
+    addMergedMesh(parent, geos, mat, castShadow, true, Boolean(map), map ? 0.26 : undefined);
   };
 
-  emit(marbleGeos, '#f0e9da', 0.82, 0.03, true);
-  emit(graniteGeos, '#c4c0b8', 0.9, 0.03, true);
+  emit(marbleGeos, '#f0e9da', 0.82, 0.03, true, undefined, 0, plasterMap);
+  emit(graniteGeos, '#c4c0b8', 0.9, 0.03, true, undefined, 0, masonryMap);
   emit(copperGeos, '#448f7b', 0.68, 0.24, true);
   emit(goldGeos, '#f2be49', 0.3, 0.68, true);
   emit(steelGeos, '#39424d', 0.45, 0.55, true);

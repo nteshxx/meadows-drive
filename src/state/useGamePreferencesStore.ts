@@ -96,6 +96,7 @@ export interface GamePreferencesState {
   setAudioMuted: (audioMuted: boolean) => void;
   setConditions: (conditions: DriveConditions) => void;
   setCycleSeconds: (cycleSeconds: number) => void;
+  setConditionsAndCycle: (conditions: DriveConditions, cycleSeconds?: number) => void;
   setDriftMarks: (driftMarks: DriftMarkTuple[]) => void;
   clearDriftMarks: () => void;
   setDesktopHelpVisible: (visible: boolean) => void;
@@ -131,6 +132,14 @@ export const useGamePreferencesStore = create<GamePreferencesState>()(
       setCycleSeconds: (cycleSeconds) =>
         set(() => ({
           cycleSeconds: ((cycleSeconds % CYCLE_SECONDS) + CYCLE_SECONDS) % CYCLE_SECONDS,
+        })),
+      setConditionsAndCycle: (conditions, cycleSeconds) =>
+        set((state) => ({
+          conditions,
+          cycleSeconds:
+            cycleSeconds === undefined
+              ? state.cycleSeconds
+              : ((cycleSeconds % CYCLE_SECONDS) + CYCLE_SECONDS) % CYCLE_SECONDS,
         })),
       setDriftMarks: (driftMarks) =>
         set(() => ({

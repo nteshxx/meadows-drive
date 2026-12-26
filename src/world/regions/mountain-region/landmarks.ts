@@ -291,7 +291,7 @@ export function createMountainLandmarks(scene: THREE.Scene): {
     wallColliders,
     update(carX, carZ) {
       const dz = carZ - TUNNEL_Z;
-      tunnelLight.visible = carX * carX + dz * dz < 95 * 95;
+      tunnelLight.intensity = carX * carX + dz * dz < 95 * 95 ? 18 : 0;
     },
   };
 }

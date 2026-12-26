@@ -11,12 +11,12 @@ import {
   minDistSqToSamples,
 } from '../../shared/roadBuilder';
 import {
-  CANYON_LANDMARKS,
   CANYON_LOOP_SAMPLES,
   createSeededRandom,
   getCanyonBlend,
   getRoadProximity,
   getTerrainHeight,
+  PINE_CANYON_LINK_SAMPLES,
   PLAYABLE_RADIUS,
   ROAD_HALF_WIDTH,
   SNOW_COAST_BRIDGE_SAMPLES,
@@ -28,31 +28,42 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-/** Returns an indexed/non-indexed stratified low-poly canyon sandstone color for height `y`. */
-function sampleStrataColor(y: number, jitter: number): THREE.Color {
-  const band = Math.sin(y * 0.95) * 0.5 + 0.5;
-  const strataA = new THREE.Color('#974a2f');
-  const strataB = new THREE.Color('#c27147');
-  const strataC = new THREE.Color('#da9660');
-  const col = strataA.clone().lerp(strataB, band);
-  if (band > 0.65) {
-    col.lerp(strataC, (band - 0.65) / 0.35);
+/** Returns a richly banded sandstone / terracotta color blending warm buff caprock and desert ironstone strata. */
+function sampleStrataColor(y: number, normalY: number, jitter: number): THREE.Color {
+  const waveA = Math.sin(y * 1.15) * 0.5 + 0.5;
+  const waveB = Math.sin(y * 2.7 + 1.1) * 0.5 + 0.5;
+  const buffSandstone = new THREE.Color('#e2b37d');
+  const warmOchre = new THREE.Color('#ce814a');
+  const vermilionRock = new THREE.Color('#b45735');
+  const ironSienna = new THREE.Color('#8e4028');
+  const capDust = new THREE.Color('#d8a774');
+
+  const col = ironSienna.clone().lerp(vermilionRock, waveA * 0.85);
+  col.lerp(warmOchre, waveB * 0.72);
+  if (waveA > 0.62) {
+    col.lerp(buffSandstone, ((waveA - 0.62) / 0.38) * 0.75);
   }
-  col.offsetHSL(0, jitter * 0.04, jitter * 0.06);
+  // Slightly lighter sunlit dust on flat mesa caps and gently sloped talus skirts
+  if (normalY > 0.55) {
+    col.lerp(capDust, ((normalY - 0.55) / 0.45) * 0.65);
+  }
+  col.offsetHSL(0, jitter * 0.03, jitter * 0.05);
   return col;
 }
 
-/** Applies flat-faceted geological strata vertex colors to a rock BufferGeometry. */
+/** Applies flat-faceted geological strata vertex colors and verified normals to a canyon rock mesh. */
 function applyStrataColors(geo: THREE.BufferGeometry, seed: number): THREE.BufferGeometry {
   const nonIndexed = geo.index ? geo.toNonIndexed() : geo;
   nonIndexed.computeVertexNormals();
   const pos = nonIndexed.attributes.position;
+  const norm = nonIndexed.attributes.normal;
   if (!pos) return nonIndexed;
   const rand = createSeededRandom(seed);
   const colors = new Float32Array(pos.count * 3);
   for (let i = 0; i < pos.count; i += 3) {
     const avgY = ((pos.getY(i) ?? 0) + (pos.getY(i + 1) ?? 0) + (pos.getY(i + 2) ?? 0)) / 3;
-    const col = sampleStrataColor(avgY, (rand() - 0.5) * 0.9);
+    const ny = Math.abs(norm?.getY(i) ?? 0);
+    const col = sampleStrataColor(avgY, ny, (rand() - 0.5) * 0.8);
     for (let v = 0; v < 3; v++) {
       colors[(i + v) * 3] = col.r;
       colors[(i + v) * 3 + 1] = col.g;
@@ -63,33 +74,35 @@ function applyStrataColors(geo: THREE.BufferGeometry, seed: number): THREE.Buffe
   return nonIndexed;
 }
 
-/** Builds a continuous fluted low-poly mesa geometry with flared talus apron, sheer cliffs, and flat cap. */
+/** Builds a Monument-Valley-style fluted mesa geometry with broad talus skirt, terraced shelf, and caprock rim. */
 function createSculptedMesaGeometry(
   baseRadius: number,
   height: number,
   seed: number,
 ): THREE.BufferGeometry {
   const rand = createSeededRandom(seed);
-  const sectors = 11;
+  const sectors = 12;
   const profile: readonly [number, number][] = [
-    [0.0, 1.12],
-    [0.26, 0.78],
-    [0.52, 0.68],
-    [0.78, 0.62],
-    [0.92, 0.65],
-    [1.0, 0.54],
+    [0.0, 1.32],
+    [0.16, 1.0],
+    [0.32, 0.8],
+    [0.42, 0.74],
+    [0.64, 0.67],
+    [0.74, 0.7],
+    [0.9, 0.61],
+    [1.0, 0.55],
   ];
 
-  const sectorScale = Array.from({ length: sectors }, () => 0.78 + rand() * 0.44);
+  const sectorScale = Array.from({ length: sectors }, () => 0.76 + rand() * 0.48);
   const ringPts: THREE.Vector3[][] = [];
 
   for (let r = 0; r < profile.length; r++) {
     const [hf, rf] = profile[r] ?? [0, 1];
     const ring: THREE.Vector3[] = [];
     for (let s = 0; s < sectors; s++) {
-      const ang = (s / sectors) * Math.PI * 2 + (r % 2) * 0.08;
+      const ang = (s / sectors) * Math.PI * 2 + (r % 2) * 0.06;
       const flute = sectorScale[s] ?? 1;
-      const micro = 0.93 + rand() * 0.14;
+      const micro = 0.94 + rand() * 0.12;
       const rad = baseRadius * rf * flute * micro;
       ring.push(new THREE.Vector3(Math.cos(ang) * rad, hf * height, Math.sin(ang) * rad));
     }
@@ -120,7 +133,7 @@ function createSculptedMesaGeometry(
   }
 
   const topCenterIdx = positions.length / 3;
-  positions.push(0, height + 0.15, 0);
+  positions.push(0, height + 0.2, 0);
   const topRow = ringOffset[ringPts.length - 1] ?? 0;
   for (let s = 0; s < sectors; s++) {
     const sNext = (s + 1) % sectors;
@@ -133,18 +146,18 @@ function createSculptedMesaGeometry(
   return applyStrataColors(geo, seed);
 }
 
-/** Builds a sculpted natural sandstone Canyon Mesa Arch geometry spanning across the road cleanly. */
+/** Builds a clean, properly normal-oriented natural sandstone Canyon Arch spanning high over the road. */
 function createMesaArchGeometry(anchor: RoadSample, seed: number): THREE.BufferGeometry {
   const rand = createSeededRandom(seed);
   const yaw = Math.atan2(anchor.tx, anchor.tz);
-  const halfSpan = 12.6;
-  const baseDrop = -4.2;
-  const crownCenterY = 12.0;
-  const steps = 16;
-  const profPts = 8;
+  const halfSpan = 13.6;
+  const baseDrop = -4.5;
+  const crownCenterY = 12.6;
+  const steps = 18;
+  const profPts = 10;
 
   const profAngles = Array.from({ length: profPts }, (_, k) => (k / profPts) * Math.PI * 2);
-  const profRough = profAngles.map(() => 0.84 + rand() * 0.3);
+  const profRough = profAngles.map(() => 0.86 + rand() * 0.28);
 
   const positions: number[] = [];
   const indices: number[] = [];
@@ -155,50 +168,49 @@ function createMesaArchGeometry(anchor: RoadSample, seed: number): THREE.BufferG
     const t = u * 2 - 1;
     const archH = 1 - t * t;
     const centerLat = t * halfSpan;
-    const centerY = baseDrop + (crownCenterY - baseDrop) * archH ** 0.82;
+    const centerY = baseDrop + (crownCenterY - baseDrop) * archH ** 0.78;
 
     const eps = 0.01;
     const tNext = Math.min(1, t + eps);
     const tPrev = Math.max(-1, t - eps);
-    const yNext = baseDrop + (crownCenterY - baseDrop) * (1 - tNext * tNext) ** 0.82;
-    const yPrev = baseDrop + (crownCenterY - baseDrop) * (1 - tPrev * tPrev) ** 0.82;
+    const yNext = baseDrop + (crownCenterY - baseDrop) * (1 - tNext * tNext) ** 0.78;
+    const yPrev = baseDrop + (crownCenterY - baseDrop) * (1 - tPrev * tPrev) ** 0.78;
     const dLat = (tNext - tPrev) * halfSpan;
     const dY = yNext - yPrev;
     const tLen = Math.hypot(dLat, dY) || 1;
     const nLat = -dY / tLen;
     const nY = dLat / tLen;
 
-    const legFlare = 1 + 0.72 * t * t;
-    const radDepth = 4.6 * legFlare;
-    const radThick = 2.65 * legFlare;
+    const legFlare = 1 + 0.58 * t * t;
+    const radDepth = 4.2 * legFlare;
+    const radThick = 2.15 * legFlare;
 
     rings.push(positions.length / 3);
     for (let k = 0; k < profPts; k++) {
       const ang = profAngles[k] ?? 0;
       const rough = profRough[k] ?? 1;
       const radial = Math.cos(ang) * radThick * rough;
-      const depth = Math.sin(ang) * radDepth * (0.9 + 0.16 * Math.sin(u * Math.PI * 3 + k));
-      let lx = centerLat + nLat * radial;
+      const depth = Math.sin(ang) * radDepth * (0.92 + 0.14 * Math.sin(u * Math.PI * 3 + k));
+      const lx = centerLat + nLat * radial;
       let ly = centerY + nY * radial;
       const lz = depth;
 
-      const topPlateau = crownCenterY + 3.4;
-      if (ly > topPlateau) ly = topPlateau + (ly - topPlateau) * 0.15;
-      if (Math.abs(lx) < 8.6 && ly < 8.5) {
-        lx = Math.sign(lx || 1) * 8.6;
-      }
+      // Subtly weather a sandstone plateau cap along the upper bridge of the arch
+      const topPlateau = crownCenterY + 2.4;
+      if (ly > topPlateau) ly = topPlateau + (ly - topPlateau) * 0.22;
 
       positions.push(lx, ly, lz);
     }
   }
 
+  // Outward-facing triangle winding around the arch cross-section (T × +B points inward, so wind r0+k -> r0+kNext -> r1+k)
   for (let i = 0; i < steps; i++) {
     const r0 = rings[i] ?? 0;
     const r1 = rings[i + 1] ?? 0;
     for (let k = 0; k < profPts; k++) {
       const kNext = (k + 1) % profPts;
-      indices.push(r0 + k, r1 + k, r0 + kNext);
-      indices.push(r0 + kNext, r1 + k, r1 + kNext);
+      indices.push(r0 + k, r0 + kNext, r1 + k);
+      indices.push(r0 + kNext, r1 + kNext, r1 + k);
     }
   }
 
@@ -213,12 +225,12 @@ function createMesaArchGeometry(anchor: RoadSample, seed: number): THREE.BufferG
   return applyStrataColors(geo, seed);
 }
 
-/** Sculpted Monument Valley-style Canyon Mesas flanking both sides of the road and a natural Mesa Arch. */
+/** Sculpted Monument Valley-style Canyon Mesas, spires, and a sunlit sculpted Sandstone Arch. */
 function buildCanyonCliffsAndMesa(group: THREE.Group, colliders: CircleCollider[]): void {
   const mesaMat = new THREE.MeshStandardMaterial({
     color: '#ffffff',
     vertexColors: true,
-    roughness: 0.92,
+    roughness: 0.9,
     metalness: 0.02,
     flatShading: true,
   });
@@ -226,22 +238,27 @@ function buildCanyonCliffsAndMesa(group: THREE.Group, colliders: CircleCollider[
   const canyonGeos: THREE.BufferGeometry[] = [];
 
   const mesaSpecs: readonly [number, number, number, number, number, number, number, number][] = [
-    [-274, -254, 15.5, 22.0, 1.5, 0.92, 0.25, 9511],
-    [-254, -264, 16.5, 24.5, 1.35, 0.9, -0.35, 9512],
-    [-290, -266, 13.0, 18.0, 1.25, 0.88, 0.65, 9513],
-    [-282, -200, 13.5, 19.5, 1.45, 0.85, -0.18, 9521],
-    [-268, -192, 12.5, 18.0, 1.3, 0.9, 0.42, 9522],
-    [-296, -184, 14.5, 22.5, 1.4, 0.95, -0.5, 9523],
-    [-276, -166, 14.0, 20.5, 1.45, 0.88, 0.12, 9524],
-    [-292, -158, 15.0, 23.0, 1.3, 0.95, 0.72, 9525],
-    [-344, -276, 14.5, 21.0, 1.2, 1.0, 0.3, 9531],
-    [-344, -250, 13.5, 18.5, 1.25, 0.95, -0.25, 9532],
+    [-274, -254, 16.5, 23.0, 1.5, 0.92, 0.25, 9511],
+    [-254, -264, 17.5, 25.5, 1.35, 0.9, -0.35, 9512],
+    [-290, -266, 13.5, 19.0, 1.25, 0.88, 0.65, 9513],
+    [-282, -200, 14.5, 20.5, 1.45, 0.85, -0.18, 9521],
+    [-268, -192, 13.0, 18.5, 1.3, 0.9, 0.42, 9522],
+    [-296, -184, 15.0, 23.5, 1.4, 0.95, -0.5, 9523],
+    [-276, -166, 14.5, 21.5, 1.45, 0.88, 0.12, 9524],
+    [-292, -158, 15.5, 24.0, 1.3, 0.95, 0.72, 9525],
+    [-344, -276, 15.0, 22.0, 1.2, 1.0, 0.3, 9531],
+    [-344, -250, 14.0, 19.5, 1.25, 0.95, -0.25, 9532],
+    // Secondary foreground sandstone hoodoos & flat-topped desert buttes
+    [-242, -220, 6.2, 10.5, 1.1, 0.95, 0.4, 9541],
+    [-315, -210, 8.8, 15.0, 1.2, 0.9, -0.6, 9542],
+    [-262, -142, 7.2, 12.0, 1.15, 0.85, 0.85, 9543],
+    [-328, -172, 7.8, 13.5, 1.1, 1.05, -0.15, 9544],
   ];
 
   for (const [cx, cz, radius, height, sx, sz, yaw, seed] of mesaSpecs) {
-    const clearDist = ROAD_HALF_WIDTH + radius * 0.72;
+    const clearDist = ROAD_HALF_WIDTH + radius * 0.78;
     if (getRoadProximity(cx, cz).distance < clearDist) continue;
-    const baseY = getTerrainHeight(cx, cz) - 2.4;
+    const baseY = getTerrainHeight(cx, cz) - 2.6;
     const mesaGeo = createSculptedMesaGeometry(radius, height, seed);
     mesaGeo.applyMatrix4(
       new THREE.Matrix4()
@@ -265,10 +282,10 @@ function buildCanyonCliffsAndMesa(group: THREE.Group, colliders: CircleCollider[
     const nx = -archAnchor.tz;
     const nz = archAnchor.tx;
     for (const side of [-1, 1] as const) {
-      const px = archAnchor.x + nx * side * 12.2;
-      const pz = archAnchor.z + nz * side * 12.2;
-      const baseY = getTerrainHeight(px, pz) - 2.2;
-      const footGeo = createSculptedMesaGeometry(5.6, 8.2, side > 0 ? 9557 : 9558);
+      const px = archAnchor.x + nx * side * 13.2;
+      const pz = archAnchor.z + nz * side * 13.2;
+      const baseY = getTerrainHeight(px, pz) - 2.4;
+      const footGeo = createSculptedMesaGeometry(6.8, 7.2, side > 0 ? 9557 : 9558);
       footGeo.applyMatrix4(
         new THREE.Matrix4()
           .makeTranslation(px, baseY, pz)
@@ -278,7 +295,7 @@ function buildCanyonCliffsAndMesa(group: THREE.Group, colliders: CircleCollider[
       colliders.push({
         x: px,
         z: pz,
-        radius: 4.4,
+        radius: 5.2,
         minY: baseY,
         maxY: archAnchor.y + 13.0,
       });
@@ -288,105 +305,21 @@ function buildCanyonCliffsAndMesa(group: THREE.Group, colliders: CircleCollider[
   addMergedMesh(group, canyonGeos, mesaMat, true, true);
 }
 
-/** Dry riverbed: continuous ground-hugging pebble wash & flat river cobbles along the canyon basin. */
-function buildRiverbed(group: THREE.Group): void {
-  const [fx, fz] = CANYON_LANDMARKS.riverbedFrom;
-  const [tx, tz] = CANYON_LANDMARKS.riverbedTo;
-  const rand = createSeededRandom(9503);
-  const washSamples: {
-    x: number;
-    y: number;
-    z: number;
-    tx: number;
-    tz: number;
-    isBridge: boolean;
-  }[] = [];
-  const count = 20;
-  for (let i = 0; i <= count; i++) {
-    const t = i / count;
-    const bx = fx + (tx - fx) * t;
-    const bz = fz + (tz - fz) * t + Math.sin(t * Math.PI) * 3.5;
-    if (getRoadProximity(bx, bz).distance < ROAD_HALF_WIDTH + 4.5) continue;
-    const nextT = Math.min(1, t + 1 / count);
-    const nx = fx + (tx - fx) * nextT;
-    const nz = fz + (tz - fz) * nextT + Math.sin(nextT * Math.PI) * 3.5;
-    const dx = nx - bx || tx - fx;
-    const dz = nz - bz || tz - fz;
-    const len = Math.hypot(dx, dz) || 1;
-    washSamples.push({
-      x: bx,
-      y: getTerrainHeight(bx, bz),
-      z: bz,
-      tx: dx / len,
-      tz: dz / len,
-      isBridge: false,
-    });
-  }
-  if (washSamples.length >= 2) {
-    const ribbon = new THREE.Mesh(
-      createRibbonGeometry(washSamples, false, -2.8, 2.8, 0.035, 3),
-      new THREE.MeshStandardMaterial({
-        color: '#d8c4a0',
-        roughness: 0.95,
-        flatShading: true,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-        polygonOffsetUnits: -1,
-      }),
-    );
-    ribbon.receiveShadow = true;
-    group.add(ribbon);
-  }
-
-  const cobbles: THREE.BufferGeometry[] = [];
-  for (const s of washSamples) {
-    for (let k = 0; k < 2; k++) {
-      const cx = s.x + (rand() - 0.5) * 4.4;
-      const cz = s.z + (rand() - 0.5) * 4.4;
-      const cy = getTerrainHeight(cx, cz);
-      const r = 0.25 + rand() * 0.35;
-      pushTransformedGeometry(
-        cobbles,
-        new THREE.DodecahedronGeometry(r, 0).scale(1.2, 0.45, 1.0),
-        new THREE.Matrix4()
-          .makeTranslation(cx, cy + 0.04, cz)
-          .multiply(new THREE.Matrix4().makeRotationY(rand() * Math.PI)),
-      );
-    }
-  }
-  addMergedMesh(
-    group,
-    cobbles,
-    new THREE.MeshStandardMaterial({ color: '#b59d7a', roughness: 0.94, flatShading: true }),
-    false,
-    true,
-  );
-}
-
-/** Scrub pines + boulders filling the canyon slopes, strictly clear of roads, cliffs, and riverbed. */
+/** Desert scrub bushes, sage tufts, scrub pines & boulders filling canyon slopes cleanly off-road. */
 function buildCanyonFill(group: THREE.Group, colliders: CircleCollider[]): void {
-  const { riverbedFrom, riverbedTo } = CANYON_LANDMARKS;
   const isBlockedZone = (x: number, z: number): boolean => {
     for (const c of colliders) {
       if ((c.x - x) ** 2 + (c.z - z) ** 2 < (c.radius + 3.5) ** 2) return true;
     }
-    const dx = riverbedTo[0] - riverbedFrom[0];
-    const dz = riverbedTo[1] - riverbedFrom[1];
-    const lenSq = dx * dx + dz * dz || 1;
-    const u = Math.max(
-      0,
-      Math.min(1, ((x - riverbedFrom[0]) * dx + (z - riverbedFrom[1]) * dz) / lenSq),
-    );
-    const px = riverbedFrom[0] + dx * u;
-    const pz = riverbedFrom[1] + dz * u;
-    return Math.hypot(x - px, z - pz) < 7.5;
+    return false;
   };
 
   const rand = createSeededRandom(9502);
   const pineMatrices: THREE.Matrix4[] = [];
+  const sageMatrices: THREE.Matrix4[] = [];
   const dummy = new THREE.Object3D();
   let guard = 0;
-  while (pineMatrices.length < 90 && guard < 4000) {
+  while (pineMatrices.length < 78 && guard < 4000) {
     guard++;
     const x = -140 - rand() * 240;
     const z = -160 - rand() * 240;
@@ -399,13 +332,32 @@ function buildCanyonFill(group: THREE.Group, colliders: CircleCollider[]): void 
     if (y > 15.5) continue;
     dummy.position.set(x, y, z);
     dummy.rotation.set(0, rand() * Math.PI * 2, 0);
-    const s = 0.7 + rand() * 0.9;
-    dummy.scale.set(s, s * (0.8 + rand() * 0.5), s);
+    const s = 0.7 + rand() * 0.85;
+    dummy.scale.set(s, s * (0.8 + rand() * 0.45), s);
     dummy.updateMatrix();
     pineMatrices.push(dummy.matrix.clone());
   }
+  guard = 0;
+  while (sageMatrices.length < 95 && guard < 3600) {
+    guard++;
+    const x = -155 - rand() * 245;
+    const z = -145 - rand() * 245;
+    if (Math.hypot(x, z) > PLAYABLE_RADIUS - 6) continue;
+    if (getCanyonBlend(x, z) < 0.32) continue;
+    const road = getRoadProximity(x, z);
+    if (road.distance < road.halfWidth + 3.6) continue;
+    if (isBlockedZone(x, z)) continue;
+    const y = getTerrainHeight(x, z);
+    if (y > 18.0) continue;
+    dummy.position.set(x, y + 0.12, z);
+    dummy.rotation.set((rand() - 0.5) * 0.15, rand() * Math.PI * 2, (rand() - 0.5) * 0.15);
+    const s = 0.65 + rand() * 0.75;
+    dummy.scale.set(s * 1.15, s * 0.75, s * 1.05);
+    dummy.updateMatrix();
+    sageMatrices.push(dummy.matrix.clone());
+  }
   const pineMat = new THREE.MeshStandardMaterial({
-    color: '#4a7b4e',
+    color: '#527c4b',
     roughness: 0.88,
     flatShading: true,
   });
@@ -414,27 +366,35 @@ function buildCanyonFill(group: THREE.Group, colliders: CircleCollider[]): void 
     roughness: 0.9,
     flatShading: true,
   });
+  const sageMat = new THREE.MeshStandardMaterial({
+    color: '#7a874f',
+    roughness: 0.92,
+    flatShading: true,
+  });
   const trunkGeo = new THREE.CylinderGeometry(0.16, 0.22, 1.2, 5).translate(0, 0.6, 0);
   const crownGeo = new THREE.ConeGeometry(1.15, 2.6, 6).translate(0, 2.4, 0);
+  const sageGeo = new THREE.IcosahedronGeometry(0.75, 0);
   const trunks = buildInstancedMesh(trunkGeo, trunkMat, pineMatrices);
   const crowns = buildInstancedMesh(crownGeo, pineMat, pineMatrices);
+  const sages = buildInstancedMesh(sageGeo, sageMat, sageMatrices);
   if (trunks) group.add(trunks);
   if (crowns) group.add(crowns);
+  if (sages) group.add(sages);
 
-  // Boulders along the mesa rims
+  // Sculpted sandstone boulders along mesa aprons and slopes
   const boulders: RockPlacement[] = [];
   guard = 0;
-  while (boulders.length < 46 && guard < 4000) {
+  while (boulders.length < 54 && guard < 4200) {
     guard++;
     const x = -140 - rand() * 260;
-    const z = -160 - rand() * 250;
+    const z = -150 - rand() * 260;
     if (Math.hypot(x, z) > PLAYABLE_RADIUS - 6) continue;
-    if (getCanyonBlend(x, z) < 0.4) continue;
+    if (getCanyonBlend(x, z) < 0.35) continue;
     const road = getRoadProximity(x, z);
     if (road.distance < road.halfWidth + 4.2) continue;
     if (isBlockedZone(x, z)) continue;
     const y = getTerrainHeight(x, z);
-    const s = 0.6 + rand() * 1.8;
+    const s = 0.65 + rand() * 1.9;
     boulders.push({
       x,
       y: y - 0.3,
@@ -442,7 +402,7 @@ function buildCanyonFill(group: THREE.Group, colliders: CircleCollider[]): void 
       scale: 1,
       yaw: rand() * Math.PI * 2,
       sx: s,
-      sy: s * (0.7 + rand() * 0.6),
+      sy: s * (0.68 + rand() * 0.55),
       sz: s,
       rx: (rand() - 0.5) * 0.4,
       rz: (rand() - 0.5) * 0.4,
@@ -452,7 +412,7 @@ function buildCanyonFill(group: THREE.Group, colliders: CircleCollider[]): void 
     ...buildRocks(
       group,
       boulders,
-      [new THREE.Color('#b3835a'), new THREE.Color('#9c7450'), new THREE.Color('#c09468')],
+      [new THREE.Color('#c88555'), new THREE.Color('#b06840'), new THREE.Color('#d79d6c')],
       rand,
     ),
   );
@@ -541,6 +501,14 @@ export const canyonRegion: RegionDefinition = {
               ROAD_HALF_WIDTH,
               SNOW_COAST_BRIDGE_SAMPLES,
               ROAD_HALF_WIDTH,
+            ) ||
+            isCurbInsideRoad(
+              a,
+              b,
+              side,
+              ROAD_HALF_WIDTH,
+              PINE_CANYON_LINK_SAMPLES,
+              ROAD_HALF_WIDTH + 0.3,
             ),
         ),
       );
@@ -551,13 +519,14 @@ export const canyonRegion: RegionDefinition = {
     const dashMatrices: THREE.Matrix4[] = [];
     collectDashedLineMatrices(dashMatrices, CANYON_LOOP_SAMPLES, false, {
       skipSample: (mx, mz) =>
-        mz > -115 || minDistSqToSamples(SNOW_COAST_BRIDGE_SAMPLES, mx, mz) < bridgeEdgeDistSq,
+        mz > -115 ||
+        minDistSqToSamples(SNOW_COAST_BRIDGE_SAMPLES, mx, mz) < bridgeEdgeDistSq ||
+        minDistSqToSamples(PINE_CANYON_LINK_SAMPLES, mx, mz) < (ROAD_HALF_WIDTH + 0.8) ** 2,
     });
     const dashes = buildInstancedDashes(dashMatrices, dashMat);
     if (dashes) group.add(dashes);
 
     buildCanyonCliffsAndMesa(group, colliders);
-    buildRiverbed(group);
     buildCanyonFill(group, colliders);
 
     scene.add(group);

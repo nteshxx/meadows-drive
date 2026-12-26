@@ -22,14 +22,15 @@ import {
 } from '../../shared/roadBuilder';
 import {
   CIRCUIT_EXIT_OVERBRIDGE_SAMPLES,
+  CIRCUIT_SOUTH_LINK_SAMPLES,
   createSeededRandom,
+  DESERT_PYRAMID_LINK_SAMPLES,
   DESERT_ROUNDABOUT_SAMPLES,
   EAST_LAKE_CONNECTOR_SAMPLES,
   getRoadProximity,
   getTerrainHeight,
   LAKE_PIER_SAMPLES,
   LAKEFRONT_LOOP_SAMPLES,
-  LAKESHORE_CULDESAC_SAMPLES,
   LAKESHORE_EW_BOULEVARD_SAMPLES,
   LAKESHORE_LAKE_AVENUE_SAMPLES,
   LAKESHORE_MID_NS_STREET_SAMPLES,
@@ -61,11 +62,11 @@ const RESIDENTIAL_LOTS: readonly BungalowLotSpec[] = [
   { x: 303, z: -28, yaw: Math.PI, archetype: 'modern-glass' },
   { x: 331, z: -28, yaw: Math.PI, archetype: 'contemporary-compound' },
   { x: 365, z: -28, yaw: Math.PI, archetype: 'california-ranch' },
-  { x: 389, z: -28, yaw: Math.PI, archetype: 'modern-glass' },
+  { x: 384, z: -26, yaw: Math.PI, archetype: 'modern-glass', scale: 0.88 },
 
   // ---- NE Block Cul-de-sac flanks ----
   { x: 302, z: -8, yaw: -Math.PI * 0.5, archetype: 'contemporary-compound' },
-  { x: 392, z: -8, yaw: Math.PI * 0.5, archetype: 'mediterranean', scale: 0.92 },
+  { x: 391, z: -8, yaw: Math.PI * 0.5, archetype: 'mediterranean', scale: 0.9 },
 
   // ---- NE Block Row 3 (z = +11.5, facing South onto Main E-W Boulevard z = +28) ----
   { x: 312, z: 11.5, yaw: 0, archetype: 'mediterranean' },
@@ -97,19 +98,19 @@ const RESIDENTIAL_LOTS: readonly BungalowLotSpec[] = [
   { x: 421, z: 44, yaw: -Math.PI * 0.5, archetype: 'modern-glass' },
   { x: 421, z: 68, yaw: -Math.PI * 0.5, archetype: 'contemporary-compound' },
 
-  // ---- Lake East Shore Villas (x = 267, facing East onto N-S Boulevard x = 284) ----
-  { x: 267, z: -46, yaw: Math.PI * 0.5, archetype: 'mediterranean', scale: 0.95 },
-  { x: 267, z: -21, yaw: Math.PI * 0.5, archetype: 'modern-glass', scale: 0.95 },
-  { x: 267, z: 3, yaw: Math.PI * 0.5, archetype: 'coastal-pavilion', scale: 0.95 },
+  // ---- Lake East Shore Villas (x = 269, facing East onto N-S Boulevard x = 284) ----
+  { x: 269, z: -46, yaw: Math.PI * 0.5, archetype: 'mediterranean', scale: 0.88 },
+  { x: 269, z: -21, yaw: Math.PI * 0.5, archetype: 'modern-glass', scale: 0.88 },
+  { x: 269, z: 3, yaw: Math.PI * 0.5, archetype: 'coastal-pavilion', scale: 0.88 },
 
   // ---- SW Peninsula Interior Estates (facing x = 224) ----
-  { x: 204, z: 48, yaw: Math.PI * 0.5, archetype: 'mediterranean', scale: 0.95 },
-  { x: 244, z: 50, yaw: -Math.PI * 0.5, archetype: 'contemporary-compound', scale: 0.95 },
+  { x: 209.5, z: 49.5, yaw: Math.PI * 0.5, archetype: 'mediterranean', scale: 0.78 },
+  { x: 244, z: 50, yaw: -Math.PI * 0.5, archetype: 'contemporary-compound', scale: 0.92 },
 
-  // ---- SW Beachfront Cove Villas (z = +100, facing North onto SW Coastal Loop, beach yards to Cove) ----
-  { x: 194, z: 100, yaw: Math.PI, archetype: 'coastal-pavilion', sandyLot: true, scale: 0.98 },
-  { x: 218, z: 100, yaw: Math.PI, archetype: 'mediterranean', sandyLot: true, scale: 0.98 },
-  { x: 242, z: 100, yaw: Math.PI, archetype: 'coastal-pavilion', sandyLot: true, scale: 0.98 },
+  // ---- SW Beachfront Cove Villas (z = +101, facing North onto SW Coastal Loop, beach yards to Cove) ----
+  { x: 194, z: 101, yaw: Math.PI, archetype: 'coastal-pavilion', sandyLot: true, scale: 0.92 },
+  { x: 218, z: 101, yaw: Math.PI, archetype: 'mediterranean', sandyLot: true, scale: 0.92 },
+  { x: 242, z: 101, yaw: Math.PI, archetype: 'coastal-pavilion', sandyLot: true, scale: 0.92 },
 ];
 
 interface RoadBuildEntry {
@@ -196,6 +197,7 @@ export const lakeRegion: RegionDefinition = {
           { samples: LAKESHORE_SW_COASTAL_SAMPLES, halfWidth: wStreet },
           { samples: LAKESHORE_SW_CROSS_SAMPLES, halfWidth: wStreet },
           { samples: LAKE_PIER_SAMPLES, halfWidth: 3.4 },
+          { samples: CIRCUIT_SOUTH_LINK_SAMPLES, halfWidth: wMain },
         ],
       },
       {
@@ -208,7 +210,6 @@ export const lakeRegion: RegionDefinition = {
           { samples: LAKESHORE_NS_BOULEVARD_SAMPLES, halfWidth: wMain },
           { samples: LAKESHORE_EW_BOULEVARD_SAMPLES, halfWidth: wMain },
           { samples: LAKESHORE_SOUTH_BOULEVARD_SAMPLES, halfWidth: wMain },
-          { samples: LAKESHORE_SW_COASTAL_SAMPLES, halfWidth: wStreet },
         ],
       },
       {
@@ -251,6 +252,8 @@ export const lakeRegion: RegionDefinition = {
         intersecting: [
           { samples: LAKESHORE_ROUNDABOUT_SAMPLES, halfWidth: wMain },
           { samples: LAKESHORE_NE_LOOP_SAMPLES, halfWidth: wStreet },
+          { samples: LAKESHORE_SW_COASTAL_SAMPLES, halfWidth: wStreet },
+          { samples: DESERT_PYRAMID_LINK_SAMPLES, halfWidth: 3.4 },
           { samples: DESERT_ROUNDABOUT_SAMPLES, halfWidth: wMain },
         ],
       },
@@ -274,16 +277,8 @@ export const lakeRegion: RegionDefinition = {
         yOffset: 0.024,
         intersecting: [
           { samples: LAKESHORE_NE_LOOP_SAMPLES, halfWidth: wStreet },
-          { samples: LAKESHORE_CULDESAC_SAMPLES, halfWidth: wStreet },
           { samples: LAKESHORE_EW_BOULEVARD_SAMPLES, halfWidth: wMain },
         ],
-      },
-      {
-        samples: LAKESHORE_CULDESAC_SAMPLES,
-        closed: false,
-        halfWidth: wStreet,
-        yOffset: 0.024,
-        intersecting: [{ samples: LAKESHORE_MID_NS_STREET_SAMPLES, halfWidth: wStreet }],
       },
       {
         samples: LAKESHORE_SW_COASTAL_SAMPLES,
@@ -293,7 +288,7 @@ export const lakeRegion: RegionDefinition = {
         intersecting: [
           { samples: LAKEFRONT_LOOP_SAMPLES, halfWidth: wMain },
           { samples: LAKESHORE_SW_CROSS_SAMPLES, halfWidth: wStreet },
-          { samples: LAKESHORE_ROUNDABOUT_SAMPLES, halfWidth: wMain },
+          { samples: LAKESHORE_SOUTH_BOULEVARD_SAMPLES, halfWidth: wMain },
         ],
       },
       {
@@ -312,7 +307,14 @@ export const lakeRegion: RegionDefinition = {
       const renderSamples =
         entry.samples === LAKESHORE_SOUTH_BOULEVARD_SAMPLES
           ? trimBranchSamples(entry.samples, entry.halfWidth, undefined, DESERT_ROUNDABOUT_SAMPLES)
-          : entry.samples;
+          : entry.samples === LAKESHORE_SW_COASTAL_SAMPLES
+            ? trimBranchSamples(
+                entry.samples,
+                entry.halfWidth,
+                LAKEFRONT_LOOP_SAMPLES,
+                LAKESHORE_SOUTH_BOULEVARD_SAMPLES,
+              )
+            : entry.samples;
       const geo = createRibbonGeometry(
         renderSamples,
         entry.closed,
@@ -330,6 +332,25 @@ export const lakeRegion: RegionDefinition = {
               closed: true,
               halfWidth: wMain,
               yOffset: 0.032,
+            },
+          ],
+          2.6,
+        );
+      } else if (entry.samples === LAKESHORE_SW_COASTAL_SAMPLES) {
+        conformBranchRibbonToParents(
+          geo,
+          [
+            {
+              samples: LAKEFRONT_LOOP_SAMPLES,
+              closed: true,
+              halfWidth: wMain,
+              yOffset: 0.03,
+            },
+            {
+              samples: LAKESHORE_SOUTH_BOULEVARD_SAMPLES,
+              closed: false,
+              halfWidth: wMain,
+              yOffset: 0.026,
             },
           ],
           2.6,
@@ -360,9 +381,6 @@ export const lakeRegion: RegionDefinition = {
             if (minDistSqToSamples(other.samples, mx, mz) < (other.halfWidth + 0.8) ** 2) {
               return true;
             }
-          }
-          if (entry.samples === LAKESHORE_CULDESAC_SAMPLES && Math.hypot(mx - 350, mz + 8) < 6.5) {
-            return true;
           }
           return false;
         },
@@ -397,24 +415,6 @@ export const lakeRegion: RegionDefinition = {
     rbIsland.position.set(LAKESHORE_ROUNDABOUT.x, ROAD_BASE_Y + 0.12, LAKESHORE_ROUNDABOUT.z);
     rbIsland.receiveShadow = true;
     group.add(rbIsland);
-
-    // Cul-de-sac turnaround asphalt discs & mini center green island at (350, -8)
-    for (const [bx, bz] of [
-      [324, -8],
-      [376, -8],
-      [350, -8],
-    ] as const) {
-      const bulb = new THREE.CylinderGeometry(5.6, 5.6, 0.05, 20);
-      bulb.translate(bx, ROAD_BASE_Y + 0.015, bz);
-      roadGeos.push(bulb);
-    }
-    const culdesacIsland = new THREE.Mesh(
-      new THREE.CylinderGeometry(2.3, 2.5, 0.22, 16),
-      greenIslandMat,
-    );
-    culdesacIsland.position.set(350, ROAD_BASE_Y + 0.1, -8);
-    culdesacIsland.receiveShadow = true;
-    group.add(culdesacIsland);
 
     // Zebra crosswalk stripes at major intersections & roundabout entries
     const dummy = new THREE.Object3D();
@@ -477,8 +477,10 @@ export const lakeRegion: RegionDefinition = {
     colliders.push(...bungalows.colliders);
 
     // ---- Boulevard, Roundabout & Shoreline Palm Trees ----
-    const palmPlacements: PropPlacement[] = [...bungalows.palmPlacements];
+    const palmPlacements: PropPlacement[] = [];
     const addPalm = (px: number, pz: number, scale: number, yaw: number): void => {
+      const road = getRoadProximity(px, pz);
+      if (road.distance < road.halfWidth + 2.2) return;
       palmPlacements.push({
         x: px,
         y: getTerrainHeight(px, pz),
@@ -487,6 +489,9 @@ export const lakeRegion: RegionDefinition = {
         yaw,
       });
     };
+    for (const bp of bungalows.palmPlacements) {
+      addPalm(bp.x, bp.z, bp.scale, bp.yaw);
+    }
 
     // Central Roundabout island palms
     for (let i = 0; i < 4; i++) {
@@ -498,13 +503,11 @@ export const lakeRegion: RegionDefinition = {
         a,
       );
     }
-    // Cul-de-sac island palm
-    addPalm(350, -8, 0.8, 0.6);
 
-    // N-S & E-W Boulevard palms
+    // N-S & E-W Boulevard palms (strictly clear of curves & intersections)
     for (const pz of [-58, -36, -16, 4, 52, 72, 92, 112]) {
-      addPalm(278.4, pz, 0.85, pz * 0.3);
-      addPalm(289.6, pz, 0.85, pz * 0.5);
+      addPalm(278.0, pz, 0.85, pz * 0.3);
+      addPalm(290.0, pz, 0.85, pz * 0.5);
     }
     for (const px of [306, 324, 340, 360, 378, 396]) {
       addPalm(px, 22.4, 0.85, px * 0.2);
@@ -523,7 +526,7 @@ export const lakeRegion: RegionDefinition = {
       const road = getRoadProximity(x, z);
       if (road.distance < road.halfWidth + 2.2) continue;
       const y = getTerrainHeight(x, z);
-      if (y < WATER_LEVEL + 0.55) continue;
+      if (y < WATER_LEVEL + 0.72) continue;
 
       let hitsLotOrTree = false;
       for (const c of colliders) {

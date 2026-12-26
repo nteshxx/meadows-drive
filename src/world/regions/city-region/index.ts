@@ -20,6 +20,7 @@ import {
   CITY_MEADOWS_CONNECTOR_SAMPLES,
   CITY_MID_ST_SAMPLES,
   CITY_MUSEUM_DRIVEWAY_SAMPLES,
+  CITY_MUSEUM_WEST_LINK_SAMPLES,
   CITY_NORTH_ST_SAMPLES,
   CITY_OUTER_EAST_SAMPLES,
   CITY_SOUTH_LINK_SAMPLES,
@@ -162,6 +163,7 @@ export const cityRegion: RegionDefinition = {
           { samples: CITY_NORTH_ST_SAMPLES, halfWidth: wSt },
           { samples: CITY_MID_ST_SAMPLES, halfWidth: wAve },
           { samples: CITY_SOUTH_ST_SAMPLES, halfWidth: wAve },
+          { samples: CITY_MUSEUM_WEST_LINK_SAMPLES, halfWidth: wSt },
         ],
       },
       {
@@ -207,6 +209,7 @@ export const cityRegion: RegionDefinition = {
           { samples: CITY_EAST_AVE_SAMPLES, halfWidth: wAve },
           { samples: CITY_OUTER_EAST_SAMPLES, halfWidth: wSt },
           { samples: CITY_SOUTH_LINK_SAMPLES, halfWidth: wMain },
+          { samples: CITY_MUSEUM_WEST_LINK_SAMPLES, halfWidth: wSt },
         ],
       },
       {
@@ -291,6 +294,33 @@ export const cityRegion: RegionDefinition = {
           { samples: CITY_NORTH_ST_SAMPLES, halfWidth: wSt },
           { samples: CITY_EAST_AVE_SAMPLES, halfWidth: wAve },
           { samples: MEADOWS_LOOP_SAMPLES, halfWidth: wMain },
+        ],
+      },
+      {
+        samples: CITY_MUSEUM_WEST_LINK_SAMPLES,
+        halfWidth: wSt,
+        yOffset: 0.026,
+        trimStart: CITY_SOUTH_ST_SAMPLES,
+        trimEnd: SNOW_COAST_BRIDGE_SAMPLES,
+        conformParents: [
+          {
+            samples: CITY_SOUTH_ST_SAMPLES,
+            closed: false,
+            halfWidth: wAve,
+            yOffset: 0.028,
+          },
+          {
+            samples: SNOW_COAST_BRIDGE_SAMPLES,
+            closed: false,
+            halfWidth: wMain,
+            yOffset: 0.03,
+          },
+        ],
+        intersecting: [
+          { samples: CITY_SOUTH_ST_SAMPLES, halfWidth: wAve },
+          { samples: CITY_WEST_AVE_SAMPLES, halfWidth: wSt },
+          { samples: SNOW_COAST_BRIDGE_SAMPLES, halfWidth: wMain },
+          { samples: CITY_MUSEUM_DRIVEWAY_SAMPLES, halfWidth: 2.6 },
         ],
       },
     ];

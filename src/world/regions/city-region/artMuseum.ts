@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 import type { CircleCollider } from '../../../types/world';
+import {
+  getMasonryDetailTexture,
+  getMuseumMuralTexture,
+  getNanoPlasterTexture,
+} from '../../shared/detailTextures';
 import type { PropPlacement } from '../../shared/foliageFactory';
 import { addMergedMesh, pushTransformedGeometry } from '../../shared/geometryMerge';
 import { CITY_MUSEUM_ANCHOR, getTerrainHeight } from '../../terrainMath';
@@ -112,9 +117,13 @@ export function createArtMuseum(parent: THREE.Group): {
   for (const mx of [-2.8, 0, 2.8]) {
     pushBox(charcoalGeos, mx, 3.1, 5.2, 0.18, 4.5, 0.18);
   }
-  // Signature glass pyramid skylight crowning the atrium
+  // Glass pyramid skylight crowning the atrium + reflective flanking courtyard water basins
   pushPyramid(atriumGlassGeos, 0, 6.2, 0, 7.4, 3.6, 7.4);
   pushBox(charcoalGeos, 0, 6.25, 0, 7.8, 0.22, 7.8);
+  for (const side of [-1, 1] as const) {
+    pushBox(stoneGeos, side * 11.4, 0.22, 8.6, 5.4, 0.35, 3.0);
+    pushBox(tealGeos, side * 11.4, 0.41, 8.6, 4.6, 0.08, 2.2);
+  }
 
   // Dramatic cantilevered white portico canopy + angled V-pillars facing the semicircular driveway
   pushBox(whiteGeos, 0, 5.15, 6.9, 12.2, 0.42, 4.6);
@@ -145,15 +154,53 @@ export function createArtMuseum(parent: THREE.Group): {
     }
   }
 
-  // Colorful geometric modern-art relief panels framing the facade
+  // Colorful geometric modern-art relief panels & bespoke Nano Banana Bauhaus-Mediterranean murals
   pushBox(coralGeos, -11.8, 4.2, 5.15, 3.4, 1.5, 0.24);
   pushBox(cobaltGeos, -8.4, 4.2, 5.15, 2.2, 1.5, 0.24);
   pushBox(ochreGeos, 8.4, 4.2, 5.15, 2.4, 1.5, 0.24);
   pushBox(tealGeos, 11.9, 4.2, 5.15, 3.2, 1.5, 0.24);
-  // Museum banner totems flanking the front steps
+
+  const muralMat = new THREE.MeshStandardMaterial({
+    map: getMuseumMuralTexture(),
+    roughness: 0.55,
+    metalness: 0.04,
+  });
+  const muralPanelGeo = new THREE.PlaneGeometry(5.8, 3.15);
+  const totemMuralGeo = new THREE.PlaneGeometry(0.54, 2.05);
+  for (const side of [-1, 1] as const) {
+    const mx = side * 10.6;
+    pushBox(charcoalGeos, mx, 3.65, 5.26, 6.2, 3.45, 0.16);
+    const mw = toWorld(mx, 5.36);
+    const galleryMural = new THREE.Mesh(muralPanelGeo, muralMat);
+    galleryMural.position.set(mw.x, CITY_MUSEUM_ANCHOR.y + 3.65, mw.z);
+    galleryMural.rotation.y = CITY_MUSEUM_ANCHOR.yaw;
+    parent.add(galleryMural);
+  }
+
+  // Outdoor reflecting pool corner uplights & modernist courtyard cafe parasols (east gallery terrace)
+  for (const side of [-1, 1] as const) {
+    pushCyl(charcoalGeos, side * 14.3, 0.42, 8.6, 0.14, 0.55);
+    pushBox(warmGlowGeos, side * 14.3, 0.72, 8.6, 0.24, 0.16, 0.24);
+  }
+  pushBox(stoneGeos, 17.6, 0.06, 6.2, 4.6, 0.2, 5.2);
+  for (const [cx, cz, isCoral] of [
+    [16.6, 5.2, true],
+    [18.6, 7.2, false],
+  ] as const) {
+    pushCyl(charcoalGeos, cx, 1.3, cz, 0.08, 2.5);
+    pushCyl(stoneGeos, cx, 0.78, cz, 0.95, 0.1);
+    pushCyl(isCoral ? coralGeos : cobaltGeos, cx, 2.48, cz, 2.4, 0.22);
+  }
+
+  // Museum banner totems flanking the front steps (with miniature framed exhibition artwork)
   for (const bx of [-7.0, 7.0]) {
-    pushBox(charcoalGeos, bx, 1.9, 7.9, 0.65, 3.6, 0.25);
-    pushBox(bx < 0 ? coralGeos : cobaltGeos, bx, 2.35, 8.05, 0.5, 2.2, 0.08);
+    pushBox(charcoalGeos, bx, 1.9, 7.9, 0.72, 3.6, 0.28);
+    pushBox(bx < 0 ? coralGeos : cobaltGeos, bx, 3.35, 8.05, 0.58, 0.36, 0.08);
+    const tFront = toWorld(bx, 8.06);
+    const totemArtwork = new THREE.Mesh(totemMuralGeo, muralMat);
+    totemArtwork.position.set(tFront.x, CITY_MUSEUM_ANCHOR.y + 1.95, tFront.z);
+    totemArtwork.rotation.y = CITY_MUSEUM_ANCHOR.yaw;
+    parent.add(totemArtwork);
     const wPos = toWorld(bx, 7.9);
     colliders.push({ x: wPos.x, z: wPos.z, radius: 0.65, minY: -1, maxY: 4.5 });
   }
@@ -166,7 +213,7 @@ export function createArtMuseum(parent: THREE.Group): {
 
   // 4. Semicircular Courtyard Island & Kinetic Modern Art Sculpture (inside the U-driveway)
   const islandLocalX = 0;
-  const islandLocalZ = 14.9;
+  const islandLocalZ = 16.9;
   const islandWorld = toWorld(islandLocalX, islandLocalZ);
   const islandGroundY = getTerrainHeight(islandWorld.x, islandWorld.z);
 
@@ -236,6 +283,9 @@ export function createArtMuseum(parent: THREE.Group): {
   unitCyl.dispose();
   pyramidGeo.dispose();
 
+  const plasterMap = getNanoPlasterTexture();
+  const masonryMap = getMasonryDetailTexture();
+
   const emit = (
     geos: THREE.BufferGeometry[],
     color: string,
@@ -244,6 +294,7 @@ export function createArtMuseum(parent: THREE.Group): {
     castShadow = true,
     emissive?: string,
     emissiveIntensity = 0.35,
+    map?: THREE.Texture,
   ): void => {
     if (geos.length === 0) return;
     const mat = new THREE.MeshStandardMaterial({
@@ -251,13 +302,14 @@ export function createArtMuseum(parent: THREE.Group): {
       roughness,
       metalness,
       flatShading: true,
+      ...(map ? { map } : {}),
       ...(emissive ? { emissive, emissiveIntensity } : {}),
     });
-    addMergedMesh(parent, geos, mat, castShadow, true);
+    addMergedMesh(parent, geos, mat, castShadow, true, Boolean(map), map ? 0.24 : undefined);
   };
 
-  emit(stoneGeos, '#d9d2c3', 0.88, 0.02, true);
-  emit(whiteGeos, '#f4f5f7', 0.8, 0.05, true);
+  emit(stoneGeos, '#d9d2c3', 0.88, 0.02, true, undefined, 0, masonryMap);
+  emit(whiteGeos, '#f4f5f7', 0.8, 0.05, true, undefined, 0, plasterMap);
   emit(charcoalGeos, '#2e3640', 0.65, 0.28, true);
   emit(atriumGlassGeos, '#5ca4c9', 0.16, 0.45, false, '#7ad0f0', 0.32);
   emit(warmGlowGeos, '#ffeeb8', 0.22, 0.1, false, '#ffd573', 0.72);

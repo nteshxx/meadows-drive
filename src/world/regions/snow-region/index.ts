@@ -43,10 +43,11 @@ import {
   SNOW_CABIN_POS,
   SNOW_COAST_BRIDGE_SAMPLES,
   SNOW_LOOP_SAMPLES,
+  SNOW_MEADOWS_ROUNDABOUT,
+  SNOW_MEADOWS_ROUNDABOUT_SAMPLES,
   SNOW_TUNNEL_END_Z,
   SNOWMAN_PLAZA,
   WATER_LEVEL,
-  WEST_CONNECTOR_SAMPLES,
 } from '../../terrainMath';
 import type { RegionDefinition } from '../types';
 import { createSnowLandmarks } from './landmarks';
@@ -113,21 +114,22 @@ function addLandwasserViaduct(
     const botD = 3.2;
     const topD = 2.1;
 
-    // Lower flared footing & upper tapered stone shaft
+    // Lower flared footing & upper tapered stone shaft anchored downward from topY so piers never protrude above deck
     const footH = Math.min(2.6, height * 0.25);
+    const botY = topY - height;
     pushTransformedGeometry(
       archGeos,
       new THREE.BoxGeometry(pierW + 0.7, footH, botD + 0.6),
       new THREE.Matrix4()
-        .makeTranslation(s.x, groundY + footH * 0.5, s.z)
+        .makeTranslation(s.x, botY + footH * 0.5, s.z)
         .multiply(new THREE.Matrix4().makeRotationY(yaw)),
     );
-    const shaftH = height - footH + 0.2;
+    const shaftH = Math.max(0.2, height - footH);
     pushTransformedGeometry(
       stoneGeos,
       new THREE.BoxGeometry(pierW, shaftH, (botD + topD) * 0.5),
       new THREE.Matrix4()
-        .makeTranslation(s.x, groundY + footH + shaftH * 0.5 - 0.1, s.z)
+        .makeTranslation(s.x, botY + footH + shaftH * 0.5, s.z)
         .multiply(new THREE.Matrix4().makeRotationY(yaw)),
     );
 
@@ -199,21 +201,22 @@ function addLandwasserViaduct(
 
       // Solid masonry spandrel fill cleanly beneath the roadbed + snow cornice ledge below deck top
       const midArchY = (ya + yb) * 0.5;
-      const midDeckY = (a.y + bSample.y) * 0.5 - 0.16;
+      const midDeckY = (a.y + bSample.y) * 0.5 - 0.22;
       const deckPitch = -Math.atan2(bSample.y - a.y, hLen);
-      const spandrelH = Math.max(0.45, midDeckY - midArchY);
+      const spandrelH = Math.max(0.25, midDeckY - midArchY);
       pushTransformedGeometry(
         stoneGeos,
         new THREE.BoxGeometry(halfWidth * 2 + 0.6, spandrelH, hLen + 0.14),
         new THREE.Matrix4()
-          .makeTranslation(midX, midArchY + spandrelH * 0.5, midZ)
-          .multiply(new THREE.Matrix4().makeRotationY(yaw)),
+          .makeTranslation(midX, midDeckY - spandrelH * 0.5, midZ)
+          .multiply(new THREE.Matrix4().makeRotationY(yaw))
+          .multiply(new THREE.Matrix4().makeRotationX(deckPitch)),
       );
       pushTransformedGeometry(
         ledgeGeos,
         new THREE.BoxGeometry(halfWidth * 2 + 1.05, 0.2, hLen + 0.14),
         new THREE.Matrix4()
-          .makeTranslation(midX, midDeckY + 0.02, midZ)
+          .makeTranslation(midX, midDeckY, midZ)
           .multiply(new THREE.Matrix4().makeRotationY(yaw))
           .multiply(new THREE.Matrix4().makeRotationX(deckPitch)),
       );
@@ -237,26 +240,6 @@ function addLandwasserViaduct(
   addMergedMesh(group, archGeos, archStoneMat, true, true);
   addMergedMesh(group, ledgeGeos, snowLedgeMat, false, true);
   addMergedMesh(group, mastGeos, mastMat, true, false);
-}
-
-function createSnowflakeTexture(): THREE.CanvasTexture {
-  const size = 32;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    const center = size / 2;
-    const grad = ctx.createRadialGradient(center, center, 1, center, center, center);
-    grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
-    grad.addColorStop(0.5, 'rgba(235, 245, 255, 0.7)');
-    grad.addColorStop(1, 'rgba(235, 245, 255, 0)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, size, size);
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.needsUpdate = true;
-  return tex;
 }
 
 export const snowRegion: RegionDefinition = {
@@ -299,9 +282,24 @@ export const snowRegion: RegionDefinition = {
       polygonOffsetUnits: -3,
     });
 
-    const roadGeo = mergeAndDisposeGeometries([
-      createRibbonGeometry(SNOW_LOOP_SAMPLES, false, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, 0.03),
-    ]);
+    const snowLoopSamples = trimBranchSamples(
+      SNOW_LOOP_SAMPLES,
+      ROAD_HALF_WIDTH,
+      undefined,
+      SNOW_MEADOWS_ROUNDABOUT_SAMPLES,
+    );
+    const roadGeo = conformBranchRibbonToParents(
+      createRibbonGeometry(snowLoopSamples, false, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, 0.03),
+      [
+        {
+          samples: SNOW_MEADOWS_ROUNDABOUT_SAMPLES,
+          closed: true,
+          halfWidth: SNOW_MEADOWS_ROUNDABOUT.halfWidth,
+          yOffset: 0.032,
+        },
+      ] satisfies BranchParentSpec[],
+      2.6,
+    );
     if (roadGeo) {
       const roadMesh = new THREE.Mesh(roadGeo, snowRoadMat);
       roadMesh.receiveShadow = true;
@@ -310,23 +308,37 @@ export const snowRegion: RegionDefinition = {
 
     const curbGeo = mergeAndDisposeGeometries([
       createCurbGeometry(
-        SNOW_LOOP_SAMPLES,
+        snowLoopSamples,
         false,
         ROAD_HALF_WIDTH,
         -1,
         0.01,
         (a, b) =>
-          isCurbInsideRoad(a, b, -1, ROAD_HALF_WIDTH, WEST_CONNECTOR_SAMPLES, ROAD_HALF_WIDTH) ||
+          isCurbInsideRoad(
+            a,
+            b,
+            -1,
+            ROAD_HALF_WIDTH,
+            SNOW_MEADOWS_ROUNDABOUT_SAMPLES,
+            SNOW_MEADOWS_ROUNDABOUT.halfWidth,
+          ) ||
           isCurbInsideRoad(a, b, -1, ROAD_HALF_WIDTH, PINE_FOREST_ROAD_SAMPLES, ROAD_HALF_WIDTH),
       ),
       createCurbGeometry(
-        SNOW_LOOP_SAMPLES,
+        snowLoopSamples,
         false,
         ROAD_HALF_WIDTH,
         1,
         0.01,
         (a, b) =>
-          isCurbInsideRoad(a, b, 1, ROAD_HALF_WIDTH, WEST_CONNECTOR_SAMPLES, ROAD_HALF_WIDTH) ||
+          isCurbInsideRoad(
+            a,
+            b,
+            1,
+            ROAD_HALF_WIDTH,
+            SNOW_MEADOWS_ROUNDABOUT_SAMPLES,
+            SNOW_MEADOWS_ROUNDABOUT.halfWidth,
+          ) ||
           isCurbInsideRoad(a, b, 1, ROAD_HALF_WIDTH, PINE_FOREST_ROAD_SAMPLES, ROAD_HALF_WIDTH),
       ),
     ]);
@@ -337,9 +349,10 @@ export const snowRegion: RegionDefinition = {
     }
 
     const dashMatrices: THREE.Matrix4[] = [];
-    const westEdgeDistSq = (ROAD_HALF_WIDTH + 0.4) ** 2;
-    collectDashedLineMatrices(dashMatrices, SNOW_LOOP_SAMPLES, false, {
-      skipSample: (mx, mz) => minDistSqToSamples(WEST_CONNECTOR_SAMPLES, mx, mz) < westEdgeDistSq,
+    const snowRbDistSq = (SNOW_MEADOWS_ROUNDABOUT.halfWidth + 0.8) ** 2;
+    collectDashedLineMatrices(dashMatrices, snowLoopSamples, false, {
+      skipSample: (mx, mz) =>
+        minDistSqToSamples(SNOW_MEADOWS_ROUNDABOUT_SAMPLES, mx, mz) < snowRbDistSq,
     });
 
     // Canyon Mesa Hill → Snow Arch Bridge → Delta Overpass → Coastal Loop road
@@ -479,7 +492,7 @@ export const snowRegion: RegionDefinition = {
 
     // Southern Delta overpass supports + Landwasser-style curvy Multi-Arch Stone Viaduct out of Snow Mountain Tunnel
     addSplineBridgeSupports(
-      snowBridgeSamples.filter((sample) => sample.x >= -284),
+      snowBridgeSamples.filter((sample) => sample.x >= -288),
       false,
       ROAD_HALF_WIDTH,
       slabGeos,
@@ -632,31 +645,55 @@ export const snowRegion: RegionDefinition = {
     }
     buildSnowMounds(group, moundPlacements);
 
-    // Localized falling snow particles hovering over Frost Peak
-    const flakeCount = 360;
+    // GPU-animated localized falling snow particles hovering over Frost Peak (zero CPU uploads)
+    const flakeCount = 340;
     const flakePositions = new Float32Array(flakeCount * 3);
-    const flakeSpeeds = new Float32Array(flakeCount);
+    const flakeSeeds = new Float32Array(flakeCount * 2);
     for (let i = 0; i < flakeCount; i++) {
       flakePositions[i * 3] = -295 + rand() * 140;
-      flakePositions[i * 3 + 1] = 2 + rand() * 22;
+      flakePositions[i * 3 + 1] = 1.0 + rand() * 23;
       flakePositions[i * 3 + 2] = -105 + rand() * 210;
-      flakeSpeeds[i] = 2.0 + rand() * 2.2;
+      flakeSeeds[i * 2] = 2.0 + rand() * 2.2;
+      flakeSeeds[i * 2 + 1] = rand() * Math.PI * 2;
     }
 
     const flakeGeo = new THREE.BufferGeometry();
     flakeGeo.setAttribute('position', new THREE.BufferAttribute(flakePositions, 3));
-    const flakeMat = new THREE.PointsMaterial({
-      map: createSnowflakeTexture(),
-      color: '#ffffff',
-      size: 0.65,
+    flakeGeo.setAttribute('aSeed', new THREE.BufferAttribute(flakeSeeds, 2));
+    const snowUniforms = {
+      uTime: { value: 0 },
+      uOpacity: { value: 0.78 },
+    };
+    const flakeMat = new THREE.ShaderMaterial({
+      uniforms: snowUniforms,
       transparent: true,
-      opacity: 0.78,
       depthWrite: false,
-      fog: true,
+      vertexShader: `
+      attribute vec2 aSeed;
+      uniform float uTime;
+      varying float vDistFade;
+      void main(){
+        vec3 p = position;
+        p.x += sin(uTime * 0.9 + aSeed.y) * 0.65;
+        p.y = 1.0 + mod(position.y - 1.0 - aSeed.x * uTime, 23.0);
+        vec4 cam = modelViewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * cam;
+        vDistFade = 1.0 - smoothstep(95.0, 155.0, -cam.z);
+        gl_PointSize = clamp(240.0 / max(1.0, -cam.z), 1.5, 11.0);
+      }`,
+      fragmentShader: `
+      uniform float uOpacity;
+      varying float vDistFade;
+      void main(){
+        float d = length(gl_PointCoord - 0.5);
+        float a = (1.0 - smoothstep(0.12, 0.5, d)) * uOpacity * vDistFade;
+        if (a < 0.008) discard;
+        gl_FragColor = vec4(0.95, 0.98, 1.0, a);
+        #include <colorspace_fragment>
+      }`,
     });
     const snowPoints = new THREE.Points(flakeGeo, flakeMat);
-    flakeGeo.computeBoundingSphere();
-    snowPoints.frustumCulled = true;
+    snowPoints.frustumCulled = false;
     group.add(snowPoints);
 
     scene.add(group);
@@ -666,35 +703,15 @@ export const snowRegion: RegionDefinition = {
     colliders.push(...landmarks.colliders);
     wallColliders.push(...landmarks.wallColliders);
 
-    let lastSnowUpdate = 0;
-
     return {
       colliders,
       wallColliders,
-      update(elapsed, carX, _carZ, reducedMotion) {
-        landmarks.update(elapsed, reducedMotion);
+      update(elapsed, carX, carZ, reducedMotion) {
+        landmarks.update(elapsed, carX, carZ, reducedMotion);
         const active = !reducedMotion && carX <= -115;
         snowPoints.visible = active;
-        if (!active) {
-          lastSnowUpdate = elapsed;
-          return;
-        }
-        const dt = Math.min(0.05, Math.max(0, elapsed - lastSnowUpdate));
-        lastSnowUpdate = elapsed;
-        if (dt <= 0) return;
-
-        const posAttr = flakeGeo.attributes.position;
-        if (!(posAttr instanceof THREE.BufferAttribute)) return;
-        const arr = posAttr.array as Float32Array;
-        for (let i = 0; i < flakeCount; i++) {
-          const idx = i * 3;
-          const speed = flakeSpeeds[i] ?? 2.4;
-          arr[idx] = (arr[idx] ?? 0) + Math.sin(elapsed * 0.9 + i) * 0.55 * dt;
-          let y = (arr[idx + 1] ?? 10) - speed * dt;
-          if (y < 1.0) y = 22 + (i % 4);
-          arr[idx + 1] = y;
-        }
-        posAttr.needsUpdate = true;
+        if (!active) return;
+        snowUniforms.uTime.value = elapsed;
       },
     };
   },

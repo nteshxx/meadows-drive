@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { CircleCollider, WallCollider } from '../../../types/world';
+import { getDesertFriezeTexture, getMasonryDetailTexture } from '../../shared/detailTextures';
 import {
   buildInstancedMesh,
   buildPalmTrees,
@@ -28,6 +29,7 @@ import {
   DESERT_LANDMARKS,
   DESERT_PIER_ROAD_SAMPLES,
   DESERT_PIER_TURNAROUND,
+  DESERT_PYRAMID_LINK_SAMPLES,
   DESERT_ROUNDABOUT,
   DESERT_ROUNDABOUT_SAMPLES,
   getDesertBlend,
@@ -36,6 +38,7 @@ import {
   LAKESHORE_SOUTH_BOULEVARD_SAMPLES,
   PLAYABLE_RADIUS,
   PYRAMID_RAMP_SAMPLES,
+  PYRAMID_TURNAROUND,
   ROAD_BASE_Y,
   ROAD_HALF_WIDTH,
   SEA_BRIDGE_SAMPLES,
@@ -96,33 +99,173 @@ function buildPyramid(
 
   // Ceremonial west entrance portal + twin flanking obelisks at the ramp base
   const entranceX = PX - half - 0.6;
+  const portalX = PX - 17.5;
   for (const side of [-1, 1] as const) {
     pushTransformedGeometry(
       stoneB,
-      new THREE.BoxGeometry(3.2, 7.2, 2.4),
-      new THREE.Matrix4().makeTranslation(PX - half * 0.72, basePos + 4.4, PZ + side * 4.9),
+      new THREE.BoxGeometry(3.0, 7.6, 2.4),
+      new THREE.Matrix4().makeTranslation(portalX, basePos + 4.8, PZ + side * 4.8),
     );
-    const obX = PX - 41;
-    const obZ = PZ + side * 5.2;
+    const obX = PX - 50;
+    const obZ = PZ + side * 5.4;
     const obY = getTerrainHeight(obX, obZ);
+    pushTransformedGeometry(
+      stoneB,
+      new THREE.BoxGeometry(1.7, 0.85, 1.7),
+      new THREE.Matrix4().makeTranslation(obX, obY + 0.35, obZ),
+    );
     pushTransformedGeometry(
       trimGeos,
       new THREE.CylinderGeometry(0.45, 0.75, 5.2, 4).rotateY(Math.PI / 4),
-      new THREE.Matrix4().makeTranslation(obX, obY + 2.6, obZ),
+      new THREE.Matrix4().makeTranslation(obX, obY + 2.8, obZ),
     );
     pushTransformedGeometry(
       goldGeos,
       new THREE.ConeGeometry(0.62, 1.1, 4).rotateY(Math.PI / 4),
-      new THREE.Matrix4().makeTranslation(obX, obY + 5.75, obZ),
+      new THREE.Matrix4().makeTranslation(obX, obY + 5.95, obZ),
     );
-    colliders.push({ x: obX, z: obZ, radius: 1.0, minY: obY - 1, maxY: obY + 7 });
+    colliders.push({ x: obX, z: obZ, radius: 1.05, minY: obY - 1, maxY: obY + 7 });
   }
   // Portal lintel spanning high above the drivable terrace
   pushTransformedGeometry(
     trimGeos,
-    new THREE.BoxGeometry(2.6, 1.4, 12.2),
-    new THREE.Matrix4().makeTranslation(PX - half * 0.72, basePos + 8.4, PZ),
+    new THREE.BoxGeometry(2.8, 1.45, 12.2),
+    new THREE.Matrix4().makeTranslation(portalX, basePos + 9.0, PZ),
   );
+  // Sanctuary carved relief mural backdrop facing drivers ascending the west ramp
+  pushTransformedGeometry(
+    trimGeos,
+    new THREE.BoxGeometry(0.45, 4.9, 8.6),
+    new THREE.Matrix4().makeTranslation(portalX - 1.35, basePos + 6.9, PZ),
+  );
+  {
+    const friezeMat = new THREE.MeshStandardMaterial({
+      map: getDesertFriezeTexture(),
+      roughness: 0.78,
+      metalness: 0.04,
+      flatShading: true,
+    });
+    const friezeMesh = new THREE.Mesh(new THREE.PlaneGeometry(8.2, 4.6), friezeMat);
+    friezeMesh.position.set(portalX - 1.6, basePos + 6.9, PZ);
+    friezeMesh.rotation.y = -Math.PI * 0.5;
+    group.add(friezeMesh);
+  }
+
+  // Drivable Sandstone Summit Overlook Rotunda Deck & Masonry Plinth at PYRAMID_TURNAROUND
+  {
+    const { x: tx, y: ty, z: tz, radius: tr } = PYRAMID_TURNAROUND;
+    pushTransformedGeometry(
+      stoneB,
+      new THREE.CylinderGeometry(tr + 0.55, tr + 0.95, 1.7, 24),
+      new THREE.Matrix4().makeTranslation(tx, ty - 0.85, tz),
+    );
+    const deckMesh = new THREE.Mesh(
+      new THREE.CircleGeometry(tr + 0.25, 28).rotateX(-Math.PI / 2),
+      new THREE.MeshStandardMaterial({
+        color: '#cfb070',
+        roughness: 0.9,
+        flatShading: true,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      }),
+    );
+    deckMesh.position.set(tx, ty + 0.022, tz);
+    deckMesh.receiveShadow = true;
+    group.add(deckMesh);
+
+    const ringInlay = new THREE.Mesh(
+      new THREE.RingGeometry(tr - 1.25, tr - 0.85, 28).rotateX(-Math.PI / 2),
+      new THREE.MeshStandardMaterial({ color: '#e6c260', roughness: 0.65, flatShading: true }),
+    );
+    ringInlay.position.set(tx, ty + 0.032, tz);
+    group.add(ringInlay);
+
+    // Curved parapet balustrade & golden torch sconces along non-ramp perimeter (-140deg .. +140deg)
+    const brazierGeos: THREE.BufferGeometry[] = [];
+    const parapetSegments = 9;
+    const startAng = -Math.PI * 0.76;
+    const endAng = Math.PI * 0.76;
+    const railR = tr + 0.55;
+    for (let s = 0; s < parapetSegments; s++) {
+      const a0 = startAng + ((endAng - startAng) * s) / parapetSegments;
+      const a1 = startAng + ((endAng - startAng) * (s + 1)) / parapetSegments;
+      const ax = tx + Math.cos(a0) * railR;
+      const az = tz + Math.sin(a0) * railR;
+      const bx = tx + Math.cos(a1) * railR;
+      const bz = tz + Math.sin(a1) * railR;
+      const segLen = Math.hypot(bx - ax, bz - az);
+      const midA = (a0 + a1) * 0.5;
+      pushTransformedGeometry(
+        trimGeos,
+        new THREE.BoxGeometry(0.45, 0.88, segLen + 0.14),
+        new THREE.Matrix4()
+          .makeTranslation((ax + bx) * 0.5, ty + 0.44, (az + bz) * 0.5)
+          .multiply(new THREE.Matrix4().makeRotationY(-midA)),
+      );
+      wallColliders.push({
+        ax,
+        ay: ty,
+        az,
+        bx,
+        by: ty,
+        bz,
+        halfThickness: 0.28,
+        minYOffset: -0.2,
+        maxYOffset: 1.6,
+      });
+      if (s % 2 === 0 || s === parapetSegments - 1) {
+        const px = tx + Math.cos(a0) * railR;
+        const pz = tz + Math.sin(a0) * railR;
+        pushTransformedGeometry(
+          stoneA,
+          new THREE.BoxGeometry(0.66, 1.35, 0.66),
+          new THREE.Matrix4().makeTranslation(px, ty + 0.68, pz),
+        );
+        pushTransformedGeometry(
+          goldGeos,
+          new THREE.CylinderGeometry(0.28, 0.16, 0.34, 6),
+          new THREE.Matrix4().makeTranslation(px, ty + 1.52, pz),
+        );
+        pushTransformedGeometry(
+          brazierGeos,
+          new THREE.OctahedronGeometry(0.22, 0),
+          new THREE.Matrix4().makeTranslation(px, ty + 1.78, pz),
+        );
+      }
+    }
+    const lastAng = endAng;
+    const lpx = tx + Math.cos(lastAng) * railR;
+    const lpz = tz + Math.sin(lastAng) * railR;
+    pushTransformedGeometry(
+      stoneA,
+      new THREE.BoxGeometry(0.66, 1.35, 0.66),
+      new THREE.Matrix4().makeTranslation(lpx, ty + 0.68, lpz),
+    );
+    pushTransformedGeometry(
+      goldGeos,
+      new THREE.CylinderGeometry(0.28, 0.16, 0.34, 6),
+      new THREE.Matrix4().makeTranslation(lpx, ty + 1.52, lpz),
+    );
+    pushTransformedGeometry(
+      brazierGeos,
+      new THREE.OctahedronGeometry(0.22, 0),
+      new THREE.Matrix4().makeTranslation(lpx, ty + 1.78, lpz),
+    );
+    addMergedMesh(
+      group,
+      brazierGeos,
+      new THREE.MeshStandardMaterial({
+        color: '#ffe082',
+        emissive: '#ffaa33',
+        emissiveIntensity: 1.55,
+        roughness: 0.25,
+        flatShading: true,
+      }),
+      false,
+      false,
+    );
+  }
 
   // Solid sandstone under-slab beneath the drivable west terrace & ramp
   const terraceSamples = PYRAMID_RAMP_SAMPLES;
@@ -140,7 +283,60 @@ function buildPyramid(
         .multiply(new THREE.Matrix4().makeRotationZ(tilt)),
     );
   }
-  // Drivable ramp road surface + safety stone curb rails along the elevated ramp
+  // Drivable ramp road surface + desert approach link + safety stone curb rails along the elevated ramp
+  const pyramidApproachTrimmed = trimBranchSamples(
+    DESERT_PYRAMID_LINK_SAMPLES,
+    3.4,
+    LAKESHORE_SOUTH_BOULEVARD_SAMPLES,
+    undefined,
+  );
+  const pyramidApproachGeo = conformBranchRibbonToParents(
+    createRibbonGeometry(pyramidApproachTrimmed, false, -3.4, 3.4, 0.024, 3),
+    [
+      {
+        samples: LAKESHORE_SOUTH_BOULEVARD_SAMPLES,
+        closed: false,
+        halfWidth: ROAD_HALF_WIDTH,
+        yOffset: 0.026,
+      },
+      {
+        samples: terraceSamples,
+        closed: false,
+        halfWidth: 3.4,
+        yOffset: 0.02,
+      },
+    ],
+    2.4,
+  );
+  const pyramidApproachMesh = new THREE.Mesh(
+    pyramidApproachGeo,
+    new THREE.MeshStandardMaterial({
+      color: '#cfb070',
+      roughness: 0.9,
+      flatShading: true,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    }),
+  );
+  pyramidApproachMesh.receiveShadow = true;
+  group.add(pyramidApproachMesh);
+
+  for (const side of [-1, 1] as const) {
+    stoneB.push(
+      createCurbGeometry(
+        pyramidApproachTrimmed,
+        false,
+        3.4,
+        side,
+        0.01,
+        (a, b) =>
+          isCurbInsideRoad(a, b, side, 3.4, LAKESHORE_SOUTH_BOULEVARD_SAMPLES, ROAD_HALF_WIDTH + 0.3) ||
+          isCurbInsideRoad(a, b, side, 3.4, terraceSamples, 3.4),
+      ),
+    );
+  }
+
   const rampRibbon = new THREE.Mesh(
     createRibbonGeometry(terraceSamples, false, -3.4, 3.4, 0.02, 2),
     new THREE.MeshStandardMaterial({
@@ -164,48 +360,53 @@ function buildPyramid(
       terraceSamples,
       false,
       side * 3.55,
-      (a) => a.isBridge,
+      (a) => a.isBridge && a.x < PYRAMID_TURNAROUND.x - PYRAMID_TURNAROUND.radius - 0.15,
       wallColliders,
     );
   }
-  // End-of-terrace parapet so cars stop cleanly at the overlook edge
-  const endWallX = PX - 17;
-  const endWallZ = 3.4;
-  wallColliders.push({
-    ax: endWallX,
-    ay: basePos + 4.5,
-    az: PZ - endWallZ,
-    bx: endWallX,
-    by: basePos + 4.5,
-    bz: PZ + endWallZ,
-    halfThickness: 0.3,
-  });
-  pushTransformedGeometry(
-    trimGeos,
-    new THREE.BoxGeometry(0.6, 0.9, endWallZ * 2),
-    new THREE.Matrix4().makeTranslation(endWallX + 0.2, basePos + 4.95, PZ),
-  );
 
+  const masonryMap = getMasonryDetailTexture();
   addMergedMesh(
     group,
     stoneA,
-    new THREE.MeshStandardMaterial({ color: '#e6ce95', roughness: 0.94, flatShading: true }),
+    new THREE.MeshStandardMaterial({
+      color: '#e6ce95',
+      map: masonryMap,
+      roughness: 0.94,
+      flatShading: true,
+    }),
     true,
     true,
+    true,
+    0.16,
   );
   addMergedMesh(
     group,
     stoneB,
-    new THREE.MeshStandardMaterial({ color: '#d7ba78', roughness: 0.95, flatShading: true }),
+    new THREE.MeshStandardMaterial({
+      color: '#d7ba78',
+      map: masonryMap,
+      roughness: 0.95,
+      flatShading: true,
+    }),
     true,
     true,
+    true,
+    0.16,
   );
   addMergedMesh(
     group,
     trimGeos,
-    new THREE.MeshStandardMaterial({ color: '#bfa162', roughness: 0.92, flatShading: true }),
+    new THREE.MeshStandardMaterial({
+      color: '#bfa162',
+      map: masonryMap,
+      roughness: 0.92,
+      flatShading: true,
+    }),
     true,
     true,
+    true,
+    0.18,
   );
   addMergedMesh(
     group,
@@ -347,6 +548,92 @@ function buildOasis(group: THREE.Group, colliders: CircleCollider[]): void {
       true,
     );
     colliders.push({ x: wx, z: wz, radius: 1.5, minY: wy - 0.5, maxY: wy + 3.5 });
+  }
+
+  // Caravan shade pergola, spice vessels & carved limestone frieze wall plaque on the SE oasis shore
+  const pavX = oasis.x + 12.8;
+  const pavZ = oasis.z + 9.2;
+  if (getRoadProximity(pavX, pavZ).distance >= ROAD_HALF_WIDTH + 3.5) {
+    const py = getTerrainHeight(pavX, pavZ);
+    const pavWood: THREE.BufferGeometry[] = [];
+    const pavClothA: THREE.BufferGeometry[] = [];
+    const pavClothB: THREE.BufferGeometry[] = [];
+    const pavPottery: THREE.BufferGeometry[] = [];
+    for (const dx of [-1.7, 1.7]) {
+      for (const dz of [-1.3, 1.3]) {
+        pushTransformedGeometry(
+          pavWood,
+          new THREE.CylinderGeometry(0.08, 0.1, 2.75, 5).translate(0, 1.375, 0),
+          new THREE.Matrix4().makeTranslation(pavX + dx, py, pavZ + dz),
+        );
+      }
+    }
+    for (let s = 0; s < 5; s++) {
+      const target = s % 2 === 0 ? pavClothA : pavClothB;
+      pushTransformedGeometry(
+        target,
+        new THREE.BoxGeometry(0.76, 0.1, 3.2),
+        new THREE.Matrix4().makeTranslation(pavX - 1.52 + s * 0.76, py + 2.78, pavZ),
+      );
+    }
+    for (const [ux, uz, uh] of [
+      [-0.95, 0.7, 0.58],
+      [-0.45, 0.85, 0.44],
+      [0.85, -0.65, 0.54],
+    ] as const) {
+      pushTransformedGeometry(
+        pavPottery,
+        new THREE.CylinderGeometry(0.22, 0.15, uh, 7).translate(0, uh * 0.5, 0),
+        new THREE.Matrix4().makeTranslation(pavX + ux, py, pavZ + uz),
+      );
+    }
+    pushTransformedGeometry(
+      pavClothB,
+      new THREE.BoxGeometry(2.4, 0.1, 1.8),
+      new THREE.Matrix4().makeTranslation(pavX, py + 0.05, pavZ),
+    );
+    addMergedMesh(
+      group,
+      pavWood,
+      new THREE.MeshStandardMaterial({ color: '#7d5b3c', roughness: 0.9, flatShading: true }),
+      true,
+      true,
+    );
+    addMergedMesh(
+      group,
+      pavClothA,
+      new THREE.MeshStandardMaterial({ color: '#d45a38', roughness: 0.85, flatShading: true }),
+      true,
+      true,
+    );
+    addMergedMesh(
+      group,
+      pavClothB,
+      new THREE.MeshStandardMaterial({ color: '#f3e3bd', roughness: 0.85, flatShading: true }),
+      true,
+      true,
+    );
+    addMergedMesh(
+      group,
+      pavPottery,
+      new THREE.MeshStandardMaterial({ color: '#2b8a91', roughness: 0.6, flatShading: true }),
+      true,
+      true,
+    );
+    const friezeWall = new THREE.Mesh(
+      new THREE.BoxGeometry(2.6, 1.55, 0.28),
+      new THREE.MeshStandardMaterial({ color: '#bfa162', roughness: 0.9, flatShading: true }),
+    );
+    friezeWall.position.set(pavX, py + 1.0, pavZ + 1.3);
+    friezeWall.castShadow = true;
+    group.add(friezeWall);
+    const friezePlaque = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.35, 1.32),
+      new THREE.MeshStandardMaterial({ map: getDesertFriezeTexture(), roughness: 0.78 }),
+    );
+    friezePlaque.position.set(pavX, py + 1.0, pavZ + 1.46);
+    group.add(friezePlaque);
+    colliders.push({ x: pavX, z: pavZ, radius: 1.9, minY: py - 0.5, maxY: py + 3.2 });
   }
 
   const palms: PropPlacement[] = [];
@@ -1185,7 +1472,7 @@ export const desertRegion: RegionDefinition = {
       update(elapsed, carX, carZ, reduced) {
         const dx = carX - DESERT_LANDMARKS.duneCamp.x;
         const dz = carZ - DESERT_LANDMARKS.duneCamp.z;
-        duneGlow.visible = dx * dx + dz * dz < 95 * 95;
+        duneGlow.intensity = dx * dx + dz * dz < 95 * 95 ? 18 : 0;
         updateFerry(elapsed, carX, carZ, reduced);
       },
     };

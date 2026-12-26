@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { CircleCollider } from '../../../types/world';
+import { getMasonryDetailTexture, getNanoPlasterTexture } from '../../shared/detailTextures';
 import { addMergedMesh, pushTransformedGeometry } from '../../shared/geometryMerge';
 import { getTerrainHeight } from '../../terrainMath';
 
@@ -264,6 +265,7 @@ export function createHouses(scene: THREE.Scene): HousesResult {
   const trimGeos: THREE.BufferGeometry[] = [];
   const windowGeos: THREE.BufferGeometry[] = [];
   const chimneyGeos: THREE.BufferGeometry[] = [];
+  const greeneryGeos: THREE.BufferGeometry[] = [];
   const wallGeosByColor = new Map<string, THREE.BufferGeometry[]>();
   const roofGeosByColor = new Map<string, THREE.BufferGeometry[]>();
 
@@ -331,20 +333,51 @@ export function createHouses(scene: THREE.Scene): HousesResult {
     );
     roofGeo.dispose();
 
-    // Front door & deeply anchored doorstep (+Z local face)
+    // Front door, timber entry porch posts + canopy overhang, stone steps & garden path (+Z local face)
     const frontZ = spec.depth * 0.5;
     pushTransformedGeometry(trimGeos, doorGeo, composeWorld(0, 0.1 + 0.88, frontZ + 0.02));
-    pushTransformedGeometry(stoneReceiveGeos, stepGeo, composeWorld(0, -0.145, frontZ + 0.3));
+    pushTransformedGeometry(stoneReceiveGeos, stepGeo, composeWorld(0, -0.145, frontZ + 0.35));
 
-    // Front windows flanking the door
-    const winY = 0.1 + spec.wallHeight * 0.54;
-    for (const side of [-1, 1]) {
+    const porchPostGeo = new THREE.BoxGeometry(0.14, 1.95, 0.14);
+    for (const side of [-1, 1] as const) {
       pushTransformedGeometry(
-        windowGeos,
-        frontWindowGeo,
-        composeWorld(side * (spec.width * 0.29), winY, frontZ + 0.02),
+        trimGeos,
+        porchPostGeo,
+        composeWorld(side * 0.64, 0.1 + 0.98, frontZ + 0.66),
       );
     }
+    porchPostGeo.dispose();
+
+    const porchCanopyGeo = new THREE.BoxGeometry(1.75, 0.14, 0.95);
+    pushTransformedGeometry(trimGeos, porchCanopyGeo, composeWorld(0, 0.1 + 2.02, frontZ + 0.45));
+    porchCanopyGeo.dispose();
+
+    const pathStoneGeo = new THREE.BoxGeometry(0.75, 0.12, 0.58);
+    for (let st = 0; st < 3; st++) {
+      pushTransformedGeometry(
+        stoneReceiveGeos,
+        pathStoneGeo,
+        composeWorld((st % 2 === 0 ? -0.06 : 0.06), -0.03, frontZ + 1.15 + st * 0.85),
+      );
+    }
+    pathStoneGeo.dispose();
+
+    // Front shuttered windows + sills & flowerboxes flanking the door
+    const winY = 0.1 + spec.wallHeight * 0.54;
+    const shutterGeo = new THREE.BoxGeometry(0.22, 0.82, 0.08);
+    const sillGeo = new THREE.BoxGeometry(0.95, 0.14, 0.22);
+    const shrubBoxGeo = new THREE.BoxGeometry(0.84, 0.18, 0.2);
+    for (const side of [-1, 1] as const) {
+      const wx = side * (spec.width * 0.29);
+      pushTransformedGeometry(windowGeos, frontWindowGeo, composeWorld(wx, winY, frontZ + 0.02));
+      pushTransformedGeometry(trimGeos, shutterGeo, composeWorld(wx - 0.52, winY, frontZ + 0.02));
+      pushTransformedGeometry(trimGeos, shutterGeo, composeWorld(wx + 0.52, winY, frontZ + 0.02));
+      pushTransformedGeometry(trimGeos, sillGeo, composeWorld(wx, winY - 0.48, frontZ + 0.09));
+      pushTransformedGeometry(greeneryGeos, shrubBoxGeo, composeWorld(wx, winY - 0.34, frontZ + 0.1));
+    }
+    shutterGeo.dispose();
+    sillGeo.dispose();
+    shrubBoxGeo.dispose();
 
     // Side windows
     const sideX = spec.width * 0.5;
@@ -356,7 +389,7 @@ export function createHouses(scene: THREE.Scene): HousesResult {
       );
     }
 
-    // Optional brick chimney
+    // Optional brick chimney + stone crown cap
     if (spec.hasChimney) {
       const chimneyH = spec.roofHeight + 0.75;
       const chimneyGeo = new THREE.BoxGeometry(0.56, chimneyH, 0.56);
@@ -370,6 +403,17 @@ export function createHouses(scene: THREE.Scene): HousesResult {
         ),
       );
       chimneyGeo.dispose();
+      const capGeo = new THREE.BoxGeometry(0.74, 0.14, 0.74);
+      pushTransformedGeometry(
+        stoneCastGeos,
+        capGeo,
+        composeWorld(
+          spec.width * 0.24,
+          0.1 + spec.wallHeight + chimneyH * 0.92 + 0.06,
+          -spec.depth * 0.22,
+        ),
+      );
+      capGeo.dispose();
     }
 
     const collisionRadius = Math.hypot(spec.width * 0.5, spec.depth * 0.5) * 0.82;
@@ -382,30 +426,46 @@ export function createHouses(scene: THREE.Scene): HousesResult {
   frontWindowGeo.dispose();
   sideWindowGeo.dispose();
 
-  addMergedMesh(group, stoneCastGeos, stoneMat, true, true);
-  addMergedMesh(group, stoneReceiveGeos, stoneMat, false, true);
+  const plasterMap = getNanoPlasterTexture();
+  const masonryMap = getMasonryDetailTexture();
+  stoneMat.map = masonryMap;
+  chimneyMat.map = masonryMap;
+
+  addMergedMesh(group, stoneCastGeos, stoneMat, true, true, true, 0.32);
+  addMergedMesh(group, stoneReceiveGeos, stoneMat, false, true, true, 0.32);
   addMergedMesh(group, trimGeos, trimMat, false, false);
   addMergedMesh(group, windowGeos, windowMat, false, false);
-  addMergedMesh(group, chimneyGeos, chimneyMat, true, true);
+  addMergedMesh(group, chimneyGeos, chimneyMat, true, true, true, 0.32);
+  if (greeneryGeos.length > 0) {
+    addMergedMesh(
+      group,
+      greeneryGeos,
+      new THREE.MeshStandardMaterial({ color: '#499e4b', roughness: 0.9, flatShading: true }),
+      false,
+      true,
+    );
+  }
 
   for (const [color, geos] of wallGeosByColor) {
     const mat = new THREE.MeshStandardMaterial({
       color,
+      map: plasterMap,
       roughness: 0.88,
       metalness: 0.04,
       flatShading: true,
     });
-    addMergedMesh(group, geos, mat, true, true);
+    addMergedMesh(group, geos, mat, true, true, true, 0.3);
   }
 
   for (const [color, geos] of roofGeosByColor) {
     const mat = new THREE.MeshStandardMaterial({
       color,
+      map: masonryMap,
       roughness: 0.78,
       metalness: 0.04,
       flatShading: true,
     });
-    addMergedMesh(group, geos, mat, true, true);
+    addMergedMesh(group, geos, mat, true, true, true, 0.34);
   }
 
   scene.add(group);

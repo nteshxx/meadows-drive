@@ -28,10 +28,12 @@ import {
   CIRCUIT_PADDOCK_PASS_SAMPLES,
   CIRCUIT_PIT_HALF_WIDTH,
   CIRCUIT_PIT_SAMPLES,
+  CIRCUIT_SOUTH_LINK_SAMPLES,
   createSeededRandom,
   getCircuitGravelBlend,
   getRoadProximity,
   getTerrainHeight,
+  LAKEFRONT_LOOP_SAMPLES,
   LAKESHORE_NE_LOOP_SAMPLES,
   LAKESHORE_STREET_HALF_WIDTH,
   ROAD_HALF_WIDTH,
@@ -373,6 +375,49 @@ export const circuitRegion: RegionDefinition = {
       exitGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     }
     roadGeos.push(exitGeo);
+
+    // ---- South Link Avenue (Lakefront North Shore → Circuit Pit Entry) ----
+    const southLinkTrimmed = trimBranchSamples(
+      CIRCUIT_SOUTH_LINK_SAMPLES,
+      ROAD_HALF_WIDTH,
+      LAKEFRONT_LOOP_SAMPLES,
+      CIRCUIT_PIT_SAMPLES,
+    );
+    const southLinkGeo = conformBranchRibbonToParents(
+      createRibbonGeometry(southLinkTrimmed, false, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, 0.026, 4),
+      [
+        {
+          samples: LAKEFRONT_LOOP_SAMPLES,
+          closed: true,
+          halfWidth: ROAD_HALF_WIDTH,
+          yOffset: 0.03,
+        },
+        {
+          samples: CIRCUIT_PIT_SAMPLES,
+          closed: false,
+          halfWidth: CIRCUIT_PIT_HALF_WIDTH,
+          yOffset: 0.02,
+        },
+      ],
+      2.6,
+    );
+    const slPos = southLinkGeo.attributes.position;
+    if (slPos) {
+      const roadColor = new THREE.Color('#626972');
+      const tarmacColor = new THREE.Color('#3c424a');
+      const vColor = new THREE.Color();
+      const colors = new Float32Array(slPos.count * 3);
+      for (let i = 0; i < slPos.count; i++) {
+        const vz = slPos.getZ(i);
+        const blend = smoothstep(-90, -112, vz);
+        vColor.copy(roadColor).lerp(tarmacColor, blend);
+        colors[i * 3] = vColor.r;
+        colors[i * 3 + 1] = vColor.g;
+        colors[i * 3 + 2] = vColor.b;
+      }
+      southLinkGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    }
+    roadGeos.push(southLinkGeo);
     addMergedMesh(group, roadGeos, roadMat, false);
 
     const exitStartSkipSq = (CIRCUIT_HALF_WIDTH + 1.2) ** 2;
@@ -380,6 +425,17 @@ export const circuitRegion: RegionDefinition = {
     const curbGeos: THREE.BufferGeometry[] = [];
     for (const side of [-1, 1] as const) {
       curbGeos.push(
+        createCurbGeometry(
+          southLinkTrimmed,
+          false,
+          ROAD_HALF_WIDTH,
+          side,
+          0.01,
+          (a, b) =>
+            isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, LAKEFRONT_LOOP_SAMPLES, ROAD_HALF_WIDTH + 0.3) ||
+            isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, CIRCUIT_PIT_SAMPLES, CIRCUIT_PIT_HALF_WIDTH + 0.5) ||
+            isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, CIRCUIT_LOOP_SAMPLES, CIRCUIT_HALF_WIDTH + 0.5),
+        ),
         createCurbGeometry(
           CIRCUIT_PADDOCK_PASS_SAMPLES,
           false,
@@ -428,6 +484,11 @@ export const circuitRegion: RegionDefinition = {
 
     const trackSkipDistSq = (CIRCUIT_HALF_WIDTH + 2.2) ** 2;
     const dashMatrices: THREE.Matrix4[] = [];
+    collectDashedLineMatrices(dashMatrices, southLinkTrimmed, false, {
+      skipSample: (mx, mz) =>
+        minDistSqToSamples(LAKEFRONT_LOOP_SAMPLES, mx, mz) < (ROAD_HALF_WIDTH + 0.8) ** 2 ||
+        minDistSqToSamples(CIRCUIT_PIT_SAMPLES, mx, mz) < (CIRCUIT_PIT_HALF_WIDTH + 1.2) ** 2,
+    });
     collectDashedLineMatrices(dashMatrices, CIRCUIT_PADDOCK_PASS_SAMPLES, false, {
       skipSample: (mx, mz) =>
         mz > -154 || minDistSqToSamples(startStraightSpan, mx, mz) < trackSkipDistSq,
