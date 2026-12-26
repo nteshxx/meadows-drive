@@ -14,6 +14,7 @@ import {
   conformBranchRibbonToParents,
   createCurbGeometry,
   createRibbonGeometry,
+  isCurbInsideRoad,
   minDistSqToSamples,
   trimBranchSamples,
 } from '../../shared/roadBuilder';
@@ -29,6 +30,8 @@ import {
   getTerrainHeight,
   PLAYABLE_RADIUS,
   ROAD_HALF_WIDTH,
+  SNOW_MEADOWS_ROUNDABOUT,
+  SNOW_MEADOWS_ROUNDABOUT_SAMPLES,
   WATER_LEVEL,
 } from '../../terrainMath';
 import type { RegionDefinition } from '../types';
@@ -598,6 +601,68 @@ function buildReeds(group: THREE.Group): void {
   if (mesh) group.add(mesh);
 }
 
+/** Floating lotus lily-pads & blossoms along the delta stream + dock lantern finials. */
+function buildWaterLotus(group: THREE.Group): void {
+  const rand = createSeededRandom(9407);
+  const padMats: THREE.Matrix4[] = [];
+  const bloomMats: THREE.Matrix4[] = [];
+  const bloomCols: THREE.Color[] = [];
+  const dummy = new THREE.Object3D();
+  const pink = new THREE.Color('#f78fb3');
+  const ivory = new THREE.Color('#fff5e6');
+  let guard = 0;
+
+  while (padMats.length < 95 && guard < 1500) {
+    guard++;
+    const z = 175 + rand() * 215;
+    const center = -196 + 14 * Math.sin(z * 0.026);
+    const half = 11 + 2.4 * Math.sin(z * 0.04);
+    const x = center + (rand() - 0.5) * half * 1.45;
+    if (Math.hypot(x, z) > PLAYABLE_RADIUS - 10) continue;
+    const road = getRoadProximity(x, z);
+    if (road.distance < road.halfWidth + 4.5) continue;
+    if (getTerrainHeight(x, z) > WATER_LEVEL - 0.15) continue;
+
+    const s = 0.7 + rand() * 0.7;
+    dummy.position.set(x, WATER_LEVEL + 0.03, z);
+    dummy.rotation.set(0, rand() * Math.PI * 2, 0);
+    dummy.scale.set(s, 1, s);
+    dummy.updateMatrix();
+    padMats.push(dummy.matrix.clone());
+
+    if (rand() < 0.42) {
+      dummy.position.set(x, WATER_LEVEL + 0.1, z);
+      dummy.scale.set(s * 0.75, s * 0.75, s * 0.75);
+      dummy.updateMatrix();
+      bloomMats.push(dummy.matrix.clone());
+      bloomCols.push(rand() < 0.65 ? pink : ivory);
+    }
+  }
+
+  const padGeo = new THREE.CylinderGeometry(0.46, 0.48, 0.04, 7);
+  const padMat = new THREE.MeshStandardMaterial({
+    color: '#3f964e',
+    roughness: 0.85,
+    flatShading: true,
+  });
+  const pads = buildInstancedMesh(padGeo, padMat, padMats, undefined, false, true);
+  if (pads) {
+    pads.name = 'DeltaLotusPads';
+    group.add(pads);
+  }
+
+  const bloomGeo = new THREE.ConeGeometry(0.18, 0.24, 5);
+  const bloomMat = new THREE.MeshStandardMaterial({
+    roughness: 0.6,
+    flatShading: true,
+  });
+  const blooms = buildInstancedMesh(bloomGeo, bloomMat, bloomMats, bloomCols, false, false);
+  if (blooms) {
+    blooms.name = 'DeltaLotusBlooms';
+    group.add(blooms);
+  }
+}
+
 interface BoatRig {
   update: (elapsed: number, carX: number, carZ: number, reducedMotion: boolean) => void;
 }
@@ -745,13 +810,29 @@ export const deltaRegion: RegionDefinition = {
     entryMesh.receiveShadow = true;
     group.add(entryMesh);
 
-    const snowLinkGeo = createRibbonGeometry(
+    const snowLinkSamples = trimBranchSamples(
       DELTA_SNOW_LINK_SAMPLES,
-      false,
-      -ROAD_HALF_WIDTH,
       ROAD_HALF_WIDTH,
-      0.03,
-      4,
+      SNOW_MEADOWS_ROUNDABOUT_SAMPLES,
+    );
+    const snowLinkGeo = conformBranchRibbonToParents(
+      createRibbonGeometry(
+        snowLinkSamples,
+        false,
+        -ROAD_HALF_WIDTH,
+        ROAD_HALF_WIDTH,
+        0.03,
+        4,
+      ),
+      [
+        {
+          samples: SNOW_MEADOWS_ROUNDABOUT_SAMPLES,
+          closed: true,
+          halfWidth: SNOW_MEADOWS_ROUNDABOUT.halfWidth,
+          yOffset: 0.032,
+        },
+      ] satisfies BranchParentSpec[],
+      2.6,
     );
     const linkPos = snowLinkGeo.attributes.position;
     if (linkPos) {
@@ -788,12 +869,24 @@ export const deltaRegion: RegionDefinition = {
     for (const side of [-1, 1] as const) {
       curbGeos.push(
         createCurbGeometry(
-          DELTA_SNOW_LINK_SAMPLES,
+          snowLinkSamples,
           false,
-          side * ROAD_HALF_WIDTH,
+          ROAD_HALF_WIDTH,
           side,
           0.015,
-          (a, b) => a.isBridge || b.isBridge || a.z > 205 || b.z > 205,
+          (a, b) =>
+            a.isBridge ||
+            b.isBridge ||
+            a.z > 205 ||
+            b.z > 205 ||
+            isCurbInsideRoad(
+              a,
+              b,
+              side,
+              ROAD_HALF_WIDTH,
+              SNOW_MEADOWS_ROUNDABOUT_SAMPLES,
+              SNOW_MEADOWS_ROUNDABOUT.halfWidth,
+            ),
         ),
       );
     }
@@ -832,9 +925,12 @@ export const deltaRegion: RegionDefinition = {
     }
 
     const dashMatrices: THREE.Matrix4[] = [];
-    collectDashedLineMatrices(dashMatrices, DELTA_SNOW_LINK_SAMPLES, false, {
+    const snowRoundaboutEdgeSq = (SNOW_MEADOWS_ROUNDABOUT.halfWidth + 0.8) ** 2;
+    collectDashedLineMatrices(dashMatrices, snowLinkSamples, false, {
       spacing: 5.4,
       yOffset: 0.032,
+      skipSample: (mx, mz) =>
+        minDistSqToSamples(SNOW_MEADOWS_ROUNDABOUT_SAMPLES, mx, mz) < snowRoundaboutEdgeSq,
     });
     const roundaboutEdgeSq = (COASTAL_ROUNDABOUT.halfWidth + 0.8) ** 2;
     collectDashedLineMatrices(dashMatrices, entryTrimmed, false, {
@@ -889,6 +985,7 @@ export const deltaRegion: RegionDefinition = {
     buildSailRock(group, colliders);
     buildPaddies(group, colliders);
     buildReeds(group);
+    buildWaterLotus(group);
     const boats = buildBoats(group);
 
     scene.add(group);

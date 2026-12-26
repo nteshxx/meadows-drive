@@ -183,6 +183,8 @@ export function buildRocks(
     rockMat,
     matrices,
     colors,
+    false,
+    true,
   );
   if (rockMesh) parent.add(rockMesh);
   return colliders;
@@ -217,6 +219,9 @@ export function buildDriftwoodLogs(
     new THREE.CylinderGeometry(0.75, 1.0, 1, 6),
     woodMat,
     matrices,
+    undefined,
+    false,
+    true,
   );
   if (logMesh) parent.add(logMesh);
   return colliders;

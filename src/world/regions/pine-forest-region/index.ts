@@ -20,10 +20,12 @@ import {
 } from '../../shared/roadBuilder';
 import {
   CANYON_LANDMARKS,
+  CANYON_LOOP_SAMPLES,
   createSeededRandom,
   getRoadProximity,
   getTerrainHeight,
   isNearPineRangerTrail,
+  PINE_CANYON_LINK_SAMPLES,
   PINE_FOREST_ROAD_SAMPLES,
   ROAD_HALF_WIDTH,
   SNOW_LOOP_SAMPLES,
@@ -115,6 +117,43 @@ export const pineForestRegion: RegionDefinition = {
 
     const roadGeos: THREE.BufferGeometry[] = [roadGeo];
 
+    const pineCanyonSamples = trimBranchSamples(
+      PINE_CANYON_LINK_SAMPLES,
+      ROAD_HALF_WIDTH,
+      PINE_FOREST_ROAD_SAMPLES,
+      CANYON_LOOP_SAMPLES,
+    );
+    const linkGeo = conformBranchRibbonToParents(
+      createRibbonGeometry(pineCanyonSamples, false, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, 0.026, 4),
+      [
+        {
+          samples: PINE_FOREST_ROAD_SAMPLES,
+          closed: false,
+          halfWidth: ROAD_HALF_WIDTH,
+          yOffset: 0.03,
+        },
+        {
+          samples: CANYON_LOOP_SAMPLES,
+          closed: false,
+          halfWidth: ROAD_HALF_WIDTH,
+          yOffset: 0.03,
+        },
+      ] satisfies BranchParentSpec[],
+      2.6,
+    );
+    const lPos = linkGeo.attributes.position;
+    if (lPos) {
+      const roadColor = new THREE.Color('#737980');
+      const cols = new Float32Array(lPos.count * 3);
+      for (let i = 0; i < lPos.count; i++) {
+        cols[i * 3] = roadColor.r;
+        cols[i * 3 + 1] = roadColor.g;
+        cols[i * 3 + 2] = roadColor.b;
+      }
+      linkGeo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    }
+    roadGeos.push(linkGeo);
+
     const snowEdgeDistSq = (ROAD_HALF_WIDTH + 0.6) ** 2;
     const skipPineRoadCurb =
       (side: -1 | 1) =>
@@ -122,16 +161,35 @@ export const pineForestRegion: RegionDefinition = {
         a: { x: number; z: number; tx: number; tz: number; y: number; isBridge: boolean },
         b: { x: number; z: number; tx: number; tz: number; y: number; isBridge: boolean },
       ) =>
-        isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, SNOW_LOOP_SAMPLES, ROAD_HALF_WIDTH);
+        isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, SNOW_LOOP_SAMPLES, ROAD_HALF_WIDTH) ||
+        isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, PINE_CANYON_LINK_SAMPLES, ROAD_HALF_WIDTH + 0.3);
+
+    const skipLinkCurb =
+      (side: -1 | 1) =>
+      (
+        a: { x: number; z: number; tx: number; tz: number; y: number; isBridge: boolean },
+        b: { x: number; z: number; tx: number; tz: number; y: number; isBridge: boolean },
+      ) =>
+        isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, PINE_FOREST_ROAD_SAMPLES, ROAD_HALF_WIDTH + 0.3) ||
+        isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, CANYON_LOOP_SAMPLES, ROAD_HALF_WIDTH + 0.3);
 
     const curbGeos: THREE.BufferGeometry[] = [
       createCurbGeometry(pineForestSamples, false, ROAD_HALF_WIDTH, 1, 0.01, skipPineRoadCurb(1)),
       createCurbGeometry(pineForestSamples, false, ROAD_HALF_WIDTH, -1, 0.01, skipPineRoadCurb(-1)),
+      createCurbGeometry(pineCanyonSamples, false, ROAD_HALF_WIDTH, 1, 0.01, skipLinkCurb(1)),
+      createCurbGeometry(pineCanyonSamples, false, ROAD_HALF_WIDTH, -1, 0.01, skipLinkCurb(-1)),
     ];
 
     const dashMatrices: THREE.Matrix4[] = [];
     collectDashedLineMatrices(dashMatrices, pineForestSamples, false, {
-      skipSample: (mx, mz) => minDistSqToSamples(SNOW_LOOP_SAMPLES, mx, mz) < snowEdgeDistSq,
+      skipSample: (mx, mz) =>
+        minDistSqToSamples(SNOW_LOOP_SAMPLES, mx, mz) < snowEdgeDistSq ||
+        minDistSqToSamples(PINE_CANYON_LINK_SAMPLES, mx, mz) < (ROAD_HALF_WIDTH + 0.8) ** 2,
+    });
+    collectDashedLineMatrices(dashMatrices, pineCanyonSamples, false, {
+      skipSample: (mx, mz) =>
+        minDistSqToSamples(PINE_FOREST_ROAD_SAMPLES, mx, mz) < (ROAD_HALF_WIDTH + 0.8) ** 2 ||
+        minDistSqToSamples(CANYON_LOOP_SAMPLES, mx, mz) < (ROAD_HALF_WIDTH + 0.8) ** 2,
     });
 
     addMergedMesh(group, roadGeos, roadMat, false);
@@ -147,18 +205,7 @@ export const pineForestRegion: RegionDefinition = {
     const snowPinePlacements: PropPlacement[] = [];
 
     const isNearCanyonLandmark = (x: number, z: number): boolean => {
-      const { outpost, riverbedFrom, riverbedTo } = CANYON_LANDMARKS;
-      if (Math.hypot(x - outpost.x, z - outpost.z) < 20) return true;
-      const dx = riverbedTo[0] - riverbedFrom[0];
-      const dz = riverbedTo[1] - riverbedFrom[1];
-      const lenSq = dx * dx + dz * dz || 1;
-      const u = Math.max(
-        0,
-        Math.min(1, ((x - riverbedFrom[0]) * dx + (z - riverbedFrom[1]) * dz) / lenSq),
-      );
-      const px = riverbedFrom[0] + dx * u;
-      const pz = riverbedFrom[1] + dz * u;
-      return Math.hypot(x - px, z - pz) < 6.8;
+      return Math.hypot(x - CANYON_LANDMARKS.outpost.x, z - CANYON_LANDMARKS.outpost.z) < 20;
     };
 
     const tryAddPine = (
@@ -177,7 +224,7 @@ export const pineForestRegion: RegionDefinition = {
       if (isNearPineRangerTrail(x, z, 4.0)) return false;
 
       const y = getTerrainHeight(x, z);
-      if (y < WATER_LEVEL + 0.5 || y > 11.5) return false;
+      if (y < WATER_LEVEL + 0.95 || y > 11.5) return false;
 
       for (const list of [pinePlacements, canyonBlendPines, snowPinePlacements]) {
         for (const p of list) {

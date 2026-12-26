@@ -52,6 +52,7 @@ export interface CarRig {
   setCockpitView: (enabled: boolean) => void;
   setDashboardSpeed: (speedRatio: number, nightStrength: number) => void;
   setHeadlights: (strength: number, steerAngle: number) => void;
+  setContactShadow: (opacity: number) => void;
   cockpitEyeY: number;
   contactShadow: THREE.Mesh;
   brakeMaterial: THREE.MeshStandardMaterial;
@@ -224,7 +225,7 @@ function createLoftedMesh(
   geo.computeVertexNormals();
   const mesh = new THREE.Mesh(geo, material);
   mesh.name = 'Body shell';
-  mesh.castShadow = true;
+  mesh.castShadow = false;
   mesh.receiveShadow = true;
   return mesh;
 }
@@ -371,7 +372,7 @@ function addBox(
   y: number,
   z: number,
   mat: THREE.Material,
-  castShadow = true,
+  castShadow = false,
   rx = 0,
   ry = 0,
   rz = 0,
@@ -641,7 +642,7 @@ function addWheelWellsAndArches(
     for (const sz of [-1, 1] as const) {
       const arch = new THREE.Mesh(archGeo, archMat);
       arch.position.set(sx * archX, centerY, sz * wheelZ);
-      arch.castShadow = true;
+      arch.castShadow = false;
       arch.receiveShadow = true;
       bodyGroup.add(arch);
 
@@ -1262,13 +1263,13 @@ function buildOffroad4x4(
 
 /** Soft ambient occlusion under the chassis and tires, independent of the sun direction. */
 function underbodyShadow(root: THREE.Group) {
-  const ground = new THREE.PlaneGeometry(2.92, 5.15, 24, 28).rotateX(-Math.PI / 2);
+  const ground = new THREE.PlaneGeometry(2.86, 5.05, 14, 18).rotateX(-Math.PI / 2);
   const v = ground.getAttribute('position');
   const colors = new THREE.BufferAttribute(new Float32Array(v.count * 4), 4);
   for (let i = 0; i < v.count; i++) {
     const x = Math.abs(v.getX(i)),
       z = Math.abs(v.getZ(i));
-    const chassis = 1 - THREE.MathUtils.smoothstep((x / 1.43) ** 4 + (z / 2.56) ** 4, 0.04, 1);
+    const chassis = 1 - THREE.MathUtils.smoothstep((x / 1.43) ** 4 + (z / 2.52) ** 4, 0.04, 1);
     const tire =
       1 - THREE.MathUtils.smoothstep(((x - 0.89) / 0.34) ** 2 + ((z - 1.26) / 0.45) ** 2, 0, 1);
     colors.setXYZW(i, 0.007, 0.012, 0.024, 0.38 * chassis + 0.43 * tire);
@@ -1281,11 +1282,14 @@ function underbodyShadow(root: THREE.Group) {
       transparent: true,
       depthWrite: false,
       toneMapped: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -5,
+      polygonOffsetUnits: -5,
     }),
   );
   mesh.name = 'Contact shadow';
-  mesh.position.y = 0.067;
-  mesh.renderOrder = -1;
+  mesh.position.y = 0.071;
+  mesh.renderOrder = 1;
   root.add(mesh);
   return mesh;
 }
@@ -1322,7 +1326,6 @@ export function createCar(scene: THREE.Scene, modelId: CarModelId = 'sport-coupe
   const makeHeadlamp = (side: -1 | 1) => {
     const light = new THREE.SpotLight('#fff4d6', 0, 82, 0.33, 0.95, 1.18);
     light.castShadow = false;
-    light.visible = false;
     light.position.set(side * lampSpec.x, lampSpec.y, lampSpec.z);
     light.target.position.set(side * lampSpec.x * 0.68, -0.14, lampSpec.z - 28);
     bodyGroup.add(light, light.target);
@@ -1330,13 +1333,15 @@ export function createCar(scene: THREE.Scene, modelId: CarModelId = 'sport-coupe
   };
   const leftBeam = makeHeadlamp(-1);
   const rightBeam = makeHeadlamp(1);
+  const contactShadow = underbodyShadow(root);
+  const contactShadowMat = contactShadow.material as THREE.MeshBasicMaterial;
 
   scene.add(root);
 
   return {
     root,
     bodyGroup,
-    contactShadow: underbodyShadow(root),
+    contactShadow,
     frontLeftPivot,
     frontRightPivot,
     wheels,
@@ -1353,8 +1358,6 @@ export function createCar(scene: THREE.Scene, modelId: CarModelId = 'sport-coupe
       const active = clamped > 0.01;
       const intensity = 128 * clamped;
       const steerOffsetX = -Math.sin(steerAngle * 0.22) * 28;
-      leftBeam.visible = active;
-      rightBeam.visible = active;
       leftBeam.intensity = intensity;
       rightBeam.intensity = intensity;
       if (active) {
@@ -1362,6 +1365,10 @@ export function createCar(scene: THREE.Scene, modelId: CarModelId = 'sport-coupe
         rightBeam.target.position.x = lampSpec.x * 0.68 + steerOffsetX;
       }
       mats.headlight.emissiveIntensity = 0.85 + 1.55 * clamped;
+    },
+    setContactShadow(opacity: number) {
+      const clamped = Math.max(0, Math.min(1, opacity));
+      contactShadowMat.opacity = clamped;
     },
     cockpitEyeY: 1.095 + interior.rise,
     brakeMaterial: mats.brake,

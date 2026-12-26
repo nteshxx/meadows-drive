@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { CircleCollider } from '../../../types/world';
+import { getMasonryDetailTexture, getNanoPlasterTexture } from '../../shared/detailTextures';
 import type { PropPlacement } from '../../shared/foliageFactory';
 import { addMergedMesh, pushTransformedGeometry } from '../../shared/geometryMerge';
 import { ROAD_BASE_Y } from '../../terrainMath';
@@ -28,7 +29,7 @@ export interface BungalowsBuildResult {
   palmPlacements: PropPlacement[];
 }
 
-const BASE_LOT_SCALE = 1.5;
+const BASE_LOT_SCALE = 1.32;
 
 interface MaterialBuckets {
   stuccoCream: THREE.BufferGeometry[];
@@ -112,6 +113,7 @@ export function buildBungalowEstates(
   unitGable.computeVertexNormals();
 
   const shrubGeo = new THREE.IcosahedronGeometry(0.5, 0);
+  const cypressGeo = new THREE.ConeGeometry(0.45, 2.2, 6);
   const umbrellaGeo = new THREE.ConeGeometry(0.85, 0.35, 6);
 
   const rootMat = new THREE.Matrix4();
@@ -220,15 +222,19 @@ export function buildBungalowEstates(
   };
 
   const addPool = (lx: number, lz: number, pw: number, pd: number, withUmbrella = false): void => {
-    pushBox(b.whiteWall, lx, 0.08, lz, pw + 0.55, 0.14, pd + 0.55);
-    pushBox(b.poolWater, lx, 0.13, lz, pw, 0.08, pd);
-    // Pool entry steps on corner
-    pushBox(b.whiteWall, lx - pw * 0.38, 0.11, lz - pd * 0.32, 0.65, 0.08, 0.65);
-    // Two sun loungers + side table
+    pushBox(b.patioStone, lx, 0.08, lz, pw + 0.72, 0.14, pd + 0.72);
+    pushBox(b.tealTrim, lx, 0.11, lz, pw + 0.22, 0.12, pd + 0.22);
+    pushBox(b.poolWater, lx, 0.135, lz, pw, 0.08, pd);
+    // Pool entry steps & underwater tile ledge
+    pushBox(b.whiteWall, lx - pw * 0.38, 0.115, lz - pd * 0.32, 0.65, 0.08, 0.65);
+    pushBox(b.whiteWall, lx + pw * 0.4, 0.1, lz, 0.12, 0.06, pd * 0.65);
+    // Two sun loungers + side table + glowing pool-edge bollard lamp
     for (const dx of [-pw * 0.28, pw * 0.28]) {
       pushBox(b.whiteWall, lx + dx, 0.2, lz + pd * 0.5 + 0.82, 0.64, 0.14, 1.38);
       pushBox(b.whiteWall, lx + dx, 0.32, lz + pd * 0.5 + 1.32, 0.62, 0.18, 0.35, -0.35, 0, 0);
     }
+    pushBox(b.darkTrim, lx - pw * 0.5 - 0.5, 0.32, lz + pd * 0.5 + 0.35, 0.16, 0.52, 0.16);
+    pushBox(b.glass, lx - pw * 0.5 - 0.5, 0.64, lz + pd * 0.5 + 0.35, 0.18, 0.14, 0.18);
     if (withUmbrella) {
       pushBox(b.darkTrim, lx, 0.75, lz + pd * 0.5 + 0.9, 0.07, 1.35, 0.07);
       pushGeo(b.whiteWall, umbrellaGeo, lx, 1.48, lz + pd * 0.5 + 0.9, 1.0, 1.0, 1.0);
@@ -283,29 +289,42 @@ export function buildBungalowEstates(
         pushBox(b.patioStone, -3.6, 0.04, 4.4, 3.4, 0.05, 5.4);
         pushBox(b.terracottaPatio, 1.5, 0.05, 1.8, 7.6, 0.06, 6.2);
 
-        // Two-story Mediterranean main wing + raised 2.5-story corner belvedere tower
+        // Two-story Mediterranean main wing + stacked-stone plinth & belvedere cornice
+        pushBox(b.stackedStone, -0.6, 0.22, -3.8, 8.9, 0.44, 4.5);
         pushBox(b.stuccoCream, -0.6, 2.05, -3.8, 8.6, 4.1, 4.2);
-        pushGeo(b.terracottaRoof, hipRoofGeo, -0.6, 4.1, -3.8, 9.3, 1.55, 4.9);
+        pushBox(b.stuccoCream, -0.6, 4.08, -3.8, 8.95, 0.16, 4.55);
+        pushGeo(b.terracottaRoof, hipRoofGeo, -0.6, 4.15, -3.8, 9.3, 1.55, 4.9);
         pushBox(b.stuccoCream, -3.2, 2.7, -4.1, 2.8, 5.4, 2.8);
-        pushGeo(b.terracottaRoof, hipRoofGeo, -3.2, 5.4, -4.1, 3.4, 1.25, 3.4);
+        pushBox(b.stuccoCream, -3.2, 5.38, -4.1, 3.05, 0.16, 3.05);
+        pushGeo(b.terracottaRoof, hipRoofGeo, -3.2, 5.45, -4.1, 3.4, 1.25, 3.4);
 
-        // East courtyard wing & west garage wing
+        // East courtyard wing & west garage wing with slatted cedar door panels
         pushBox(b.stuccoCream, 4.0, 1.6, -0.6, 3.4, 3.2, 4.8);
         pushGeo(b.terracottaRoof, hipRoofGeo, 4.0, 3.2, -0.6, 4.1, 1.2, 5.4);
         pushBox(b.stuccoCream, -4.2, 1.2, -0.4, 3.1, 2.4, 3.6);
         pushGeo(b.terracottaRoof, hipRoofGeo, -4.2, 2.4, -0.4, 3.7, 0.95, 4.2);
         pushBox(b.cedarTan, -4.2, 0.95, 1.42, 2.0, 1.75, 0.12);
+        for (const gy of [0.55, 0.95, 1.35]) {
+          pushBox(b.darkTrim, -4.2, gy, 1.49, 1.9, 0.05, 0.04);
+        }
 
-        // Shaded arcade colonnade pillars & upper balcony with wrought-iron rail
+        // Shaded arcade colonnade pillars, cornice molding & recessed arched window mullions
         pushBox(b.stuccoCream, 0.4, 2.15, -1.2, 6.2, 0.18, 1.1);
         pushBox(b.darkTrim, 0.4, 2.56, -0.68, 6.2, 0.62, 0.06);
         for (const cx of [-2.4, -0.5, 1.4, 3.3]) {
-          pushBox(b.stuccoCream, cx, 1.05, -0.75, 0.28, 2.1, 0.28);
+          pushBox(b.stackedStone, cx, 0.25, -0.75, 0.42, 0.46, 0.42);
+          pushBox(b.stuccoCream, cx, 1.1, -0.75, 0.28, 1.9, 0.28);
           pushBox(b.glass, cx - 0.6, 1.15, -1.68, 0.85, 1.55, 0.1);
+          pushBox(b.darkTrim, cx - 0.6, 1.15, -1.62, 0.08, 1.55, 0.06);
           pushBox(b.glass, cx - 0.6, 3.05, -1.68, 0.85, 1.15, 0.1);
         }
-        // Chimney + patio dining table & 4 chairs
-        pushBox(b.stuccoCream, 1.6, 4.4, -4.4, 0.6, 1.45, 0.6);
+        // Chimney + stone cap + garden cypress planters + patio dining table & chairs
+        pushBox(b.stackedStone, 1.6, 4.4, -4.4, 0.64, 1.45, 0.64);
+        pushBox(b.patioStone, 1.6, 5.15, -4.4, 0.82, 0.14, 0.82);
+        for (const sx of [-5.2, 5.2]) {
+          pushBox(b.stackedStone, sx, 0.28, 3.8, 0.9, 0.48, 0.9);
+          pushGeo(b.hedgeGreen, cypressGeo, sx, 1.55, 3.8, 0.85, 1.0, 0.85);
+        }
         pushBox(b.woodDeck, 3.4, 0.52, 2.6, 1.1, 0.08, 1.1);
         pushBox(b.darkTrim, 3.4, 0.28, 2.6, 0.18, 0.48, 0.18);
         for (const [dx, dz] of [
@@ -329,24 +348,45 @@ export function buildBungalowEstates(
         pushBox(b.concreteGray, 3.8, 0.04, 4.5, 3.3, 0.05, 5.2);
         pushBox(b.patioStone, -1.0, 0.05, 2.2, 8.2, 0.06, 5.8);
 
-        // 3-tier cantilevered white & glass Modern Estate
+        // 3-tier cantilevered white, stacked-stone & cedar-soffit Modern Estate
+        pushBox(b.stackedStone, -3.5, 1.4, -3.5, 1.6, 2.8, 4.9);
+        pushBox(b.stackedStone, -3.5, 3.6, -3.6, 1.35, 4.4, 1.45);
+        pushBox(b.patioStone, -3.5, 5.85, -3.6, 1.55, 0.14, 1.65);
         pushBox(b.whiteWall, 0.4, 1.35, -3.5, 9.6, 2.7, 4.6);
+        // Cantilevered lower fascia + cedar soffit overhang
+        pushBox(b.darkTrim, 0.4, 2.72, -3.1, 10.6, 0.18, 5.8);
+        pushBox(b.cedarTan, 0.4, 2.61, -3.1, 10.35, 0.08, 5.55);
         pushBox(b.glass, 0.4, 1.35, -1.16, 7.6, 2.0, 0.12);
-        // White mullions on curtain wall
+        // Dark steel curtain wall mullions & horizontal transom
+        pushBox(b.darkTrim, 0.4, 1.75, -1.08, 7.6, 0.09, 0.14);
         for (const mx of [-2.4, 0.0, 2.4]) {
-          pushBox(b.whiteWall, mx, 1.35, -1.12, 0.16, 2.4, 0.16);
+          pushBox(b.darkTrim, mx, 1.35, -1.08, 0.14, 2.3, 0.16);
         }
-        // 2nd story cantilevered box + right terrace deck
+        // 2nd story cantilevered box with cedar soffit + right terrace deck & balustrade posts
         pushBox(b.whiteWall, -1.5, 3.6, -3.6, 6.2, 2.0, 4.2);
+        pushBox(b.darkTrim, -1.5, 4.65, -3.4, 7.1, 0.2, 5.0);
+        pushBox(b.cedarTan, -1.5, 4.53, -3.4, 6.85, 0.08, 4.75);
         pushBox(b.glass, -1.5, 3.6, -1.46, 5.2, 1.5, 0.12);
+        pushBox(b.darkTrim, -1.5, 3.6, -1.39, 0.12, 1.5, 0.1);
         pushBox(b.woodDeck, 3.2, 2.8, -3.5, 3.4, 0.14, 4.1);
         pushBox(b.glass, 3.2, 3.25, -1.5, 3.2, 0.72, 0.08);
+        for (const rx of [1.65, 3.2, 4.75]) {
+          pushBox(b.darkTrim, rx, 3.25, -1.48, 0.08, 0.76, 0.1);
+        }
         pushBox(b.whiteWall, 3.2, 3.12, -3.4, 0.85, 0.25, 1.45);
-        // 3rd story penthouse rooftop pavilion
+        // 3rd story penthouse rooftop pavilion + overhang + cypress planter trio
         pushBox(b.whiteWall, -1.2, 5.25, -4.0, 4.2, 1.35, 3.0);
+        pushBox(b.darkTrim, -1.2, 5.96, -3.9, 5.0, 0.16, 3.8);
         pushBox(b.glass, -1.2, 5.25, -2.46, 3.4, 0.95, 0.1);
-        // Garage door
+        // Garage door with sleek horizontal panel ribs & driveway stepping stones
         pushBox(b.charcoalWall, 3.8, 0.98, -1.15, 2.3, 1.8, 0.14);
+        for (const gy of [0.55, 0.98, 1.4]) {
+          pushBox(b.darkTrim, 3.8, gy, -1.07, 2.25, 0.05, 0.05);
+        }
+        for (const sx of [-5.5, -4.3]) {
+          pushBox(b.stackedStone, sx, 0.24, 2.6, 0.85, 0.44, 0.85);
+          pushGeo(b.hedgeGreen, cypressGeo, sx, 1.45, 2.6, 0.8, 0.95, 0.8);
+        }
 
         // Slatted poolside lounge pergola
         for (const px of [-4.7, -2.7]) {
@@ -391,7 +431,13 @@ export function buildBungalowEstates(
           pushBox(b.whiteWall, px, 1.15, 3.3, 0.16, 2.1, 0.16);
         }
         pushBox(b.glass, 2.1, 1.4, 2.34, 2.8, 1.0, 0.1);
+        pushBox(b.darkTrim, 0.55, 1.4, 2.36, 0.36, 1.02, 0.08);
+        pushBox(b.darkTrim, 3.65, 1.4, 2.36, 0.36, 1.02, 0.08);
         pushBox(b.stackedStone, 1.4, 3.15, -0.5, 0.68, 1.45, 0.68);
+        pushBox(b.patioStone, 1.4, 3.92, -0.5, 0.86, 0.12, 0.86);
+        for (const pz of [4.2, 5.4]) {
+          pushBox(b.patioStone, 1.4, 0.05, pz, 1.25, 0.06, 0.72);
+        }
 
         // Backyard pool + fenced sports court with basketball hoop
         addPool(-2.8, -4.3, 4.0, 2.4, false);
@@ -490,7 +536,11 @@ export function buildBungalowEstates(
   hipRoofGeo.dispose();
   unitGable.dispose();
   shrubGeo.dispose();
+  cypressGeo.dispose();
   umbrellaGeo.dispose();
+
+  const plasterMap = getNanoPlasterTexture();
+  const masonryMap = getMasonryDetailTexture();
 
   const emit = (
     geos: THREE.BufferGeometry[],
@@ -499,6 +549,8 @@ export function buildBungalowEstates(
     metalness = 0.03,
     castShadow = true,
     emissive?: string,
+    map?: THREE.Texture,
+    emissiveIntensity = 0.28,
   ): void => {
     if (geos.length === 0) return;
     const mat = new THREE.MeshStandardMaterial({
@@ -506,31 +558,32 @@ export function buildBungalowEstates(
       roughness,
       metalness,
       flatShading: true,
-      ...(emissive ? { emissive, emissiveIntensity: 0.22 } : {}),
+      ...(map ? { map } : {}),
+      ...(emissive ? { emissive, emissiveIntensity } : {}),
     });
-    addMergedMesh(parent, geos, mat, castShadow, true);
+    addMergedMesh(parent, geos, mat, castShadow, true, Boolean(map), map ? 0.25 : undefined);
   };
 
   emit(b.lawnGreen, '#5cb554', 0.95, 0, false);
   emit(b.sandLot, '#e8d094', 0.95, 0, false);
-  emit(b.patioStone, '#cdb99f', 0.9, 0.02, false);
-  emit(b.terracottaPatio, '#c77f59', 0.9, 0.02, false);
-  emit(b.concreteGray, '#c4c9cf', 0.88, 0.04, true);
-  emit(b.stackedStone, '#8d8376', 0.94, 0.02, true);
-  emit(b.woodDeck, '#966b43', 0.9, 0.02, true);
+  emit(b.patioStone, '#cdb99f', 0.9, 0.02, false, undefined, masonryMap);
+  emit(b.terracottaPatio, '#c77f59', 0.9, 0.02, false, undefined, plasterMap);
+  emit(b.concreteGray, '#c4c9cf', 0.88, 0.04, true, undefined, plasterMap);
+  emit(b.stackedStone, '#8d8376', 0.94, 0.02, true, undefined, masonryMap);
+  emit(b.woodDeck, '#966b43', 0.9, 0.02, true, undefined, plasterMap);
   emit(b.tennisGreen, '#3a7a56', 0.9, 0, false);
   emit(b.whiteLine, '#f4f6f8', 0.8, 0, false);
   emit(b.poolWater, '#49bce3', 0.22, 0.15, false);
   emit(b.hedgeGreen, '#3e8f42', 0.9, 0, true);
-  emit(b.stuccoCream, '#f0e4cd', 0.88, 0.02, true);
-  emit(b.whiteWall, '#f4f6f8', 0.82, 0.04, true);
-  emit(b.charcoalWall, '#313740', 0.8, 0.08, true);
-  emit(b.cedarTan, '#b5936c', 0.9, 0.02, true);
-  emit(b.terracottaRoof, '#c76140', 0.84, 0.02, true);
-  emit(b.brownShingle, '#625045', 0.88, 0.02, true);
+  emit(b.stuccoCream, '#f0e4cd', 0.88, 0.02, true, undefined, plasterMap);
+  emit(b.whiteWall, '#f4f6f8', 0.82, 0.04, true, undefined, plasterMap);
+  emit(b.charcoalWall, '#313740', 0.8, 0.08, true, undefined, plasterMap);
+  emit(b.cedarTan, '#b5936c', 0.9, 0.02, true, undefined, plasterMap);
+  emit(b.terracottaRoof, '#c76140', 0.84, 0.02, true, undefined, masonryMap);
+  emit(b.brownShingle, '#625045', 0.88, 0.02, true, undefined, masonryMap);
   emit(b.tealTrim, '#42a3a6', 0.78, 0.05, true);
   emit(b.darkTrim, '#222830', 0.75, 0.1, true);
-  emit(b.glass, '#366f8a', 0.18, 0.45, false, '#6eb8d6');
+  emit(b.glass, '#366f8a', 0.18, 0.45, false, '#ffd573', undefined, 0.34);
   emit(b.solarPanel, '#1d3c5c', 0.25, 0.4, true);
   emit(b.carRed, '#d4493b', 0.55, 0.2, true);
   emit(b.carWhite, '#f1f3f5', 0.55, 0.2, true);

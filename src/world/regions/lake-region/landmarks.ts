@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { CircleCollider, WallCollider } from '../../../types/world';
+import { getNanoPlasterTexture, getWayfindingSignTexture } from '../../shared/detailTextures';
 import { mergeAndDisposeGeometries, pushTransformedGeometry } from '../../shared/geometryMerge';
 import { createRibbonGeometry } from '../../shared/roadBuilder';
 import {
@@ -185,7 +186,7 @@ export function createLakeLandmarks(scene: THREE.Scene): LakeLandmarksRig {
   };
 
   const bollardGeo = new THREE.CylinderGeometry(0.16, 0.2, 0.84, 6);
-  for (const px of [141, 146, 151, 156, 160, 163.5]) {
+  for (const px of [143.8, 147.5, 151.5, 156, 160, 163.5]) {
     const deckY = getPierDeckY(px);
     const pilingH = deckY + 2.75;
     const pilingGeo = new THREE.CylinderGeometry(0.18, 0.22, pilingH, 6);
@@ -222,7 +223,7 @@ export function createLakeLandmarks(scene: THREE.Scene): LakeLandmarksRig {
     rail.applyMatrix4(dummy.matrix);
     timberGeos.push(rail);
     wallColliders.push({
-      ax: PIER_START_X + 2,
+      ax: PIER_START_X + 5.5,
       ay: 0.68,
       az: railZ,
       bx: PIER_END_X,
@@ -298,12 +299,14 @@ export function createLakeLandmarks(scene: THREE.Scene): LakeLandmarksRig {
 
   const stoneMat = new THREE.MeshStandardMaterial({
     color: '#888b91',
+    map: getNanoPlasterTexture(),
     roughness: 0.92,
     metalness: 0.04,
     flatShading: true,
   });
   const stuccoMat = new THREE.MeshStandardMaterial({
     color: '#f2ece0',
+    map: getNanoPlasterTexture(),
     roughness: 0.85,
     metalness: 0.02,
     flatShading: true,
@@ -351,6 +354,79 @@ export function createLakeLandmarks(scene: THREE.Scene): LakeLandmarksRig {
   const door = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.55, 0.16), timberMat);
   door.position.set(0, 0.85, 3.55);
   windmill.add(door);
+
+  // Stone entrance archway surround & warm pier lanterns at main dock bollards
+  const doorArch = new THREE.Mesh(new THREE.BoxGeometry(1.38, 1.85, 0.22), stoneMat);
+  doorArch.position.set(0, 0.92, 3.46);
+  windmill.add(doorArch);
+
+  const lanternEmissiveMat = new THREE.MeshStandardMaterial({
+    color: '#fff1ba',
+    emissive: '#ffbe4f',
+    emissiveIntensity: 1.35,
+    roughness: 0.2,
+    flatShading: true,
+  });
+  for (const side of [-1, 1] as const) {
+    const lanternCap = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.32, 0.28), lanternEmissiveMat);
+    lanternCap.position.set(PIER_END_X - 0.15, 1.48, PIER_Z + side * (PIER_HALF_WIDTH - 0.15));
+    group.add(lanternCap);
+  }
+
+  // Timber Harbor Welcome Archway spanning cleanly outside the Main Pier deck edges (y=4.45m clearance)
+  {
+    const archX = 147.5;
+    const archDeckY = 0.65;
+    const postH = 6.95;
+    const sideOffset = PIER_HALF_WIDTH + 0.24;
+    const archZSpan = sideOffset * 2;
+    const harborMat = new THREE.MeshStandardMaterial({
+      color: '#5c3c22',
+      roughness: 0.88,
+      flatShading: true,
+    });
+    for (const side of [-1, 1] as const) {
+      const upright = new THREE.Mesh(new THREE.BoxGeometry(0.28, postH, 0.28), harborMat);
+      upright.position.set(archX, archDeckY + 4.1 - postH * 0.5, PIER_Z + side * sideOffset);
+      upright.castShadow = true;
+      group.add(upright);
+    }
+    const crossBeam = new THREE.Mesh(
+      new THREE.BoxGeometry(0.32, 0.36, archZSpan + 0.5),
+      harborMat,
+    );
+    crossBeam.position.set(archX, archDeckY + 4.1, PIER_Z);
+    crossBeam.castShadow = true;
+    group.add(crossBeam);
+
+    const signMat = new THREE.MeshStandardMaterial({
+      map: getWayfindingSignTexture('LAKEWOOD MARINA', 'SCENIC TIMBER PIER', '#f5b942', '#173742'),
+      roughness: 0.5,
+    });
+    const board = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.25, 4.6), harborMat);
+    board.position.set(archX, archDeckY + 4.65, PIER_Z);
+    group.add(board);
+    const signFaceGeo = new THREE.PlaneGeometry(4.4, 1.12);
+    for (const dir of [-1, 1] as const) {
+      const sf = new THREE.Mesh(signFaceGeo, signMat);
+      sf.position.set(archX + dir * 0.095, archDeckY + 4.65, PIER_Z);
+      sf.rotation.y = dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+      group.add(sf);
+    }
+  }
+
+  // Octagonal timber observation balcony encircling the mid-tower
+  const galleryDeck = new THREE.Mesh(new THREE.CylinderGeometry(3.45, 3.35, 0.22, 8), timberMat);
+  galleryDeck.position.y = 6.2;
+  galleryDeck.castShadow = true;
+  galleryDeck.receiveShadow = true;
+  windmill.add(galleryDeck);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const gPost = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.72, 0.14), timberMat);
+    gPost.position.set(Math.cos(a) * 3.15, 6.62, Math.sin(a) * 3.15);
+    windmill.add(gPost);
+  }
 
   const collar = new THREE.Mesh(new THREE.CylinderGeometry(2.45, 2.3, 0.55, 8), timberMat);
   collar.position.y = 10.6;

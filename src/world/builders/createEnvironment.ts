@@ -7,6 +7,8 @@ import { precipitation } from '../weather';
 
 export interface EnvironmentRig {
   sky: Atmosphere;
+  setShadowsEnabled: (enabled: boolean) => void;
+  invalidateShadow: () => void;
   update: (elapsed: number, car: CarState, reducedMotion: boolean, conditions: Conditions) => void;
 }
 
@@ -51,18 +53,18 @@ export function createEnvironment(scene: THREE.Scene): EnvironmentRig {
   const sunLight = new THREE.DirectionalLight('#fff2d6', 2.25);
   sunLight.position.set(48, 68, 34);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(1024, 1024);
+  sunLight.shadow.mapSize.set(512, 512);
   sunLight.shadow.autoUpdate = false;
-  sunLight.shadow.camera.near = 10;
-  sunLight.shadow.camera.far = 185;
-  const shadowSpan = 42;
-  const shadowTexelSize = (shadowSpan * 2) / 1024;
+  sunLight.shadow.camera.near = 25;
+  sunLight.shadow.camera.far = 155;
+  const shadowSpan = 22;
+  const shadowTexelSize = (shadowSpan * 2) / 512;
   sunLight.shadow.camera.left = -shadowSpan;
   sunLight.shadow.camera.right = shadowSpan;
   sunLight.shadow.camera.top = shadowSpan;
   sunLight.shadow.camera.bottom = -shadowSpan;
-  sunLight.shadow.bias = -0.0005;
-  sunLight.shadow.normalBias = 0.03;
+  sunLight.shadow.bias = -0.00045;
+  sunLight.shadow.normalBias = 0.025;
   group.add(sunLight);
   group.add(sunLight.target);
 
@@ -147,7 +149,6 @@ export function createEnvironment(scene: THREE.Scene): EnvironmentRig {
 
   let lastShadowX = Number.NaN;
   let lastShadowZ = Number.NaN;
-  let lastShadowTime = -1;
   let lastLight = Number.NaN;
   const noonKey = sunLight.color.clone();
   const lateKey = new THREE.Color('#ffac66');
@@ -159,6 +160,22 @@ export function createEnvironment(scene: THREE.Scene): EnvironmentRig {
 
   return {
     sky,
+    setShadowsEnabled(enabled) {
+      if (sunLight.castShadow === enabled) return;
+      // Toggling castShadow updates Three.js lights.state.version so materials cleanly drop/enable USE_SHADOWMAP
+      // instead of freezing a stale shadow texture on the road (which happens if renderer.shadowMap.enabled toggles).
+      sunLight.castShadow = enabled;
+      if (enabled) {
+        lastShadowX = Number.NaN;
+        sunLight.shadow.needsUpdate = true;
+      }
+    },
+    invalidateShadow() {
+      lastShadowX = Number.NaN;
+      if (sunLight.castShadow) {
+        sunLight.shadow.needsUpdate = true;
+      }
+    },
     update(elapsed, car, reducedMotion, c) {
       const { x: carX, y: carY, z: carZ } = car;
       const evening = Math.min(c.light, 1);
@@ -175,7 +192,6 @@ export function createEnvironment(scene: THREE.Scene): EnvironmentRig {
       sunLight.color.lerpColors(noonKey, lateKey, evening).lerp(moonKey, night);
       sunLight.intensity = (2.25 + evening * 1.45 - night * 3.38) * (1 - overcast * 0.72);
       sunLight.shadow.intensity = Math.max(0, 1 - night * 1.4) * (1 - overcast * 0.7);
-      sunLight.castShadow = sunLight.shadow.intensity > 0.02;
       hemiLight.color.lerpColors(noonFill, lateFill, evening).lerp(moonFill, night);
       hemiLight.intensity = 0.85 + evening * 0.26 - night * 0.63;
       rimLight.intensity = 0.45 - evening * 0.27 - night * 0.08;
@@ -184,29 +200,28 @@ export function createEnvironment(scene: THREE.Scene): EnvironmentRig {
       groundFogMat.opacity = 0.108 * (1 - night * 0.91);
       cloudGroup.visible = fogCloudMat.opacity > 0.008 || groundFogMat.opacity > 0.008;
 
-      if (lastLight !== c.light) {
+      const lightDelta = Math.abs(lastLight - c.light);
+      if (Number.isNaN(lastLight) || lightDelta >= 0.008) {
         lastLight = c.light;
         lastShadowX = Number.NaN;
       }
 
-      // Snap shadow frustum center and throttle shadow-map redraws (~24 Hz while moving) to keep 60 FPS
-      const snapStep = shadowTexelSize * 4;
+      // Snap shadow frustum center and update the depth map only when the snapped texel window shifts
+      const snapStep = shadowTexelSize * 2;
       const snappedX = Math.round(carX / snapStep) * snapStep;
       const snappedZ = Math.round(carZ / snapStep) * snapStep;
       const moved = snappedX !== lastShadowX || snappedZ !== lastShadowZ;
-      const moving = car.vx * car.vx + car.vz * car.vz > 0.04;
-      const shadowInterval = moving ? 1 / 24 : 0.25;
-      if (elapsed - lastShadowTime >= shadowInterval) {
-        sunLight.shadow.needsUpdate = true;
-        lastShadowTime = elapsed;
-      }
-      if (moved) {
+      if (sunLight.castShadow && moved) {
         lastShadowX = snappedX;
         lastShadowZ = snappedZ;
         const elevation = Math.round(carY / shadowTexelSize) * shadowTexelSize;
         sunLight.target.position.set(snappedX, elevation, snappedZ);
         sunLight.position.copy(sunLight.target.position).add(sunOffset);
         sunLight.target.updateMatrixWorld();
+        sunLight.updateMatrixWorld();
+        if (sunLight.shadow.intensity > 0.005) {
+          sunLight.shadow.needsUpdate = true;
+        }
       }
 
       if (!reducedMotion && cloudGroup.visible) {

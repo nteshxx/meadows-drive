@@ -238,7 +238,7 @@ export function createWheelFactory(modelId: CarModelId) {
   return {
     createWheel(side: -1 | 1): THREE.Mesh {
       const wheel = new THREE.Mesh(tire, rubber);
-      wheel.castShadow = true;
+      wheel.castShadow = false;
       const face = new THREE.Mesh(rim, alloy);
       if (side < 0) face.rotation.y = Math.PI;
       wheel.add(face);

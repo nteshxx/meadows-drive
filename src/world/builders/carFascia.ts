@@ -216,7 +216,7 @@ class Fascia {
       geometry.computeVertexNormals();
       const mesh = new THREE.Mesh(geometry, material);
       mesh.receiveShadow = material !== this.mats.headlight;
-      mesh.castShadow = material === this.paint || material === this.mats.trim;
+      mesh.castShadow = false;
       body.add(mesh);
     }
   }

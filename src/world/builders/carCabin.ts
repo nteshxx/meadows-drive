@@ -129,7 +129,7 @@ class Panels {
       geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
       geo.computeVertexNormals();
       const m = new THREE.Mesh(geo, mat);
-      m.castShadow = mat !== this.glass;
+      m.castShadow = false;
       m.receiveShadow = mat !== this.glass;
       m.name = mat === this.glass ? 'Window glass' : 'Cabin frame';
       parent.add(m);
@@ -236,7 +236,7 @@ export function addCabin(
     const part = new THREE.Mesh(new RoundedBoxGeometry(width, height, depth, 1, radius), mat);
     part.position.set(x, y, z);
     part.rotation.y = yaw;
-    part.castShadow = mat !== lens;
+    part.castShadow = false;
     part.receiveShadow = mat !== lens;
     if (mat === lens) part.name = 'Mirror glass';
     body.add(part);
@@ -285,7 +285,7 @@ export function addCabin(
     if (open) {
       const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.164, 0.031, 6, 12, Math.PI), chrome);
       hoop.position.set(side * 0.367, 1.02, 0.61);
-      hoop.castShadow = true;
+      hoop.castShadow = false;
       body.add(hoop);
       for (const d of [-0.164, 0.164])
         rod(

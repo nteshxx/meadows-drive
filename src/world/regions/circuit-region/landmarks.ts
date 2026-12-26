@@ -1,11 +1,18 @@
 import * as THREE from 'three';
 import type { CircleCollider, WallCollider } from '../../../types/world';
+import {
+  getCircuitGantryTexture,
+  getNanoPlasterTexture,
+  getWayfindingSignTexture,
+} from '../../shared/detailTextures';
 import { addMergedMesh, pushTransformedGeometry } from '../../shared/geometryMerge';
 import {
   CIRCUIT_GRAVEL_TRAPS,
   CIRCUIT_HALF_WIDTH,
   CIRCUIT_LOOP_SAMPLES,
+  CIRCUIT_PIT_HALF_WIDTH,
   CIRCUIT_START_LINE,
+  getRoadProximity,
   getTerrainHeight,
   ROAD_BASE_Y,
 } from '../../terrainMath';
@@ -230,12 +237,33 @@ export function createCircuitLandmarks(scene: THREE.Scene): CircuitLandmarksRig 
   });
   const wallMat = new THREE.MeshStandardMaterial({
     color: '#cfd6de',
+    map: getNanoPlasterTexture(),
     roughness: 0.85,
     flatShading: true,
   });
   const redMat = new THREE.MeshStandardMaterial({
     color: '#d93829',
     roughness: 0.78,
+    flatShading: true,
+  });
+  const signalGreenMat = new THREE.MeshStandardMaterial({
+    color: '#52e37d',
+    emissive: '#32c95e',
+    emissiveIntensity: 1.25,
+    roughness: 0.25,
+    flatShading: true,
+  });
+  const signalRedMat = new THREE.MeshStandardMaterial({
+    color: '#ff5244',
+    emissive: '#e03528',
+    emissiveIntensity: 1.25,
+    roughness: 0.25,
+    flatShading: true,
+  });
+  const roofDetailMat = new THREE.MeshStandardMaterial({
+    color: '#b8c0c8',
+    map: getNanoPlasterTexture(),
+    roughness: 0.88,
     flatShading: true,
   });
 
@@ -323,6 +351,19 @@ export function createCircuitLandmarks(scene: THREE.Scene): CircuitLandmarksRig 
     finial.position.set(0, 6.2, 0);
     postGroup.add(finial);
 
+    // Side-mounted FIA Start/Finish signal light box facing incoming racers
+    const lightPod = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.95, 0.42), darkMat);
+    lightPod.position.set(-0.26, 3.6, 0);
+    postGroup.add(lightPod);
+    for (let li = 0; li < 2; li++) {
+      const lamp = new THREE.Mesh(
+        new THREE.BoxGeometry(0.08, 0.22, 0.24),
+        li === 0 ? signalGreenMat : signalRedMat,
+      );
+      lamp.position.set(-0.43, 3.38 + li * 0.4, 0);
+      postGroup.add(lamp);
+    }
+
     // Twin crossed checkered flags mounted on each side pylon
     for (const dir of [-1, 1] as const) {
       const armPivot = new THREE.Group();
@@ -346,19 +387,130 @@ export function createCircuitLandmarks(scene: THREE.Scene): CircuitLandmarksRig 
     colliders.push({ x: sx, z: sz + side * halfSpan, radius: 0.65 });
   }
 
+  // ---- High-Clearance Start/Finish Grand Prix Overhead Gantry Bridge (+5.2m clearance) ----
+  {
+    const spanZ = halfSpan * 2;
+    const gantryY = ROAD_BASE_Y + 6.0;
+    const gantryTex = getCircuitGantryTexture();
+    const gantryBannerMat = new THREE.MeshStandardMaterial({
+      map: gantryTex,
+      roughness: 0.42,
+      metalness: 0.08,
+    });
+    const trussGeos: THREE.BufferGeometry[] = [];
+    for (const dx of [-0.62, 0.62]) {
+      for (const dy of [-0.72, 0.72]) {
+        pushTransformedGeometry(
+          trussGeos,
+          new THREE.BoxGeometry(0.18, 0.18, spanZ),
+          new THREE.Matrix4().makeTranslation(sx + dx, gantryY + dy, sz),
+        );
+      }
+    }
+    for (let zOff = -halfSpan + 1.0; zOff <= halfSpan - 0.9; zOff += 2.2) {
+      pushTransformedGeometry(
+        trussGeos,
+        new THREE.BoxGeometry(1.36, 1.48, 0.16),
+        new THREE.Matrix4().makeTranslation(sx, gantryY, sz + zOff),
+      );
+    }
+    addMergedMesh(group, trussGeos, steelMat, true, true);
+
+    const backing = new THREE.Mesh(new THREE.BoxGeometry(0.24, 2.35, 11.4), darkMat);
+    backing.position.set(sx, gantryY + 0.35, sz);
+    backing.castShadow = true;
+    group.add(backing);
+
+    const gantryBannerGeo = new THREE.PlaneGeometry(11.1, 2.15);
+    for (const faceDir of [-1, 1] as const) {
+      const face = new THREE.Mesh(gantryBannerGeo, gantryBannerMat);
+      face.position.set(sx + faceDir * 0.14, gantryY + 0.35, sz);
+      face.rotation.y = faceDir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+      group.add(face);
+    }
+
+    // Centered 5-pod F1 Starting Lights Array suspended beneath the gantry (+4.95m clearance)
+    const lightBar = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.42, 4.4), darkMat);
+    lightBar.position.set(sx - 0.25, gantryY - 1.02, sz);
+    group.add(lightBar);
+    for (let p = 0; p < 5; p++) {
+      const pz = sz - 1.6 + p * 0.8;
+      const lens = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.14, 0.14, 0.14, 10).rotateZ(Math.PI * 0.5),
+        signalRedMat,
+      );
+      lens.position.set(sx - 0.48, gantryY - 1.02, pz);
+      group.add(lens);
+    }
+  }
+
+  // ---- Back Straight Overpass Scenic GP Banner Arch (aligned perpendicular to overpass sample at z≈-252) ----
+  {
+    const overpassSample =
+      CIRCUIT_LOOP_SAMPLES.find((s) => s.isBridge && s.z <= -250) ?? CIRCUIT_LOOP_SAMPLES[196];
+    if (overpassSample) {
+      const bx = overpassSample.x;
+      const bz = overpassSample.z;
+      const deckY = overpassSample.y;
+      const yaw = Math.atan2(overpassSample.tx, overpassSample.tz);
+      const nx = -overpassSample.tz;
+      const nz = overpassSample.tx;
+      const legHalfSpan = CIRCUIT_HALF_WIDTH + 1.5;
+      const archH = 5.45;
+      const archGeos: THREE.BufferGeometry[] = [];
+      for (const side of [-1, 1] as const) {
+        const lx = bx + nx * side * legHalfSpan;
+        const lz = bz + nz * side * legHalfSpan;
+        pushTransformedGeometry(
+          archGeos,
+          new THREE.BoxGeometry(0.42, archH, 0.42),
+          new THREE.Matrix4()
+            .makeTranslation(lx, deckY + archH * 0.5, lz)
+            .multiply(new THREE.Matrix4().makeRotationY(yaw)),
+        );
+      }
+      pushTransformedGeometry(
+        archGeos,
+        new THREE.BoxGeometry(legHalfSpan * 2 + 0.6, 0.42, 0.45),
+        new THREE.Matrix4()
+          .makeTranslation(bx, deckY + archH, bz)
+          .multiply(new THREE.Matrix4().makeRotationY(yaw)),
+      );
+      addMergedMesh(group, archGeos, steelMat, true, true);
+
+      const boardWrap = new THREE.Group();
+      boardWrap.position.set(bx, deckY + archH + 0.45, bz);
+      boardWrap.rotation.y = yaw;
+      const overpassBoard = new THREE.Mesh(new THREE.BoxGeometry(10.8, 2.05, 0.26), darkMat);
+      boardWrap.add(overpassBoard);
+      const overpassBannerMat = new THREE.MeshStandardMaterial({
+        map: getCircuitGantryTexture(),
+        roughness: 0.45,
+      });
+      const opPlaneGeo = new THREE.PlaneGeometry(10.5, 1.9);
+      for (const faceZ of [-1, 1] as const) {
+        const f = new THREE.Mesh(opPlaneGeo, overpassBannerMat);
+        f.position.set(0, 0, faceZ * 0.145);
+        f.rotation.y = faceZ > 0 ? 0 : Math.PI;
+        boardWrap.add(f);
+      }
+      group.add(boardWrap);
+    }
+  }
+
   // ---- Pit Wall Barrier between Main Straight (z=-118) and South Pit Lane (z=-104) ----
-  const pitWall = new THREE.Mesh(new THREE.BoxGeometry(84, 1.05, 0.55), wallMat);
-  pitWall.position.set(248, ROAD_BASE_Y + 0.52, -110.2);
+  const pitWall = new THREE.Mesh(new THREE.BoxGeometry(62, 1.05, 0.55), wallMat);
+  pitWall.position.set(253, ROAD_BASE_Y + 0.52, -109.2);
   pitWall.castShadow = true;
   pitWall.receiveShadow = true;
   group.add(pitWall);
   wallColliders.push({
-    ax: 206,
+    ax: 222,
     ay: ROAD_BASE_Y,
-    az: -110.2,
-    bx: 290,
+    az: -109.2,
+    bx: 284,
     by: ROAD_BASE_Y,
-    bz: -110.2,
+    bz: -109.2,
     halfThickness: 0.35,
   });
 
@@ -427,11 +579,154 @@ export function createCircuitLandmarks(scene: THREE.Scene): CircuitLandmarksRig 
   towerRoof.castShadow = true;
   garageComplex.add(towerRoof);
 
+  const roofCoping = new THREE.Mesh(new THREE.BoxGeometry(53.8, 0.22, 9.2), roofDetailMat);
+  roofCoping.position.set(0, 4.82, -0.4);
+  garageComplex.add(roofCoping);
+
   const antennaMast = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.12, 2.2, 6), steelMat);
   antennaMast.position.set(towerX + 1.8, 8.5, 1.2);
   garageComplex.add(antennaMast);
 
+  // Illuminated SKYLINE CIRCUIT rooftop billboard atop the Pit Garages + Podium Plaza at Pit Entry
+  {
+    const roofBoard = new THREE.Mesh(new THREE.BoxGeometry(14.5, 3.1, 0.36), darkMat);
+    roofBoard.position.set(4.0, 6.45, -1.6);
+    roofBoard.castShadow = true;
+    garageComplex.add(roofBoard);
+    const roofGraphic = new THREE.Mesh(
+      new THREE.PlaneGeometry(14.0, 2.85),
+      new THREE.MeshStandardMaterial({
+        map: getCircuitGantryTexture(),
+        roughness: 0.4,
+        emissive: '#ffffff',
+        emissiveMap: getCircuitGantryTexture(),
+        emissiveIntensity: 0.25,
+      }),
+    );
+    roofGraphic.position.set(4.0, 6.45, -1.8);
+    roofGraphic.rotation.y = Math.PI;
+    garageComplex.add(roofGraphic);
+  }
+
   group.add(garageComplex);
+
+  // ---- Pit Stalls (01..06), Pit Entry / Exit Overhead Portals & Strategy Stands ----
+  const pitStallGeos: THREE.BufferGeometry[] = [];
+  for (let b = 0; b < 6; b++) {
+    const px = 232 + b * 8;
+    const pz = -102.0;
+    pushTransformedGeometry(
+      pitStallGeos,
+      new THREE.BoxGeometry(3.8, 0.02, 0.16),
+      new THREE.Matrix4().makeTranslation(px, ROAD_BASE_Y + 0.026, pz),
+    );
+    for (const sEnd of [-1.85, 1.85]) {
+      pushTransformedGeometry(
+        pitStallGeos,
+        new THREE.BoxGeometry(0.16, 0.02, 0.85),
+        new THREE.Matrix4().makeTranslation(px + sEnd, ROAD_BASE_Y + 0.026, pz - 0.38),
+      );
+    }
+    // Team overhead hose boom / equipment cabinet right against the garage apron (z = -98.4)
+    const bayMat = new THREE.MeshStandardMaterial({
+      color: bayColors[b] ?? '#3b82b8',
+      roughness: 0.65,
+      flatShading: true,
+    });
+    const standPod = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.45, 0.65), bayMat);
+    standPod.position.set(px + 2.6, ROAD_BASE_Y + 0.725, -98.6);
+    standPod.castShadow = true;
+    group.add(standPod);
+  }
+  addMergedMesh(
+    group,
+    pitStallGeos,
+    new THREE.MeshStandardMaterial({ color: '#f5d142', roughness: 0.65, flatShading: true }),
+    false,
+  );
+
+  // Pit Entry & Pit Exit Portals straddling straight Pit Lane at x=222 and x=282 (z=-104)
+  for (const [px, title, sub] of [
+    [222, 'PIT ENTRY', 'SPEED LIMIT 60 KM/H'],
+    [282, 'PIT EXIT', 'YIELD ON TRACK MERGE'],
+  ] as const) {
+    const pitHalf = CIRCUIT_PIT_HALF_WIDTH + 0.7;
+    const archH = 4.6;
+    const pArch: THREE.BufferGeometry[] = [];
+    for (const side of [-1, 1] as const) {
+      pushTransformedGeometry(
+        pArch,
+        new THREE.BoxGeometry(0.28, archH, 0.28),
+        new THREE.Matrix4().makeTranslation(px, ROAD_BASE_Y + archH * 0.5, -104 + side * pitHalf),
+      );
+    }
+    pushTransformedGeometry(
+      pArch,
+      new THREE.BoxGeometry(0.32, 0.32, pitHalf * 2 + 0.4),
+      new THREE.Matrix4().makeTranslation(px, ROAD_BASE_Y + archH, -104),
+    );
+    addMergedMesh(group, pArch, steelMat, true, true);
+
+    const signMat = new THREE.MeshStandardMaterial({
+      map: getWayfindingSignTexture(title, sub, '#f5b942', '#132744'),
+      roughness: 0.45,
+    });
+    const signBox = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.3, 4.8), darkMat);
+    signBox.position.set(px, ROAD_BASE_Y + archH + 0.55, -104);
+    group.add(signBox);
+    const signPlaneGeo = new THREE.PlaneGeometry(4.6, 1.15);
+    for (const fDir of [-1, 1] as const) {
+      const sp = new THREE.Mesh(signPlaneGeo, signMat);
+      sp.position.set(px + fDir * 0.11, ROAD_BASE_Y + archH + 0.55, -104);
+      sp.rotation.y = fDir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+      group.add(sp);
+    }
+  }
+
+  // Pit Wall glowing telemetry monitors mounted directly on top of the 222..284 pit wall
+  for (const mx of [236, 252, 268]) {
+    const hood = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.45, 0.42), darkMat);
+    hood.position.set(mx, ROAD_BASE_Y + 1.25, -109.2);
+    group.add(hood);
+    const screen = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.22, 0.46), signalGreenMat);
+    screen.position.set(mx, ROAD_BASE_Y + 1.25, -109.2);
+    group.add(screen);
+  }
+
+  // Winners' Podium Stage cleanly west of the Race Control Tower at (212.5, -94.5)
+  {
+    const podX = 212.5;
+    const podZ = -94.5;
+    const stageBase = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.45, 4.4), wallMat);
+    stageBase.position.set(podX, ROAD_BASE_Y + 0.225, podZ);
+    stageBase.castShadow = true;
+    stageBase.receiveShadow = true;
+    group.add(stageBase);
+    for (const [ox, h, col] of [
+      [-1.5, 0.55, '#b8c0c8'],
+      [0, 0.85, '#f5b942'],
+      [1.5, 0.42, '#cd7f32'],
+    ] as const) {
+      const step = new THREE.Mesh(
+        new THREE.BoxGeometry(1.25, h, 1.25),
+        new THREE.MeshStandardMaterial({ color: col, roughness: 0.4, metalness: 0.35 }),
+      );
+      step.position.set(podX + ox, ROAD_BASE_Y + 0.45 + h * 0.5, podZ - 0.5);
+      step.castShadow = true;
+      group.add(step);
+    }
+    const backdrop = new THREE.Mesh(new THREE.BoxGeometry(5.8, 2.5, 0.22), darkMat);
+    backdrop.position.set(podX, ROAD_BASE_Y + 1.7, podZ + 1.6);
+    group.add(backdrop);
+    const podiumArt = new THREE.Mesh(
+      new THREE.PlaneGeometry(5.5, 1.85),
+      new THREE.MeshStandardMaterial({ map: getCircuitGantryTexture(), roughness: 0.45 }),
+    );
+    podiumArt.position.set(podX, ROAD_BASE_Y + 1.75, podZ + 1.47);
+    podiumArt.rotation.y = Math.PI;
+    group.add(podiumArt);
+    colliders.push({ x: podX, z: podZ, radius: 3.6, minY: ROAD_BASE_Y - 1, maxY: ROAD_BASE_Y + 4 });
+  }
 
   wallColliders.push({
     ax: 218,
@@ -444,7 +739,7 @@ export function createCircuitLandmarks(scene: THREE.Scene): CircuitLandmarksRig 
   });
 
   // ---- Grandstands (South-East beside Pit Lane + North Infield facing Start/Finish) ----
-  const southStand = makeGrandstand(294, garageZ, Math.PI, [
+  const southStand = makeGrandstand(290, garageZ + 2.0, Math.PI, [
     '#d9483b',
     '#f5b942',
     '#3b82b8',
@@ -616,10 +911,149 @@ export function createCircuitLandmarks(scene: THREE.Scene): CircuitLandmarksRig 
     }
   }
 
+  // ---- Elevated Corner Marshal Huts, Stadium Floodlight Pylons & Infield Monument ----
+  const marshalsGeos: THREE.BufferGeometry[] = [];
+  const floodPoleGeos: THREE.BufferGeometry[] = [];
+  const floodGlowGeos: THREE.BufferGeometry[] = [];
+  const lightBulbMat = new THREE.MeshStandardMaterial({
+    color: '#fff8de',
+    emissive: '#ffe9a3',
+    emissiveIntensity: 1.5,
+    roughness: 0.25,
+    flatShading: true,
+  });
+
+  for (const [mx, mz, yaw] of [
+    [340, -158, 0.8],
+    [248, -296, 0],
+    [194, -184, -0.7],
+  ] as const) {
+    if (getRoadProximity(mx, mz).distance < CIRCUIT_HALF_WIDTH + 4.5) continue;
+    const my = getTerrainHeight(mx, mz);
+    const baseMat = new THREE.Matrix4()
+      .makeTranslation(mx, my, mz)
+      .multiply(new THREE.Matrix4().makeRotationY(yaw));
+    pushTransformedGeometry(
+      marshalsGeos,
+      new THREE.BoxGeometry(2.1, 2.2, 1.8).translate(0, 1.1, 0),
+      baseMat,
+    );
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.24, 2.3), redMat);
+    roof.position.set(mx, my + 2.32, mz);
+    roof.rotation.y = yaw;
+    roof.castShadow = true;
+    group.add(roof);
+    const beacon = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.28, 0.45), signalGreenMat);
+    beacon.position.set(mx, my + 2.58, mz);
+    group.add(beacon);
+    colliders.push({ x: mx, z: mz, radius: 1.4, minY: my - 0.5, maxY: my + 3.0 });
+  }
+
+  for (const [fx, fz, lookX, lookZ] of [
+    [216, -86, 232, -118],
+    [274, -86, 265, -118],
+    [232, -135, 232, -118],
+    [282, -135, 282, -118],
+    [362, -148, 344, -150],
+    [248, -327, 248, -310],
+  ] as const) {
+    if (getRoadProximity(fx, fz).distance < CIRCUIT_HALF_WIDTH + 3.2) continue;
+    const fy = getTerrainHeight(fx, fz);
+    const dirYaw = Math.atan2(lookX - fx, lookZ - fz);
+    pushTransformedGeometry(
+      floodPoleGeos,
+      new THREE.CylinderGeometry(0.18, 0.34, 13.5, 8).translate(0, 6.75, 0),
+      new THREE.Matrix4().makeTranslation(fx, fy, fz),
+    );
+    const headMat = new THREE.Matrix4()
+      .makeTranslation(fx, fy + 13.5, fz)
+      .multiply(new THREE.Matrix4().makeRotationY(dirYaw))
+      .multiply(new THREE.Matrix4().makeRotationX(0.32));
+    pushTransformedGeometry(floodPoleGeos, new THREE.BoxGeometry(3.2, 1.35, 0.35), headMat);
+    pushTransformedGeometry(
+      floodGlowGeos,
+      new THREE.BoxGeometry(2.9, 1.05, 0.14).translate(0, 0, 0.16),
+      headMat,
+    );
+    colliders.push({ x: fx, z: fz, radius: 0.65, minY: fy - 1, maxY: fy + 14 });
+  }
+
+  // Outer Corner Artwork Billboards (T1, T4 Climb & T5 Carousel)
+  for (const [bx, bz, yaw, title, sub] of [
+    [368, -144, -Math.PI * 0.45, 'TURN 1 HAIRPIN', 'BRAKE HARD // APEX RIGHT'],
+    [322, -276, -Math.PI * 0.25, 'SUMMIT CLIMB', 'HIGH SPEED ESSES'],
+    [250, -326, Math.PI, 'APEX CAROUSEL', 'ELEVATED GP BOWL'],
+  ] as const) {
+    if (getRoadProximity(bx, bz).distance < CIRCUIT_HALF_WIDTH + 4.5) continue;
+    const by = getTerrainHeight(bx, bz);
+    const m = new THREE.Matrix4()
+      .makeTranslation(bx, by, bz)
+      .multiply(new THREE.Matrix4().makeRotationY(yaw));
+    pushTransformedGeometry(
+      bannerPosts,
+      new THREE.BoxGeometry(0.22, 3.4, 0.22).translate(-2.4, 1.7, 0),
+      m,
+    );
+    pushTransformedGeometry(
+      bannerPosts,
+      new THREE.BoxGeometry(0.22, 3.4, 0.22).translate(2.4, 1.7, 0),
+      m,
+    );
+    pushTransformedGeometry(
+      bannerBackings,
+      new THREE.BoxGeometry(6.2, 2.25, 0.22).translate(0, 2.55, 0),
+      m,
+    );
+    const face = new THREE.Mesh(
+      new THREE.PlaneGeometry(5.9, 2.05),
+      new THREE.MeshStandardMaterial({
+        map: getWayfindingSignTexture(title, sub, '#f5b942', '#132744'),
+        roughness: 0.5,
+      }),
+    );
+    face.position.set(bx + Math.sin(yaw) * 0.13, by + 2.55, bz + Math.cos(yaw) * 0.13);
+    face.rotation.y = yaw;
+    group.add(face);
+    colliders.push({ x: bx, z: bz, radius: 1.5, minY: by - 0.5, maxY: by + 4.0 });
+  }
+
+  // Dramatic Infield Championship Pylon Monument at center oval (252, -214)
+  {
+    const ix = 252;
+    const iz = -214;
+    if (getRoadProximity(ix, iz).distance > CIRCUIT_HALF_WIDTH + 12) {
+      const iy = getTerrainHeight(ix, iz);
+      const plinth = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.9, 0.9, 12), wallMat);
+      plinth.position.set(ix, iy + 0.45, iz);
+      plinth.castShadow = true;
+      plinth.receiveShadow = true;
+      group.add(plinth);
+
+      for (const side of [-1, 1] as const) {
+        const blade = new THREE.Mesh(
+          new THREE.BoxGeometry(0.55, 11.5, 1.85),
+          side < 0 ? redMat : goldMat,
+        );
+        blade.position.set(ix + side * 1.15, iy + 6.3, iz);
+        blade.rotation.z = side * -0.14;
+        blade.castShadow = true;
+        group.add(blade);
+      }
+      const crown = new THREE.Mesh(new THREE.OctahedronGeometry(1.15, 0), goldMat);
+      crown.position.set(ix, iy + 12.6, iz);
+      crown.castShadow = true;
+      group.add(crown);
+      colliders.push({ x: ix, z: iz, radius: 4.5, minY: iy - 1, maxY: iy + 14 });
+    }
+  }
+
   addMergedMesh(group, barrierWalls, wallMat, true, true);
   addMergedMesh(group, barrierCaps, redMat, false, true);
   addMergedMesh(group, bannerBackings, darkMat, true, true);
   addMergedMesh(group, bannerPosts, steelMat, true, true);
+  addMergedMesh(group, marshalsGeos, wallMat, true, true);
+  addMergedMesh(group, floodPoleGeos, steelMat, true, true);
+  addMergedMesh(group, floodGlowGeos, lightBulbMat, false, false);
 
   scene.add(group);
   return {
