@@ -435,7 +435,7 @@ export function buildFourLaneHighway(group: THREE.Group): {
       const mx = (a.x + b.x) * 0.5;
       const mz = (a.z + b.z) * 0.5;
       if (mz < -226 || mz > 202) return false;
-      if (minDistSqToSamples(MOUNTAIN_BRIDGE_SAMPLES, mx, mz) < 15 ** 2) return false;
+      if (mz > -112 && minDistSqToSamples(MOUNTAIN_BRIDGE_SAMPLES, mx, mz) < 15 ** 2) return false;
       if (minDistSqToSamples(DESERT_HIGHWAY_SAMPLES, mx, mz) < 15 ** 2) return false;
       return true;
     },

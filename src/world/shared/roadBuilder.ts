@@ -55,7 +55,7 @@ export function trimBranchSamples(
   return samples.slice(start, end);
 }
 
-/** Returns true if a curb segment on `side` of a road lies inside `targetSamples` road width. */
+/** Returns true if a curb segment on `side` of a road lies inside `targetSamples` road width at a matching elevation. */
 export function isCurbInsideRoad(
   a: RoadSample,
   b: RoadSample,
@@ -68,7 +68,13 @@ export function isCurbInsideRoad(
   const check = (s: RoadSample): boolean => {
     const cx = s.x + -s.tz * side * roadHalfWidth;
     const cz = s.z + s.tx * side * roadHalfWidth;
-    return minDistSqToSamples(targetSamples, cx, cz) < distSqLimit;
+    let best = Infinity;
+    for (const t of targetSamples) {
+      if (Math.abs(t.y - s.y) > 1.8) continue;
+      const dSq = (t.x - cx) ** 2 + (t.z - cz) ** 2;
+      if (dSq < best) best = dSq;
+    }
+    return best < distSqLimit;
   };
   return check(a) || check(b);
 }
@@ -90,7 +96,7 @@ export function clipCurbOutsideRoad(
   const isInside = (s: RoadSample): boolean => {
     const cx = s.x + -s.tz * side * roadHalfWidth;
     const cz = s.z + s.tx * side * roadHalfWidth;
-    return closestPointOnRoadSamples(targetSamples, closed, cx, cz).distSq < limitSq;
+    return closestPointOnRoadSamples(targetSamples, closed, cx, cz, s.y).distSq < limitSq;
   };
   const aIn = isInside(a);
   const bIn = isInside(b);
@@ -120,6 +126,8 @@ function closestPointOnRoadSamples(
   closed: boolean,
   x: number,
   z: number,
+  refY?: number,
+  maxYDiff = 1.8,
 ): { distSq: number; y: number } {
   const count = samples.length;
   const segCount = closed ? count : count - 1;
@@ -134,12 +142,14 @@ function closestPointOnRoadSamples(
     const lenSq = dx * dx + dz * dz;
     const t =
       lenSq > 1e-6 ? Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / lenSq)) : 0;
+    const segY = a.y + (b.y - a.y) * t;
+    if (refY !== undefined && Math.abs(segY - refY) > maxYDiff) continue;
     const px = a.x + dx * t;
     const pz = a.z + dz * t;
     const dSq = (x - px) ** 2 + (z - pz) ** 2;
     if (dSq < bestDistSq) {
       bestDistSq = dSq;
-      bestY = a.y + (b.y - a.y) * t;
+      bestY = segY;
     }
   }
   return { distSq: bestDistSq, y: bestY };
@@ -171,6 +181,7 @@ export function conformBranchRibbonToParents(
         parent.closed,
         vx,
         vz,
+        vy - parent.yOffset,
       );
       const d = Math.sqrt(distSq);
       const inner = parent.halfWidth + 0.15;

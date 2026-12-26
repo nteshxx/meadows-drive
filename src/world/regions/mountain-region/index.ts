@@ -507,7 +507,7 @@ export const mountainRegion: RegionDefinition = {
       const vColor = new THREE.Color();
       const colors = new Float32Array(mbPos.count * 3);
       for (let i = 0; i < mbPos.count; i++) {
-        const blend = smoothstep(98, 120, mbPos.getX(i));
+        const blend = 1 - smoothstep(-118, -94, mbPos.getZ(i));
         vColor.copy(expresswayColor).lerp(mountainColor, blend);
         colors[i * 3] = vColor.r;
         colors[i * 3 + 1] = vColor.g;
@@ -553,7 +553,9 @@ export const mountainRegion: RegionDefinition = {
       );
     }
     collectDashedLineMatrices(dashMatrices, mountainBridgeTrimmed, false, {
-      skipSample: (mx, mz) =>
+      skipSample: (mx, mz, a, b) =>
+        !a.isBridge &&
+        !b.isBridge &&
         minDistSqToSamples(HIGHWAY_4L_SAMPLES, mx, mz) < (HIGHWAY_4L_HALF_WIDTH + 0.8) ** 2,
     });
     addSplineBridgeSupports(
@@ -562,10 +564,29 @@ export const mountainRegion: RegionDefinition = {
       ROAD_HALF_WIDTH,
       slabGeos,
       slabGeos,
-      (sample) =>
-        MOUNTAIN_SWITCHBACK_SAMPLES.some((sw) => isNearPoint(sample.x, sample.z, sw.x, sw.z, 8.8)) ||
-        minDistSqToSamples(HIGHWAY_4L_SAMPLES, sample.x, sample.z) <
-          (HIGHWAY_4L_HALF_WIDTH + 3.5) ** 2,
+      (sample) => {
+        if (MOUNTAIN_SWITCHBACK_SAMPLES.some((sw) => isNearPoint(sample.x, sample.z, sw.x, sw.z, 8.8))) {
+          return true;
+        }
+        const nx = -sample.tz;
+        const nz = sample.tx;
+        const pierOffset = ROAD_HALF_WIDTH * 0.62;
+        const minClearSq = (HIGHWAY_4L_HALF_WIDTH + 2.2) ** 2;
+        return (
+          minDistSqToSamples(HIGHWAY_4L_SAMPLES, sample.x, sample.z) <
+            (HIGHWAY_4L_HALF_WIDTH + 4.8) ** 2 ||
+          minDistSqToSamples(
+            HIGHWAY_4L_SAMPLES,
+            sample.x + nx * pierOffset,
+            sample.z + nz * pierOffset,
+          ) < minClearSq ||
+          minDistSqToSamples(
+            HIGHWAY_4L_SAMPLES,
+            sample.x - nx * pierOffset,
+            sample.z - nz * pierOffset,
+          ) < minClearSq
+        );
+      },
       colliders,
     );
     for (const side of [-1, 1] as const) {
@@ -598,7 +619,7 @@ export const mountainRegion: RegionDefinition = {
 
     addMergedMesh(group, roadGeos, roadMat, false);
     addMergedMesh(group, curbGeos, curbMat, false);
-    addMergedMesh(group, slabGeos, curbMat, true);
+    addMergedMesh(group, slabGeos, curbMat, true, true);
     addMergedMesh(group, railGeos, railMat, true);
 
     const dashes = buildInstancedDashes(dashMatrices, dashMat);
