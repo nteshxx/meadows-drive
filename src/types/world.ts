@@ -118,6 +118,7 @@ export interface RoadSplineSpec {
   samples: RoadSample[];
   closed: boolean;
   halfWidth: number;
+  getHalfWidth?: (sample: RoadSample) => number;
   surface: SurfaceType;
   isTunnel?: boolean;
 }

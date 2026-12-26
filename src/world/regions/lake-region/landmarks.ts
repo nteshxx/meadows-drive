@@ -2,11 +2,17 @@ import * as THREE from 'three';
 import type { CircleCollider, WallCollider } from '../../../types/world';
 import { getNanoPlasterTexture, getWayfindingSignTexture } from '../../shared/detailTextures';
 import { mergeAndDisposeGeometries, pushTransformedGeometry } from '../../shared/geometryMerge';
-import { createRibbonGeometry } from '../../shared/roadBuilder';
+import {
+  conformBranchRibbonToParents,
+  createRibbonGeometry,
+  trimBranchSamples,
+} from '../../shared/roadBuilder';
 import {
   getTerrainHeight,
   LAKE_PIER_SAMPLES,
+  LAKEFRONT_LOOP_SAMPLES,
   ROAD_BASE_Y,
+  ROAD_HALF_WIDTH,
   WATER_LEVEL,
   WINDMILL_POS,
 } from '../../terrainMath';
@@ -143,13 +149,23 @@ export function createLakeLandmarks(scene: THREE.Scene): LakeLandmarksRig {
     metalness: 0.02,
   });
 
-  // Driveable Wooden Pier Deck on the NW lake shore
-  const pierDeckGeo = createRibbonGeometry(
+  // Driveable Wooden Pier Deck on the NW lake shore (trimmed & conformed flush against Lakefront Loop edge)
+  const trimmedPierSamples = trimBranchSamples(
     LAKE_PIER_SAMPLES,
-    false,
-    -PIER_HALF_WIDTH,
     PIER_HALF_WIDTH,
-    0.028,
+    LAKEFRONT_LOOP_SAMPLES,
+  );
+  const pierDeckGeo = conformBranchRibbonToParents(
+    createRibbonGeometry(trimmedPierSamples, false, -PIER_HALF_WIDTH, PIER_HALF_WIDTH, 0.028, 3),
+    [
+      {
+        samples: LAKEFRONT_LOOP_SAMPLES,
+        closed: true,
+        halfWidth: ROAD_HALF_WIDTH,
+        yOffset: 0.03,
+      },
+    ],
+    1.8,
   );
   const pierDeckMesh = new THREE.Mesh(pierDeckGeo, deckMat);
   pierDeckMesh.receiveShadow = true;
@@ -159,21 +175,21 @@ export function createLakeLandmarks(scene: THREE.Scene): LakeLandmarksRig {
   const dockDeckGeos: THREE.BufferGeometry[] = [];
   const dummy = new THREE.Object3D();
 
-  const pierUnderBeam = new THREE.BoxGeometry(PIER_END_X - 145.5, 0.36, PIER_HALF_WIDTH * 2);
-  dummy.position.set((145.5 + PIER_END_X) * 0.5, 0.48, PIER_Z);
+  const pierUnderBeam = new THREE.BoxGeometry(PIER_END_X - 147.5, 0.36, PIER_HALF_WIDTH * 2);
+  dummy.position.set((147.5 + PIER_END_X) * 0.5, 0.48, PIER_Z);
   dummy.rotation.set(0, 0, 0);
   dummy.updateMatrix();
   pierUnderBeam.applyMatrix4(dummy.matrix);
   timberGeos.push(pierUnderBeam);
 
-  const rampDx = 145.5 - 139.5;
+  const rampDx = 147.5 - 142.8;
   const rampDy = 0.68 - ROAD_BASE_Y;
   const rampBeam = new THREE.BoxGeometry(
     Math.hypot(rampDx, rampDy),
     0.26,
     PIER_HALF_WIDTH * 2 - 0.1,
   );
-  dummy.position.set((139.5 + 145.5) * 0.5, (ROAD_BASE_Y + 0.68) * 0.5 - 0.16, PIER_Z);
+  dummy.position.set((142.8 + 147.5) * 0.5, (ROAD_BASE_Y + 0.68) * 0.5 - 0.16, PIER_Z);
   dummy.rotation.set(0, 0, Math.atan2(rampDy, rampDx));
   dummy.updateMatrix();
   rampBeam.applyMatrix4(dummy.matrix);
@@ -181,12 +197,12 @@ export function createLakeLandmarks(scene: THREE.Scene): LakeLandmarksRig {
   dummy.rotation.set(0, 0, 0);
 
   const getPierDeckY = (px: number): number => {
-    const t = Math.max(0, Math.min(1, (px - 139.5) / (145.5 - 139.5)));
+    const t = Math.max(0, Math.min(1, (px - 142.8) / (150.5 - 142.8)));
     return ROAD_BASE_Y + (0.68 - ROAD_BASE_Y) * t * t * (3 - 2 * t);
   };
 
   const bollardGeo = new THREE.CylinderGeometry(0.16, 0.2, 0.84, 6);
-  for (const px of [143.8, 147.5, 151.5, 156, 160, 163.5]) {
+  for (const px of [144.4, 147.5, 151.5, 156, 160, 163.5]) {
     const deckY = getPierDeckY(px);
     const pilingH = deckY + 2.75;
     const pilingGeo = new THREE.CylinderGeometry(0.18, 0.22, pilingH, 6);

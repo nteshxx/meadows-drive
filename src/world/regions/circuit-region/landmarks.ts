@@ -268,6 +268,22 @@ export function createCircuitLandmarks(scene: THREE.Scene): CircuitLandmarksRig 
   });
 
   // ---- Checkered Start/Finish Line & 8 Staggered Starting Grid Boxes ----
+  const gridWhiteMat = new THREE.MeshStandardMaterial({
+    color: '#f4f5f7',
+    roughness: 0.75,
+    flatShading: true,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
+  });
+  const gridDarkMat = new THREE.MeshStandardMaterial({
+    color: '#1b242c',
+    roughness: 0.82,
+    flatShading: true,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
+  });
   const whiteTiles: THREE.BufferGeometry[] = [];
   const blackTiles: THREE.BufferGeometry[] = [];
   const tileSize = 1.08;
@@ -280,8 +296,8 @@ export function createCircuitLandmarks(scene: THREE.Scene): CircuitLandmarksRig 
       const gz = sz - cols * tileSize * 0.5 + (c + 0.5) * tileSize;
       pushTransformedGeometry(
         target,
-        new THREE.BoxGeometry(tileSize, 0.03, tileSize),
-        new THREE.Matrix4().makeTranslation(gx, ROAD_BASE_Y + 0.024, gz),
+        new THREE.BoxGeometry(tileSize, 0.024, tileSize),
+        new THREE.Matrix4().makeTranslation(gx, ROAD_BASE_Y + 0.036, gz),
       );
     }
   }
@@ -291,21 +307,21 @@ export function createCircuitLandmarks(scene: THREE.Scene): CircuitLandmarksRig 
     pushTransformedGeometry(
       whiteTiles,
       new THREE.BoxGeometry(2.2, 0.02, 0.16),
-      new THREE.Matrix4().makeTranslation(gx, ROAD_BASE_Y + 0.022, gz - 1.15),
+      new THREE.Matrix4().makeTranslation(gx, ROAD_BASE_Y + 0.036, gz - 1.15),
     );
     pushTransformedGeometry(
       whiteTiles,
       new THREE.BoxGeometry(2.2, 0.02, 0.16),
-      new THREE.Matrix4().makeTranslation(gx, ROAD_BASE_Y + 0.022, gz + 1.15),
+      new THREE.Matrix4().makeTranslation(gx, ROAD_BASE_Y + 0.036, gz + 1.15),
     );
     pushTransformedGeometry(
       whiteTiles,
       new THREE.BoxGeometry(0.18, 0.02, 2.46),
-      new THREE.Matrix4().makeTranslation(gx + 1.05, ROAD_BASE_Y + 0.022, gz),
+      new THREE.Matrix4().makeTranslation(gx + 1.05, ROAD_BASE_Y + 0.036, gz),
     );
   }
-  addMergedMesh(group, whiteTiles, whiteMat, false);
-  addMergedMesh(group, blackTiles, darkMat, false);
+  addMergedMesh(group, whiteTiles, gridWhiteMat, false);
+  addMergedMesh(group, blackTiles, gridDarkMat, false);
 
   // ---- Start/Finish Side Flag Towers with Twin Checkered Racing Flags (overhead sign board removed) ----
   const halfSpan = CIRCUIT_HALF_WIDTH + 1.35;
@@ -814,7 +830,7 @@ export function createCircuitLandmarks(scene: THREE.Scene): CircuitLandmarksRig 
 
   // ---- Outer T7-T8 Trackside Concrete Safety Wall + Meadows Drive Endorsement & Sponsor Banners ----
   const wallStartIdx = 233;
-  const wallEndIdx = 256;
+  const wallEndIdx = 254;
   const wallOffset = CIRCUIT_HALF_WIDTH + 1.35;
   const barrierWalls: THREE.BufferGeometry[] = [];
   const barrierCaps: THREE.BufferGeometry[] = [];

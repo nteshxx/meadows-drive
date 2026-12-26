@@ -10,11 +10,11 @@ import {
   addGuardrailAlongSamples,
   type BranchParentSpec,
   buildInstancedDashes,
+  clipCurbOutsideRoad,
   collectDashedLineMatrices,
   conformBranchRibbonToParents,
   createCurbGeometry,
   createRibbonGeometry,
-  isCurbInsideRoad,
   minDistSqToSamples,
   trimBranchSamples,
 } from '../../shared/roadBuilder';
@@ -22,6 +22,7 @@ import {
   COASTAL_ROUNDABOUT,
   COASTAL_ROUNDABOUT_SAMPLES,
   createSeededRandom,
+  CURB_WIDTH,
   DELTA_ENTRY_SAMPLES,
   DELTA_LANDMARKS,
   DELTA_SNOW_LINK_SAMPLES,
@@ -874,18 +875,17 @@ export const deltaRegion: RegionDefinition = {
           ROAD_HALF_WIDTH,
           side,
           0.015,
+          (a, b) => a.isBridge || b.isBridge || a.z > 205 || b.z > 205,
+          undefined,
           (a, b) =>
-            a.isBridge ||
-            b.isBridge ||
-            a.z > 205 ||
-            b.z > 205 ||
-            isCurbInsideRoad(
+            clipCurbOutsideRoad(
               a,
               b,
               side,
               ROAD_HALF_WIDTH,
               SNOW_MEADOWS_ROUNDABOUT_SAMPLES,
-              SNOW_MEADOWS_ROUNDABOUT.halfWidth,
+              SNOW_MEADOWS_ROUNDABOUT.halfWidth + CURB_WIDTH,
+              true,
             ),
         ),
       );
@@ -932,7 +932,7 @@ export const deltaRegion: RegionDefinition = {
       skipSample: (mx, mz) =>
         minDistSqToSamples(SNOW_MEADOWS_ROUNDABOUT_SAMPLES, mx, mz) < snowRoundaboutEdgeSq,
     });
-    const roundaboutEdgeSq = (COASTAL_ROUNDABOUT.halfWidth + 0.8) ** 2;
+    const roundaboutEdgeSq = (COASTAL_ROUNDABOUT.halfWidth + 4.4) ** 2;
     collectDashedLineMatrices(dashMatrices, entryTrimmed, false, {
       spacing: 5.4,
       yOffset: 0.032,

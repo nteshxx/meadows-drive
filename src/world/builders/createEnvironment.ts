@@ -53,12 +53,12 @@ export function createEnvironment(scene: THREE.Scene): EnvironmentRig {
   const sunLight = new THREE.DirectionalLight('#fff2d6', 2.25);
   sunLight.position.set(48, 68, 34);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(512, 512);
+  sunLight.shadow.mapSize.set(1024, 1024);
   sunLight.shadow.autoUpdate = false;
   sunLight.shadow.camera.near = 25;
   sunLight.shadow.camera.far = 155;
-  const shadowSpan = 22;
-  const shadowTexelSize = (shadowSpan * 2) / 512;
+  const shadowSpan = 36;
+  const shadowTexelSize = (shadowSpan * 2) / 1024;
   sunLight.shadow.camera.left = -shadowSpan;
   sunLight.shadow.camera.right = shadowSpan;
   sunLight.shadow.camera.top = shadowSpan;

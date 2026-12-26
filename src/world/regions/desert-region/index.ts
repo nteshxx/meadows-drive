@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { CircleCollider, WallCollider } from '../../../types/world';
+import type { CircleCollider, RoadSample, WallCollider } from '../../../types/world';
 import { getDesertFriezeTexture, getMasonryDetailTexture } from '../../shared/detailTextures';
 import {
   buildInstancedMesh,
@@ -15,6 +15,7 @@ import {
   addGuardrailAlongSamples,
   buildInstancedDashes,
   buildSandbarChannelMarkers,
+  clipCurbOutsideRoad,
   collectDashedLineMatrices,
   conformBranchRibbonToParents,
   createCurbGeometry,
@@ -25,7 +26,6 @@ import {
 } from '../../shared/roadBuilder';
 import {
   createSeededRandom,
-  DESERT_ENTRY_SAMPLES,
   DESERT_LANDMARKS,
   DESERT_PIER_ROAD_SAMPLES,
   DESERT_PIER_TURNAROUND,
@@ -35,6 +35,7 @@ import {
   getDesertBlend,
   getRoadProximity,
   getTerrainHeight,
+  HIGHWAY_4L_SAMPLES,
   LAKESHORE_SOUTH_BOULEVARD_SAMPLES,
   PLAYABLE_RADIUS,
   PYRAMID_RAMP_SAMPLES,
@@ -45,8 +46,6 @@ import {
   WATER_LEVEL,
 } from '../../terrainMath';
 import type { RegionDefinition } from '../types';
-
-const dirtRoadColor = '#c9a265';
 
 /** Stepped Great Limestone Pyramid with golden pyramidion, twin entrance obelisks, and drivable west terrace ramp. */
 function buildPyramid(
@@ -277,9 +276,9 @@ function buildPyramid(
     const tilt = Math.atan2(b.y - a.y, b.x - a.x);
     pushTransformedGeometry(
       stoneB,
-      new THREE.BoxGeometry(len + 0.2, 1.4, 7.2),
+      new THREE.BoxGeometry(len + 0.04, 1.4, 7.2),
       new THREE.Matrix4()
-        .makeTranslation((a.x + b.x) * 0.5, (a.y + b.y) * 0.5 - 0.72, PZ)
+        .makeTranslation((a.x + b.x) * 0.5, (a.y + b.y) * 0.5 - 0.74, PZ)
         .multiply(new THREE.Matrix4().makeRotationZ(tilt)),
     );
   }
@@ -291,19 +290,13 @@ function buildPyramid(
     undefined,
   );
   const pyramidApproachGeo = conformBranchRibbonToParents(
-    createRibbonGeometry(pyramidApproachTrimmed, false, -3.4, 3.4, 0.024, 3),
+    createRibbonGeometry(pyramidApproachTrimmed, false, -3.4, 3.4, 0.02, 3),
     [
       {
         samples: LAKESHORE_SOUTH_BOULEVARD_SAMPLES,
         closed: false,
         halfWidth: ROAD_HALF_WIDTH,
         yOffset: 0.026,
-      },
-      {
-        samples: terraceSamples,
-        closed: false,
-        halfWidth: 3.4,
-        yOffset: 0.02,
       },
     ],
     2.4,
@@ -1284,11 +1277,21 @@ function buildDesertRoundaboutAndPierRoad(group: THREE.Group, colliders: CircleC
       halfWidth,
       -1,
       0.012,
-      (a, b) =>
-        isCurbInsideRoad(a, b, -1, halfWidth, LAKESHORE_SOUTH_BOULEVARD_SAMPLES, ROAD_HALF_WIDTH) ||
-        isCurbInsideRoad(a, b, -1, halfWidth, DESERT_ENTRY_SAMPLES, ROAD_HALF_WIDTH) ||
-        isCurbInsideRoad(a, b, -1, halfWidth, SEA_BRIDGE_SAMPLES, ROAD_HALF_WIDTH) ||
-        isCurbInsideRoad(a, b, -1, halfWidth, DESERT_PIER_ROAD_SAMPLES, 3.35),
+      undefined,
+      undefined,
+      (a, b) => {
+        let seg: [RoadSample, RoadSample] | null = [a, b];
+        for (const [armSamples, armHw] of [
+          [LAKESHORE_SOUTH_BOULEVARD_SAMPLES, ROAD_HALF_WIDTH],
+          [HIGHWAY_4L_SAMPLES, ROAD_HALF_WIDTH],
+          [SEA_BRIDGE_SAMPLES, ROAD_HALF_WIDTH],
+          [DESERT_PIER_ROAD_SAMPLES, 3.35],
+        ] as const) {
+          seg = clipCurbOutsideRoad(seg[0], seg[1], -1, halfWidth, armSamples, armHw);
+          if (!seg) return null;
+        }
+        return seg;
+      },
     ),
   ];
 
@@ -1413,46 +1416,6 @@ export const desertRegion: RegionDefinition = {
     group.name = 'DesertRegion';
     const colliders: CircleCollider[] = [];
     const wallColliders: WallCollider[] = [];
-
-    const roadMat = new THREE.MeshStandardMaterial({
-      color: dirtRoadColor,
-      roughness: 0.95,
-      metalness: 0,
-      flatShading: true,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
-    });
-
-    const desertEntryTrimmed = trimBranchSamples(
-      DESERT_ENTRY_SAMPLES,
-      ROAD_HALF_WIDTH,
-      undefined,
-      DESERT_ROUNDABOUT_SAMPLES,
-    );
-    const desertEntryGeo = createRibbonGeometry(
-      desertEntryTrimmed,
-      false,
-      -ROAD_HALF_WIDTH,
-      ROAD_HALF_WIDTH,
-      0.0,
-      2,
-    );
-    conformBranchRibbonToParents(
-      desertEntryGeo,
-      [
-        {
-          samples: DESERT_ROUNDABOUT_SAMPLES,
-          closed: true,
-          halfWidth: ROAD_HALF_WIDTH,
-          yOffset: 0.032,
-        },
-      ],
-      2.6,
-    );
-    const entryMesh = new THREE.Mesh(desertEntryGeo, roadMat);
-    entryMesh.receiveShadow = true;
-    group.add(entryMesh);
 
     buildDesertRoundaboutAndPierRoad(group, colliders);
 

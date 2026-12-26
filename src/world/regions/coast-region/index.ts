@@ -14,19 +14,21 @@ import {
   addSplineBridgeSupports,
   type BranchParentSpec,
   buildInstancedDashes,
+  clipCurbOutsideRoad,
   collectDashedLineMatrices,
   conformBranchRibbonToParents,
   createCurbGeometry,
   createRibbonGeometry,
-  isCurbInsideRoad,
   minDistSqToSamples,
   trimBranchSamples,
 } from '../../shared/roadBuilder';
 import {
   COASTAL_LOOP_SAMPLES,
+  COASTAL_ROUNDABOUT,
   COASTAL_ROUNDABOUT_SAMPLES,
   createSeededRandom,
-  DESERT_ENTRY_SAMPLES,
+  CURB_WIDTH,
+  DESERT_ROUNDABOUT,
   DESERT_ROUNDABOUT_SAMPLES,
   getRoadProximity,
   getTerrainHeight,
@@ -34,7 +36,6 @@ import {
   LIGHTHOUSE_HEADLAND,
   ROAD_HALF_WIDTH,
   SEA_BRIDGE_SAMPLES,
-  SOUTH_CONNECTOR_SAMPLES,
   WATER_LEVEL,
 } from '../../terrainMath';
 import type { RegionDefinition } from '../types';
@@ -123,31 +124,47 @@ export const coastRegion: RegionDefinition = {
     );
     roadGeos.push(coastalGeo);
 
-    const roundaboutEdgeSq = (4.8 + 0.6) ** 2;
-    const skipInnerCurb = (a: RoadSample, b: RoadSample): boolean =>
-      isCurbInsideRoad(a, b, 1, ROAD_HALF_WIDTH, DESERT_ENTRY_SAMPLES, ROAD_HALF_WIDTH) ||
-      isCurbInsideRoad(a, b, 1, ROAD_HALF_WIDTH, SOUTH_CONNECTOR_SAMPLES, ROAD_HALF_WIDTH) ||
-      isCurbInsideRoad(a, b, 1, ROAD_HALF_WIDTH, COASTAL_ROUNDABOUT_SAMPLES, 4.8);
+    const roundaboutDashSkipSq = (COASTAL_ROUNDABOUT.halfWidth + 4.4) ** 2;
+
+    const clipCoastLoopRoundabout =
+      (side: -1 | 1) =>
+      (a: RoadSample, b: RoadSample): [RoadSample, RoadSample] | null =>
+        clipCurbOutsideRoad(
+          a,
+          b,
+          side,
+          ROAD_HALF_WIDTH,
+          COASTAL_ROUNDABOUT_SAMPLES,
+          COASTAL_ROUNDABOUT.halfWidth + CURB_WIDTH,
+          true,
+        );
 
     curbGeos.push(
-      createCurbGeometry(coastalTrimmed, false, ROAD_HALF_WIDTH, 1, 0.01, skipInnerCurb),
+      createCurbGeometry(
+        coastalTrimmed,
+        false,
+        ROAD_HALF_WIDTH,
+        1,
+        0.01,
+        undefined,
+        undefined,
+        clipCoastLoopRoundabout(1),
+      ),
       createCurbGeometry(
         coastalTrimmed,
         false,
         ROAD_HALF_WIDTH,
         -1,
         0.01,
-        (a, b) =>
-          isCurbInsideRoad(a, b, -1, ROAD_HALF_WIDTH, DESERT_ENTRY_SAMPLES, ROAD_HALF_WIDTH) ||
-          isCurbInsideRoad(a, b, -1, ROAD_HALF_WIDTH, COASTAL_ROUNDABOUT_SAMPLES, 4.8) ||
-          isCurbInsideRoad(a, b, -1, ROAD_HALF_WIDTH, SOUTH_CONNECTOR_SAMPLES, ROAD_HALF_WIDTH) ||
-          (!a.isBridge && !b.isBridge && a.z > 218 && Math.abs(a.x) > 22),
+        (a, b) => !a.isBridge && !b.isBridge && a.z > 218 && Math.abs(a.x) > 22,
+        undefined,
+        clipCoastLoopRoundabout(-1),
       ),
     );
 
     collectDashedLineMatrices(dashMatrices, coastalTrimmed, false, {
       skipSample: (mx, mz) =>
-        minDistSqToSamples(COASTAL_ROUNDABOUT_SAMPLES, mx, mz) < roundaboutEdgeSq,
+        minDistSqToSamples(COASTAL_ROUNDABOUT_SAMPLES, mx, mz) < roundaboutDashSkipSq,
     });
     addSplineBridgeSupports(
       COASTAL_LOOP_SAMPLES,
@@ -240,7 +257,7 @@ export const coastRegion: RegionDefinition = {
     seaBridgeMesh.receiveShadow = true;
     group.add(seaBridgeMesh);
 
-    const seaBridgeEndSq = (ROAD_HALF_WIDTH + 0.6) ** 2;
+    const seaBridgeEndSq = (DESERT_ROUNDABOUT.halfWidth + 0.8) ** 2;
     for (const side of [-1, 1] as const) {
       curbGeos.push(
         createCurbGeometry(
@@ -249,16 +266,29 @@ export const coastRegion: RegionDefinition = {
           ROAD_HALF_WIDTH,
           side,
           0.01,
-          (a, b) =>
-            isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, COASTAL_ROUNDABOUT_SAMPLES, 4.8) ||
-            isCurbInsideRoad(
+          undefined,
+          undefined,
+          (a, b) => {
+            const coastClipped = clipCurbOutsideRoad(
               a,
               b,
               side,
               ROAD_HALF_WIDTH,
-              DESERT_ROUNDABOUT_SAMPLES,
+              COASTAL_ROUNDABOUT_SAMPLES,
+              COASTAL_ROUNDABOUT.halfWidth + CURB_WIDTH,
+              true,
+            );
+            if (!coastClipped) return null;
+            return clipCurbOutsideRoad(
+              coastClipped[0],
+              coastClipped[1],
+              side,
               ROAD_HALF_WIDTH,
-            ),
+              DESERT_ROUNDABOUT_SAMPLES,
+              DESERT_ROUNDABOUT.halfWidth + CURB_WIDTH,
+              true,
+            );
+          },
         ),
       );
       addGuardrailAlongSamples(
@@ -274,7 +304,7 @@ export const coastRegion: RegionDefinition = {
 
     collectDashedLineMatrices(dashMatrices, seaBridgeSamples, false, {
       skipSample: (mx, mz) =>
-        minDistSqToSamples(COASTAL_ROUNDABOUT_SAMPLES, mx, mz) < roundaboutEdgeSq ||
+        minDistSqToSamples(COASTAL_ROUNDABOUT_SAMPLES, mx, mz) < roundaboutDashSkipSq ||
         minDistSqToSamples(DESERT_ROUNDABOUT_SAMPLES, mx, mz) < seaBridgeEndSq,
     });
     addSplineBridgeSupports(

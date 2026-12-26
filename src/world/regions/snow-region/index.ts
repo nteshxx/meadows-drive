@@ -18,6 +18,7 @@ import {
   addSplineBridgeSupports,
   type BranchParentSpec,
   buildInstancedDashes,
+  clipCurbOutsideRoad,
   collectDashedLineMatrices,
   conformBranchRibbonToParents,
   createCurbGeometry,
@@ -34,6 +35,7 @@ import {
   COASTAL_ROUNDABOUT,
   COASTAL_ROUNDABOUT_SAMPLES,
   createSeededRandom,
+  CURB_WIDTH,
   DELTA_SNOW_LINK_SAMPLES,
   getCityBlend,
   getRoadProximity,
@@ -306,6 +308,22 @@ export const snowRegion: RegionDefinition = {
       group.add(roadMesh);
     }
 
+    const skipSnowLoopCurb =
+      (side: -1 | 1) =>
+      (a: RoadSample, b: RoadSample): boolean =>
+        isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, PINE_FOREST_ROAD_SAMPLES, ROAD_HALF_WIDTH);
+    const clipSnowLoopRoundabout =
+      (side: -1 | 1) =>
+      (a: RoadSample, b: RoadSample): [RoadSample, RoadSample] | null =>
+        clipCurbOutsideRoad(
+          a,
+          b,
+          side,
+          ROAD_HALF_WIDTH,
+          SNOW_MEADOWS_ROUNDABOUT_SAMPLES,
+          SNOW_MEADOWS_ROUNDABOUT.halfWidth + CURB_WIDTH,
+          true,
+        );
     const curbGeo = mergeAndDisposeGeometries([
       createCurbGeometry(
         snowLoopSamples,
@@ -313,16 +331,9 @@ export const snowRegion: RegionDefinition = {
         ROAD_HALF_WIDTH,
         -1,
         0.01,
-        (a, b) =>
-          isCurbInsideRoad(
-            a,
-            b,
-            -1,
-            ROAD_HALF_WIDTH,
-            SNOW_MEADOWS_ROUNDABOUT_SAMPLES,
-            SNOW_MEADOWS_ROUNDABOUT.halfWidth,
-          ) ||
-          isCurbInsideRoad(a, b, -1, ROAD_HALF_WIDTH, PINE_FOREST_ROAD_SAMPLES, ROAD_HALF_WIDTH),
+        skipSnowLoopCurb(-1),
+        undefined,
+        clipSnowLoopRoundabout(-1),
       ),
       createCurbGeometry(
         snowLoopSamples,
@@ -330,16 +341,9 @@ export const snowRegion: RegionDefinition = {
         ROAD_HALF_WIDTH,
         1,
         0.01,
-        (a, b) =>
-          isCurbInsideRoad(
-            a,
-            b,
-            1,
-            ROAD_HALF_WIDTH,
-            SNOW_MEADOWS_ROUNDABOUT_SAMPLES,
-            SNOW_MEADOWS_ROUNDABOUT.halfWidth,
-          ) ||
-          isCurbInsideRoad(a, b, 1, ROAD_HALF_WIDTH, PINE_FOREST_ROAD_SAMPLES, ROAD_HALF_WIDTH),
+        skipSnowLoopCurb(1),
+        undefined,
+        clipSnowLoopRoundabout(1),
       ),
     ]);
     if (curbGeo) {
@@ -422,21 +426,13 @@ export const snowRegion: RegionDefinition = {
     snowBridgeMesh.receiveShadow = true;
     group.add(snowBridgeMesh);
 
-    const endEdgeDistSq = (COASTAL_ROUNDABOUT.halfWidth + 0.8) ** 2;
+    const endEdgeDistSq = (COASTAL_ROUNDABOUT.halfWidth + 4.4) ** 2;
     const skipSnowBridgeCurb =
       (side: -1 | 1) =>
       (a: RoadSample, b: RoadSample): boolean => {
         if (a.isBridge || b.isBridge) return true;
         return (
           isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, CANYON_LOOP_SAMPLES, ROAD_HALF_WIDTH) ||
-          isCurbInsideRoad(
-            a,
-            b,
-            side,
-            ROAD_HALF_WIDTH,
-            COASTAL_ROUNDABOUT_SAMPLES,
-            COASTAL_ROUNDABOUT.halfWidth,
-          ) ||
           isCurbInsideRoad(
             a,
             b,
@@ -449,8 +445,29 @@ export const snowRegion: RegionDefinition = {
           isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, CITY_MUSEUM_DRIVEWAY_SAMPLES, 2.6)
         );
       };
+    const clipSnowBridgeCoastal =
+      (side: -1 | 1) =>
+      (a: RoadSample, b: RoadSample): [RoadSample, RoadSample] | null =>
+        clipCurbOutsideRoad(
+          a,
+          b,
+          side,
+          ROAD_HALF_WIDTH,
+          COASTAL_ROUNDABOUT_SAMPLES,
+          COASTAL_ROUNDABOUT.halfWidth + CURB_WIDTH,
+          true,
+        );
     const bridgeCurbGeo = mergeAndDisposeGeometries([
-      createCurbGeometry(snowBridgeSamples, false, ROAD_HALF_WIDTH, 1, 0.01, skipSnowBridgeCurb(1)),
+      createCurbGeometry(
+        snowBridgeSamples,
+        false,
+        ROAD_HALF_WIDTH,
+        1,
+        0.01,
+        skipSnowBridgeCurb(1),
+        undefined,
+        clipSnowBridgeCoastal(1),
+      ),
       createCurbGeometry(
         snowBridgeSamples,
         false,
@@ -458,6 +475,8 @@ export const snowRegion: RegionDefinition = {
         -1,
         0.01,
         skipSnowBridgeCurb(-1),
+        undefined,
+        clipSnowBridgeCoastal(-1),
       ),
     ]);
     if (bridgeCurbGeo) {

@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import type { CircleCollider, RoadSample } from '../../../types/world';
 import { buildInstancedMesh, buildRocks, type RockPlacement } from '../../shared/foliageFactory';
-import { addMergedMesh, pushTransformedGeometry } from '../../shared/geometryMerge';
+import { addMergedMesh, mergeAndDisposeGeometries } from '../../shared/geometryMerge';
 import {
   buildInstancedDashes,
+  clipCurbOutsideRoad,
   collectDashedLineMatrices,
   createCurbGeometry,
   createRibbonGeometry,
@@ -466,7 +467,8 @@ export const canyonRegion: RegionDefinition = {
     group.add(canyonRoadRibbon);
 
     const curbMat = new THREE.MeshStandardMaterial({
-      color: '#b8bec5',
+      color: '#ffffff',
+      vertexColors: true,
       roughness: 0.88,
       metalness: 0.03,
       flatShading: true,
@@ -493,7 +495,6 @@ export const canyonRegion: RegionDefinition = {
           side,
           0.01,
           (a, b) =>
-            (a.z + b.z) * 0.5 > -115 ||
             isCurbInsideRoad(
               a,
               b,
@@ -501,25 +502,49 @@ export const canyonRegion: RegionDefinition = {
               ROAD_HALF_WIDTH,
               SNOW_COAST_BRIDGE_SAMPLES,
               ROAD_HALF_WIDTH,
-            ) ||
-            isCurbInsideRoad(
-              a,
-              b,
-              side,
-              ROAD_HALF_WIDTH,
-              PINE_CANYON_LINK_SAMPLES,
-              ROAD_HALF_WIDTH + 0.3,
             ),
+          undefined,
+          side === -1
+            ? (a, b) =>
+                clipCurbOutsideRoad(
+                  a,
+                  b,
+                  side,
+                  ROAD_HALF_WIDTH,
+                  PINE_CANYON_LINK_SAMPLES,
+                  ROAD_HALF_WIDTH,
+                )
+            : undefined,
         ),
       );
     }
-    addMergedMesh(group, curbGeos, curbMat, false);
+    const mergedCurbGeo = mergeAndDisposeGeometries(curbGeos);
+    if (mergedCurbGeo) {
+      const curbPos = mergedCurbGeo.attributes.position;
+      if (curbPos) {
+        const concreteCurb = new THREE.Color('#b8bec5');
+        const snowCurb = new THREE.Color('#e5eff8');
+        const cCol = new THREE.Color();
+        const cols = new Float32Array(curbPos.count * 3);
+        for (let i = 0; i < curbPos.count; i++) {
+          const vz = curbPos.getZ(i);
+          const t = smoothstep(-165, -95, vz);
+          cCol.copy(concreteCurb).lerp(snowCurb, t);
+          cols[i * 3] = cCol.r;
+          cols[i * 3 + 1] = cCol.g;
+          cols[i * 3 + 2] = cCol.b;
+        }
+        mergedCurbGeo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+      }
+      const curbMesh = new THREE.Mesh(mergedCurbGeo, curbMat);
+      curbMesh.receiveShadow = true;
+      group.add(curbMesh);
+    }
 
     const bridgeEdgeDistSq = (ROAD_HALF_WIDTH + 0.6) ** 2;
     const dashMatrices: THREE.Matrix4[] = [];
     collectDashedLineMatrices(dashMatrices, CANYON_LOOP_SAMPLES, false, {
       skipSample: (mx, mz) =>
-        mz > -115 ||
         minDistSqToSamples(SNOW_COAST_BRIDGE_SAMPLES, mx, mz) < bridgeEdgeDistSq ||
         minDistSqToSamples(PINE_CANYON_LINK_SAMPLES, mx, mz) < (ROAD_HALF_WIDTH + 0.8) ** 2,
     });

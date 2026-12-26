@@ -12,18 +12,18 @@ import {
   addGuardrailAlongSamples,
   addSplineBridgeSupports,
   buildInstancedDashes,
+  clipCurbOutsideRoad,
   collectDashedLineMatrices,
   conformBranchRibbonToParents,
   createCurbGeometry,
   createRibbonGeometry,
-  isCurbInsideRoad,
   minDistSqToSamples,
   trimBranchSamples,
 } from '../../shared/roadBuilder';
 import {
-  CIRCUIT_EXIT_OVERBRIDGE_SAMPLES,
   CIRCUIT_SOUTH_LINK_SAMPLES,
   createSeededRandom,
+  CURB_WIDTH,
   DESERT_PYRAMID_LINK_SAMPLES,
   DESERT_ROUNDABOUT_SAMPLES,
   EAST_LAKE_CONNECTOR_SAMPLES,
@@ -36,8 +36,6 @@ import {
   LAKESHORE_MID_NS_STREET_SAMPLES,
   LAKESHORE_NE_LOOP_SAMPLES,
   LAKESHORE_NS_BOULEVARD_SAMPLES,
-  LAKESHORE_ROUNDABOUT,
-  LAKESHORE_ROUNDABOUT_SAMPLES,
   LAKESHORE_SOUTH_BOULEVARD_SAMPLES,
   LAKESHORE_STREET_HALF_WIDTH,
   LAKESHORE_SW_COASTAL_SAMPLES,
@@ -167,12 +165,6 @@ export const lakeRegion: RegionDefinition = {
       flatShading: true,
     });
 
-    const greenIslandMat = new THREE.MeshStandardMaterial({
-      color: '#54ab4d',
-      roughness: 0.92,
-      flatShading: true,
-    });
-
     const roadGeos: THREE.BufferGeometry[] = [];
     const curbGeos: THREE.BufferGeometry[] = [];
     const slabGeos: THREE.BufferGeometry[] = [];
@@ -201,25 +193,14 @@ export const lakeRegion: RegionDefinition = {
         ],
       },
       {
-        samples: LAKESHORE_ROUNDABOUT_SAMPLES,
-        closed: true,
-        halfWidth: wMain,
-        yOffset: 0.032,
-        intersecting: [
-          { samples: LAKESHORE_LAKE_AVENUE_SAMPLES, halfWidth: wMain },
-          { samples: LAKESHORE_NS_BOULEVARD_SAMPLES, halfWidth: wMain },
-          { samples: LAKESHORE_EW_BOULEVARD_SAMPLES, halfWidth: wMain },
-          { samples: LAKESHORE_SOUTH_BOULEVARD_SAMPLES, halfWidth: wMain },
-        ],
-      },
-      {
         samples: LAKESHORE_LAKE_AVENUE_SAMPLES,
         closed: false,
         halfWidth: wMain,
         yOffset: 0.026,
         intersecting: [
           { samples: LAKEFRONT_LOOP_SAMPLES, halfWidth: wMain },
-          { samples: LAKESHORE_ROUNDABOUT_SAMPLES, halfWidth: wMain },
+          { samples: LAKESHORE_NS_BOULEVARD_SAMPLES, halfWidth: wMain },
+          { samples: LAKESHORE_SOUTH_BOULEVARD_SAMPLES, halfWidth: wMain },
         ],
       },
       {
@@ -228,7 +209,8 @@ export const lakeRegion: RegionDefinition = {
         halfWidth: wMain,
         yOffset: 0.028,
         intersecting: [
-          { samples: LAKESHORE_ROUNDABOUT_SAMPLES, halfWidth: wMain },
+          { samples: LAKESHORE_EW_BOULEVARD_SAMPLES, halfWidth: wMain },
+          { samples: LAKESHORE_LAKE_AVENUE_SAMPLES, halfWidth: wMain },
           { samples: LAKESHORE_NE_LOOP_SAMPLES, halfWidth: wStreet },
           { samples: LAKEFRONT_LOOP_SAMPLES, halfWidth: wMain },
         ],
@@ -237,9 +219,10 @@ export const lakeRegion: RegionDefinition = {
         samples: LAKESHORE_EW_BOULEVARD_SAMPLES,
         closed: false,
         halfWidth: wMain,
-        yOffset: 0.028,
+        yOffset: 0.026,
         intersecting: [
-          { samples: LAKESHORE_ROUNDABOUT_SAMPLES, halfWidth: wMain },
+          { samples: LAKESHORE_NS_BOULEVARD_SAMPLES, halfWidth: wMain },
+          { samples: LAKESHORE_SOUTH_BOULEVARD_SAMPLES, halfWidth: wMain },
           { samples: LAKESHORE_MID_NS_STREET_SAMPLES, halfWidth: wStreet },
           { samples: LAKESHORE_NE_LOOP_SAMPLES, halfWidth: wStreet },
         ],
@@ -248,9 +231,10 @@ export const lakeRegion: RegionDefinition = {
         samples: LAKESHORE_SOUTH_BOULEVARD_SAMPLES,
         closed: false,
         halfWidth: wMain,
-        yOffset: 0.026,
+        yOffset: 0.028,
         intersecting: [
-          { samples: LAKESHORE_ROUNDABOUT_SAMPLES, halfWidth: wMain },
+          { samples: LAKESHORE_EW_BOULEVARD_SAMPLES, halfWidth: wMain },
+          { samples: LAKESHORE_LAKE_AVENUE_SAMPLES, halfWidth: wMain },
           { samples: LAKESHORE_NE_LOOP_SAMPLES, halfWidth: wStreet },
           { samples: LAKESHORE_SW_COASTAL_SAMPLES, halfWidth: wStreet },
           { samples: DESERT_PYRAMID_LINK_SAMPLES, halfWidth: 3.4 },
@@ -267,7 +251,6 @@ export const lakeRegion: RegionDefinition = {
           { samples: LAKESHORE_EW_BOULEVARD_SAMPLES, halfWidth: wMain },
           { samples: LAKESHORE_SOUTH_BOULEVARD_SAMPLES, halfWidth: wMain },
           { samples: LAKESHORE_MID_NS_STREET_SAMPLES, halfWidth: wStreet },
-          { samples: CIRCUIT_EXIT_OVERBRIDGE_SAMPLES, halfWidth: wStreet },
         ],
       },
       {
@@ -307,14 +290,28 @@ export const lakeRegion: RegionDefinition = {
       const renderSamples =
         entry.samples === LAKESHORE_SOUTH_BOULEVARD_SAMPLES
           ? trimBranchSamples(entry.samples, entry.halfWidth, undefined, DESERT_ROUNDABOUT_SAMPLES)
-          : entry.samples === LAKESHORE_SW_COASTAL_SAMPLES
+          : entry.samples === LAKESHORE_LAKE_AVENUE_SAMPLES
             ? trimBranchSamples(
                 entry.samples,
                 entry.halfWidth,
-                LAKEFRONT_LOOP_SAMPLES,
-                LAKESHORE_SOUTH_BOULEVARD_SAMPLES,
+                undefined,
+                LAKESHORE_NS_BOULEVARD_SAMPLES,
               )
-            : entry.samples;
+            : entry.samples === LAKESHORE_EW_BOULEVARD_SAMPLES
+              ? trimBranchSamples(
+                  entry.samples,
+                  entry.halfWidth,
+                  LAKESHORE_NS_BOULEVARD_SAMPLES,
+                )
+              : entry.samples === LAKESHORE_SW_COASTAL_SAMPLES
+                ? trimBranchSamples(
+                    entry.samples,
+                    entry.halfWidth,
+                    LAKEFRONT_LOOP_SAMPLES,
+                    LAKESHORE_SOUTH_BOULEVARD_SAMPLES,
+                    0.25,
+                  )
+                : entry.samples;
       const geo = createRibbonGeometry(
         renderSamples,
         entry.closed,
@@ -336,6 +333,28 @@ export const lakeRegion: RegionDefinition = {
           ],
           2.6,
         );
+      } else if (
+        entry.samples === LAKESHORE_LAKE_AVENUE_SAMPLES ||
+        entry.samples === LAKESHORE_EW_BOULEVARD_SAMPLES
+      ) {
+        conformBranchRibbonToParents(
+          geo,
+          [
+            {
+              samples: LAKESHORE_NS_BOULEVARD_SAMPLES,
+              closed: false,
+              halfWidth: wMain,
+              yOffset: 0.028,
+            },
+            {
+              samples: LAKESHORE_SOUTH_BOULEVARD_SAMPLES,
+              closed: false,
+              halfWidth: wMain,
+              yOffset: 0.028,
+            },
+          ],
+          2.6,
+        );
       } else if (entry.samples === LAKESHORE_SW_COASTAL_SAMPLES) {
         conformBranchRibbonToParents(
           geo,
@@ -350,7 +369,7 @@ export const lakeRegion: RegionDefinition = {
               samples: LAKESHORE_SOUTH_BOULEVARD_SAMPLES,
               closed: false,
               halfWidth: wMain,
-              yOffset: 0.026,
+              yOffset: 0.028,
             },
           ],
           2.6,
@@ -359,17 +378,45 @@ export const lakeRegion: RegionDefinition = {
       roadGeos.push(geo);
 
       for (const side of [-1, 1] as const) {
+        const isNsCenterArm =
+          entry.samples === LAKESHORE_NS_BOULEVARD_SAMPLES ||
+          entry.samples === LAKESHORE_SOUTH_BOULEVARD_SAMPLES;
         curbGeos.push(
-          createCurbGeometry(renderSamples, entry.closed, entry.halfWidth, side, 0.01, (a, b) => {
-            for (const other of entry.intersecting) {
-              if (
-                isCurbInsideRoad(a, b, side, entry.halfWidth, other.samples, other.halfWidth + 0.25)
-              ) {
-                return true;
+          createCurbGeometry(
+            renderSamples,
+            entry.closed,
+            entry.halfWidth,
+            side,
+            0.01,
+            undefined,
+            undefined,
+            (a, b) => {
+              let seg: [RoadSample, RoadSample] | null = [a, b];
+              for (const other of entry.intersecting) {
+                const isEwCenterOther =
+                  other.samples === LAKESHORE_LAKE_AVENUE_SAMPLES ||
+                  other.samples === LAKESHORE_EW_BOULEVARD_SAMPLES;
+                const hw =
+                  isNsCenterArm && isEwCenterOther
+                    ? other.halfWidth + CURB_WIDTH
+                    : other.halfWidth;
+                const closed =
+                  other.samples === LAKEFRONT_LOOP_SAMPLES ||
+                  other.samples === DESERT_ROUNDABOUT_SAMPLES;
+                seg = clipCurbOutsideRoad(
+                  seg[0],
+                  seg[1],
+                  side,
+                  entry.halfWidth,
+                  other.samples,
+                  hw,
+                  closed,
+                );
+                if (!seg) return null;
               }
-            }
-            return false;
-          }),
+              return seg;
+            },
+          ),
         );
       }
 
@@ -378,7 +425,17 @@ export const lakeRegion: RegionDefinition = {
         yOffset: 0.048,
         skipSample: (mx, mz) => {
           for (const other of entry.intersecting) {
-            if (minDistSqToSamples(other.samples, mx, mz) < (other.halfWidth + 0.8) ** 2) {
+            const isCenterCross =
+              (entry.samples === LAKESHORE_NS_BOULEVARD_SAMPLES ||
+                entry.samples === LAKESHORE_SOUTH_BOULEVARD_SAMPLES ||
+                entry.samples === LAKESHORE_LAKE_AVENUE_SAMPLES ||
+                entry.samples === LAKESHORE_EW_BOULEVARD_SAMPLES) &&
+              (other.samples === LAKESHORE_NS_BOULEVARD_SAMPLES ||
+                other.samples === LAKESHORE_SOUTH_BOULEVARD_SAMPLES ||
+                other.samples === LAKESHORE_LAKE_AVENUE_SAMPLES ||
+                other.samples === LAKESHORE_EW_BOULEVARD_SAMPLES);
+            const skipR = isCenterCross ? other.halfWidth + 4.4 : other.halfWidth + 0.8;
+            if (minDistSqToSamples(other.samples, mx, mz) < skipR ** 2) {
               return true;
             }
           }
@@ -402,21 +459,7 @@ export const lakeRegion: RegionDefinition = {
       );
     }
 
-    // Central Roundabout landscaped center island
-    const rbIsland = new THREE.Mesh(
-      new THREE.CylinderGeometry(
-        LAKESHORE_ROUNDABOUT.radius - wMain - 0.1,
-        LAKESHORE_ROUNDABOUT.radius - wMain + 0.2,
-        0.26,
-        28,
-      ),
-      greenIslandMat,
-    );
-    rbIsland.position.set(LAKESHORE_ROUNDABOUT.x, ROAD_BASE_Y + 0.12, LAKESHORE_ROUNDABOUT.z);
-    rbIsland.receiveShadow = true;
-    group.add(rbIsland);
-
-    // Zebra crosswalk stripes at major intersections & roundabout entries
+    // Zebra crosswalk stripes at both 4-way intersections ((284, 28) & (350, 28))
     const dummy = new THREE.Object3D();
     const addCrosswalk = (cx: number, cz: number, yaw: number, halfW: number): void => {
       const count = 5;
@@ -429,10 +472,10 @@ export const lakeRegion: RegionDefinition = {
         crosswalkMatrices.push(dummy.matrix.clone());
       }
     };
-    addCrosswalk(284, 11.5, 0, wMain);
-    addCrosswalk(284, 44.5, 0, wMain);
-    addCrosswalk(300.5, 28, Math.PI * 0.5, wMain);
-    addCrosswalk(268, 26, Math.PI * 0.5 - 0.34, wMain);
+    addCrosswalk(284, 21.5, 0, wMain);
+    addCrosswalk(284, 34.5, 0, wMain);
+    addCrosswalk(277.5, 28, Math.PI * 0.5, wMain);
+    addCrosswalk(290.5, 28, Math.PI * 0.5, wMain);
     addCrosswalk(350, 21.5, 0, wStreet);
     addCrosswalk(350, 34.5, 0, wStreet);
     addCrosswalk(343.5, 28, Math.PI * 0.5, wMain);
@@ -491,17 +534,6 @@ export const lakeRegion: RegionDefinition = {
     };
     for (const bp of bungalows.palmPlacements) {
       addPalm(bp.x, bp.z, bp.scale, bp.yaw);
-    }
-
-    // Central Roundabout island palms
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + 0.4;
-      addPalm(
-        LAKESHORE_ROUNDABOUT.x + Math.cos(a) * 3.8,
-        LAKESHORE_ROUNDABOUT.z + Math.sin(a) * 3.8,
-        0.92,
-        a,
-      );
     }
 
     // N-S & E-W Boulevard palms (strictly clear of curves & intersections)

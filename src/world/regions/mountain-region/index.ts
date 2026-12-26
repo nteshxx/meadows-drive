@@ -12,24 +12,24 @@ import {
   addGuardrailAlongSamples,
   addSplineBridgeSupports,
   buildInstancedDashes,
+  clipCurbOutsideRoad,
   collectDashedLineMatrices,
   conformBranchRibbonToParents,
   createCurbGeometry,
   createRibbonGeometry,
-  isCurbInsideRoad,
+  createSolidStripeGeometry,
   minDistSqToSamples,
   trimBranchSamples,
 } from '../../shared/roadBuilder';
 import {
+  COLOSSAL_HILL_HALF_WIDTH,
   COLOSSAL_HILL_ROAD_SAMPLES,
   createSeededRandom,
-  EAST_HIGHWAY_ROUNDABOUT,
-  EAST_HIGHWAY_ROUNDABOUT_SAMPLES,
+  getColossalHillHalfWidth,
   getRoadProximity,
   getTerrainHeight,
   HIGHWAY_4L_HALF_WIDTH,
   HIGHWAY_4L_SAMPLES,
-  HIGHWAY_NORTH_SLIP_SAMPLES,
   HILL_TUNNEL_SAMPLES,
   isNearPoint,
   MOUNTAIN_BRIDGE_SAMPLES,
@@ -274,6 +274,24 @@ export const mountainRegion: RegionDefinition = {
       polygonOffsetUnits: -2,
     });
 
+    const whiteLineMat = new THREE.MeshStandardMaterial({
+      color: '#f4f6f8',
+      roughness: 0.72,
+      flatShading: true,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+
+    const yellowLineMat = new THREE.MeshStandardMaterial({
+      color: '#f5d142',
+      roughness: 0.72,
+      flatShading: true,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+
     const railMat = new THREE.MeshStandardMaterial({
       color: '#cfd6de',
       roughness: 0.55,
@@ -286,6 +304,7 @@ export const mountainRegion: RegionDefinition = {
     const slabGeos: THREE.BufferGeometry[] = [];
     const railGeos: THREE.BufferGeometry[] = [];
     const dashMatrices: THREE.Matrix4[] = [];
+    const whiteDashMatrices: THREE.Matrix4[] = [];
     const postMatrices: THREE.Matrix4[] = [];
 
     // Switchbacks roadbed, curbs (curving continuously from the East tunnel portal), dashes, and cliffside guardrails
@@ -316,26 +335,35 @@ export const mountainRegion: RegionDefinition = {
       );
     }
 
-    // Paddock Pass Alpine Switchback → Colossal Northern Hill → Wooden Truss Bridge → Canyon Mesa Dirt Trail
+    // North Expressway 4-Lane Continuation → Colossal Northern Hill → 4-Lane Wooden Truss Bridge → Canyon Mesa Taper
     const colossalHillSamples = COLOSSAL_HILL_ROAD_SAMPLES;
     const colossalGeo = createRibbonGeometry(
       colossalHillSamples,
       false,
-      -ROAD_HALF_WIDTH,
-      ROAD_HALF_WIDTH,
-      0.03,
+      (s) => -getColossalHillHalfWidth(s.x),
+      (s) => getColossalHillHalfWidth(s.x),
+      0.032,
       6,
     );
     const cPos = colossalGeo.attributes.position;
     if (cPos) {
-      const roadColor = new THREE.Color('#767d85');
+      const highwayAsphalt = new THREE.Color('#5a616a');
+      const hillAsphalt = new THREE.Color('#6a727b');
       const woodDeckColor = new THREE.Color('#6f5034');
+      const canyonAsphalt = new THREE.Color('#767d85');
       const vColor = new THREE.Color();
       const colors = new Float32Array(cPos.count * 3);
       for (let i = 0; i < cPos.count; i++) {
         const vx = cPos.getX(i);
+        const vz = cPos.getZ(i);
+        const seamBlend = smoothstep(-252, -295, vz);
         const bridgeBlend = smoothstep(-143.2, -145.0, vx) * (1 - smoothstep(-183.0, -184.8, vx));
-        vColor.copy(roadColor).lerp(woodDeckColor, bridgeBlend);
+        const canyonBlend = 1 - smoothstep(-286, -210, vx);
+        vColor
+          .copy(highwayAsphalt)
+          .lerp(hillAsphalt, seamBlend)
+          .lerp(canyonAsphalt, canyonBlend)
+          .lerp(woodDeckColor, bridgeBlend);
         colors[i * 3] = vColor.r;
         colors[i * 3 + 1] = vColor.g;
         colors[i * 3 + 2] = vColor.b;
@@ -359,18 +387,90 @@ export const mountainRegion: RegionDefinition = {
     group.add(colossalRoadMesh);
 
     const skipColossalCurb = (a: RoadSample, b: RoadSample): boolean => a.isBridge || b.isBridge;
+    const skipColossal4LStripe = (a: RoadSample, b: RoadSample): boolean =>
+      a.isBridge || b.isBridge || a.x < -232 || b.x < -232;
     curbGeos.push(
-      createCurbGeometry(colossalHillSamples, false, ROAD_HALF_WIDTH, 1, 0.01, skipColossalCurb),
-      createCurbGeometry(colossalHillSamples, false, ROAD_HALF_WIDTH, -1, 0.01, skipColossalCurb),
+      createCurbGeometry(
+        colossalHillSamples,
+        false,
+        (s) => getColossalHillHalfWidth(s.x),
+        1,
+        0.01,
+        skipColossalCurb,
+      ),
+      createCurbGeometry(
+        colossalHillSamples,
+        false,
+        (s) => getColossalHillHalfWidth(s.x),
+        -1,
+        0.01,
+        skipColossalCurb,
+      ),
     );
-    collectDashedLineMatrices(dashMatrices, colossalHillSamples, false);
+    addMergedMesh(
+      group,
+      [
+        createSolidStripeGeometry(
+          colossalHillSamples,
+          false,
+          (s) => -(getColossalHillHalfWidth(s.x) - 0.65),
+          0.14,
+          0.046,
+          skipColossal4LStripe,
+        ),
+        createSolidStripeGeometry(
+          colossalHillSamples,
+          false,
+          (s) => getColossalHillHalfWidth(s.x) - 0.65,
+          0.14,
+          0.046,
+          skipColossal4LStripe,
+        ),
+      ],
+      whiteLineMat,
+      false,
+    );
+    addMergedMesh(
+      group,
+      [
+        createSolidStripeGeometry(
+          colossalHillSamples,
+          false,
+          -0.56,
+          0.11,
+          0.047,
+          skipColossal4LStripe,
+        ),
+        createSolidStripeGeometry(
+          colossalHillSamples,
+          false,
+          0.56,
+          0.11,
+          0.047,
+          skipColossal4LStripe,
+        ),
+      ],
+      yellowLineMat,
+      false,
+    );
+    for (const laneOffset of [-3.95, 3.95]) {
+      collectDashedLineMatrices(whiteDashMatrices, colossalHillSamples, false, {
+        lateralOffset: laneOffset,
+        spacing: 5.2,
+        yOffset: 0.048,
+        skipSample: (mx) => mx < -228,
+      });
+    }
+    collectDashedLineMatrices(dashMatrices, colossalHillSamples, false, {
+      skipSample: (mx, _mz, a, b) => !(a.isBridge && b.isBridge) && mx >= -232,
+    });
     for (const side of [-1, 1] as const) {
       addGuardrailAlongSamples(
         railGeos,
         postMatrices,
         colossalHillSamples,
         false,
-        side * (ROAD_HALF_WIDTH + 0.25),
+        (s) => side * (getColossalHillHalfWidth(s.x) + 0.25),
         (a, b) =>
           !(a.isBridge && b.isBridge) &&
           ((a.x > -146.5 && b.x > -146.5 && a.y > 2.2 && b.y > 2.2) ||
@@ -378,83 +478,83 @@ export const mountainRegion: RegionDefinition = {
         wallColliders,
       );
     }
-    addWoodenTrussBridge(group, colossalHillSamples, ROAD_HALF_WIDTH, wallColliders);
+    addWoodenTrussBridge(group, colossalHillSamples, COLOSSAL_HILL_HALF_WIDTH, wallColliders);
 
-    // Elevated Mountain Overpass Bridge curving smoothly into the East Highway Roundabout
-    const roundaboutEdgeDistSq = (ROAD_HALF_WIDTH + 0.15) ** 2;
+    // Elevated Mountain Overpass Bridge curving smoothly down directly onto the 4-Lane Expressway
     const mountainBridgeTrimmed = trimBranchSamples(
       MOUNTAIN_BRIDGE_SAMPLES,
       ROAD_HALF_WIDTH,
       undefined,
-      EAST_HIGHWAY_ROUNDABOUT_SAMPLES,
+      HIGHWAY_4L_SAMPLES,
+      0.25,
     );
     const mountainBridgeGeo = conformBranchRibbonToParents(
-      createRibbonGeometry(mountainBridgeTrimmed, false, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, 0.026),
+      createRibbonGeometry(mountainBridgeTrimmed, false, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, 0.026, 4),
       [
         {
-          samples: EAST_HIGHWAY_ROUNDABOUT_SAMPLES,
-          closed: true,
-          halfWidth: EAST_HIGHWAY_ROUNDABOUT.halfWidth,
+          samples: HIGHWAY_4L_SAMPLES,
+          closed: false,
+          halfWidth: HIGHWAY_4L_HALF_WIDTH,
           yOffset: 0.032,
         },
       ],
-      2.4,
+      2.6,
     );
-    roadGeos.push(mountainBridgeGeo);
-    curbGeos.push(
-      createCurbGeometry(
-        mountainBridgeTrimmed,
-        false,
-        ROAD_HALF_WIDTH,
-        -1,
-        0.01,
-        (a, b) =>
-          isCurbInsideRoad(
-            a,
-            b,
-            -1,
-            ROAD_HALF_WIDTH,
-            EAST_HIGHWAY_ROUNDABOUT_SAMPLES,
-            EAST_HIGHWAY_ROUNDABOUT.halfWidth,
-          ) ||
-          isCurbInsideRoad(
-            a,
-            b,
-            -1,
-            ROAD_HALF_WIDTH,
-            HIGHWAY_NORTH_SLIP_SAMPLES,
-            ROAD_HALF_WIDTH + 0.3,
-          ),
-      ),
-      createCurbGeometry(
-        mountainBridgeTrimmed,
-        false,
-        ROAD_HALF_WIDTH,
-        1,
-        0.01,
-        (a, b) =>
-          isCurbInsideRoad(
-            a,
-            b,
-            1,
-            ROAD_HALF_WIDTH,
-            EAST_HIGHWAY_ROUNDABOUT_SAMPLES,
-            EAST_HIGHWAY_ROUNDABOUT.halfWidth,
-          ) ||
-          isCurbInsideRoad(
-            a,
-            b,
-            1,
-            ROAD_HALF_WIDTH,
-            HIGHWAY_NORTH_SLIP_SAMPLES,
-            ROAD_HALF_WIDTH + 0.3,
-          ),
-      ),
+    const mbPos = mountainBridgeGeo.attributes.position;
+    if (mbPos) {
+      const expresswayColor = new THREE.Color('#5a616a');
+      const mountainColor = new THREE.Color('#767d85');
+      const vColor = new THREE.Color();
+      const colors = new Float32Array(mbPos.count * 3);
+      for (let i = 0; i < mbPos.count; i++) {
+        const blend = smoothstep(98, 120, mbPos.getX(i));
+        vColor.copy(expresswayColor).lerp(mountainColor, blend);
+        colors[i * 3] = vColor.r;
+        colors[i * 3 + 1] = vColor.g;
+        colors[i * 3 + 2] = vColor.b;
+      }
+      mountainBridgeGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    }
+    const mountainBridgeMesh = new THREE.Mesh(
+      mountainBridgeGeo,
+      new THREE.MeshStandardMaterial({
+        color: '#ffffff',
+        vertexColors: true,
+        roughness: 0.9,
+        metalness: 0.04,
+        flatShading: true,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      }),
     );
+    mountainBridgeMesh.receiveShadow = true;
+    group.add(mountainBridgeMesh);
+    for (const side of [-1, 1] as const) {
+      curbGeos.push(
+        createCurbGeometry(
+          mountainBridgeTrimmed,
+          false,
+          ROAD_HALF_WIDTH,
+          side,
+          0.01,
+          undefined,
+          undefined,
+          (a, b) =>
+            clipCurbOutsideRoad(
+              a,
+              b,
+              side,
+              ROAD_HALF_WIDTH,
+              HIGHWAY_4L_SAMPLES,
+              HIGHWAY_4L_HALF_WIDTH,
+            ),
+        ),
+      );
+    }
     collectDashedLineMatrices(dashMatrices, mountainBridgeTrimmed, false, {
       skipSample: (mx, mz) =>
-        minDistSqToSamples(EAST_HIGHWAY_ROUNDABOUT_SAMPLES, mx, mz) < roundaboutEdgeDistSq ||
-        minDistSqToSamples(HIGHWAY_NORTH_SLIP_SAMPLES, mx, mz) < (ROAD_HALF_WIDTH + 0.8) ** 2,
+        minDistSqToSamples(HIGHWAY_4L_SAMPLES, mx, mz) < (HIGHWAY_4L_HALF_WIDTH + 0.8) ** 2,
     });
     addSplineBridgeSupports(
       MOUNTAIN_BRIDGE_SAMPLES,
@@ -503,6 +603,9 @@ export const mountainRegion: RegionDefinition = {
 
     const dashes = buildInstancedDashes(dashMatrices, dashMat);
     if (dashes) group.add(dashes);
+
+    const whiteDashes = buildInstancedDashes(whiteDashMatrices, whiteLineMat, 2.2, 0.22);
+    if (whiteDashes) group.add(whiteDashes);
 
     if (postMatrices.length > 0) {
       const postGeo = new THREE.CylinderGeometry(0.07, 0.08, 0.68, 6);

@@ -10,6 +10,7 @@ import { addMergedMesh } from '../../shared/geometryMerge';
 import {
   type BranchParentSpec,
   buildInstancedDashes,
+  clipCurbOutsideRoad,
   collectDashedLineMatrices,
   conformBranchRibbonToParents,
   createCurbGeometry,
@@ -22,6 +23,7 @@ import {
   CANYON_LANDMARKS,
   CANYON_LOOP_SAMPLES,
   createSeededRandom,
+  CURB_WIDTH,
   getRoadProximity,
   getTerrainHeight,
   isNearPineRangerTrail,
@@ -122,6 +124,7 @@ export const pineForestRegion: RegionDefinition = {
       ROAD_HALF_WIDTH,
       PINE_FOREST_ROAD_SAMPLES,
       CANYON_LOOP_SAMPLES,
+      0.5,
     );
     const linkGeo = conformBranchRibbonToParents(
       createRibbonGeometry(pineCanyonSamples, false, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, 0.026, 4),
@@ -143,12 +146,21 @@ export const pineForestRegion: RegionDefinition = {
     );
     const lPos = linkGeo.attributes.position;
     if (lPos) {
-      const roadColor = new THREE.Color('#737980');
+      const pineConcrete = new THREE.Color('#737980');
+      const snowRoadColor = new THREE.Color('#c7d5e3');
+      const pineEndColor = pineConcrete
+        .clone()
+        .lerp(snowRoadColor, smoothstep(-165, -105, -156.5));
+      const canyonConcrete = new THREE.Color('#767d85');
+      const vColor = new THREE.Color();
       const cols = new Float32Array(lPos.count * 3);
       for (let i = 0; i < lPos.count; i++) {
-        cols[i * 3] = roadColor.r;
-        cols[i * 3 + 1] = roadColor.g;
-        cols[i * 3 + 2] = roadColor.b;
+        const vx = lPos.getX(i);
+        const canyonBlend = smoothstep(-202, -230, vx);
+        vColor.copy(pineEndColor).lerp(canyonConcrete, canyonBlend);
+        cols[i * 3] = vColor.r;
+        cols[i * 3 + 1] = vColor.g;
+        cols[i * 3 + 2] = vColor.b;
       }
       linkGeo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
     }
@@ -161,23 +173,73 @@ export const pineForestRegion: RegionDefinition = {
         a: { x: number; z: number; tx: number; tz: number; y: number; isBridge: boolean },
         b: { x: number; z: number; tx: number; tz: number; y: number; isBridge: boolean },
       ) =>
-        isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, SNOW_LOOP_SAMPLES, ROAD_HALF_WIDTH) ||
-        isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, PINE_CANYON_LINK_SAMPLES, ROAD_HALF_WIDTH + 0.3);
+        isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, SNOW_LOOP_SAMPLES, ROAD_HALF_WIDTH);
 
-    const skipLinkCurb =
+    const clipLinkCurb =
       (side: -1 | 1) =>
       (
         a: { x: number; z: number; tx: number; tz: number; y: number; isBridge: boolean },
         b: { x: number; z: number; tx: number; tz: number; y: number; isBridge: boolean },
-      ) =>
-        isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, PINE_FOREST_ROAD_SAMPLES, ROAD_HALF_WIDTH + 0.3) ||
-        isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, CANYON_LOOP_SAMPLES, ROAD_HALF_WIDTH + 0.3);
+      ) => {
+        const startClipped = clipCurbOutsideRoad(
+          a,
+          b,
+          side,
+          ROAD_HALF_WIDTH,
+          PINE_FOREST_ROAD_SAMPLES,
+          ROAD_HALF_WIDTH + CURB_WIDTH,
+        );
+        if (!startClipped) return null;
+        return clipCurbOutsideRoad(
+          startClipped[0],
+          startClipped[1],
+          side,
+          ROAD_HALF_WIDTH,
+          CANYON_LOOP_SAMPLES,
+          ROAD_HALF_WIDTH + CURB_WIDTH,
+        );
+      };
 
     const curbGeos: THREE.BufferGeometry[] = [
-      createCurbGeometry(pineForestSamples, false, ROAD_HALF_WIDTH, 1, 0.01, skipPineRoadCurb(1)),
+      createCurbGeometry(
+        pineForestSamples,
+        false,
+        ROAD_HALF_WIDTH,
+        1,
+        0.01,
+        skipPineRoadCurb(1),
+        undefined,
+        (a, b) =>
+          clipCurbOutsideRoad(
+            a,
+            b,
+            1,
+            ROAD_HALF_WIDTH,
+            PINE_CANYON_LINK_SAMPLES,
+            ROAD_HALF_WIDTH,
+          ),
+      ),
       createCurbGeometry(pineForestSamples, false, ROAD_HALF_WIDTH, -1, 0.01, skipPineRoadCurb(-1)),
-      createCurbGeometry(pineCanyonSamples, false, ROAD_HALF_WIDTH, 1, 0.01, skipLinkCurb(1)),
-      createCurbGeometry(pineCanyonSamples, false, ROAD_HALF_WIDTH, -1, 0.01, skipLinkCurb(-1)),
+      createCurbGeometry(
+        PINE_CANYON_LINK_SAMPLES,
+        false,
+        ROAD_HALF_WIDTH,
+        1,
+        0.01,
+        undefined,
+        undefined,
+        clipLinkCurb(1),
+      ),
+      createCurbGeometry(
+        PINE_CANYON_LINK_SAMPLES,
+        false,
+        ROAD_HALF_WIDTH,
+        -1,
+        0.01,
+        undefined,
+        undefined,
+        clipLinkCurb(-1),
+      ),
     ];
 
     const dashMatrices: THREE.Matrix4[] = [];

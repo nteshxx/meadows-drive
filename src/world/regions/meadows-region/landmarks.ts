@@ -73,12 +73,48 @@ export function createMeadowsLandmarks(scene: THREE.Scene): {
   const bridgeBody = new THREE.Group();
   bridgeBody.position.set(centerX, deckPeakY, COVERED_BRIDGE_Z);
 
-  // Timber plank deck overlay cleanly sitting above the level asphalt inside the barn
+  const plankTex = (() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#6f482a';
+      ctx.fillRect(0, 0, 256, 128);
+      const planks = 16;
+      const w = 256 / planks;
+      for (let i = 0; i < planks; i++) {
+        ctx.fillStyle = i % 2 === 0 ? '#744b2c' : '#654025';
+        ctx.fillRect(i * w, 0, w - 1, 128);
+        ctx.fillStyle = '#472c18';
+        ctx.fillRect((i + 1) * w - 1, 0, 1, 128);
+      }
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(8, 2);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    return tex;
+  })();
+
+  const plankMat = new THREE.MeshStandardMaterial({
+    color: '#ffffff',
+    map: plankTex,
+    roughness: 0.94,
+    metalness: 0.02,
+    envMapIntensity: 0.22,
+    flatShading: true,
+  });
+
+  // Timber plank deck overlay cleanly sitting flush with approach road edges without sinking wheels
   const plankDeck = new THREE.Mesh(
     new THREE.BoxGeometry(spanLen, 0.14, ROAD_HALF_WIDTH * 2 - 0.1),
-    timberMat,
+    plankMat,
   );
-  plankDeck.position.set(0, -0.01, 0);
+  plankDeck.position.set(0, -0.036, 0);
   plankDeck.receiveShadow = true;
   bridgeBody.add(plankDeck);
 
