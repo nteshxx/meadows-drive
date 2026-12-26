@@ -1422,7 +1422,7 @@ export class WorldEngine {
     );
     this.sound.update(
       this.carState.speed,
-      this.driveInput.forward || this.driveInput.backward,
+      this.carState.throttleLevel,
       this.carState.isBraking,
       this.carState.surface,
       dt,
@@ -1440,6 +1440,8 @@ export class WorldEngine {
       this.carProfile.maxSpeedKmh,
       this.carState.rpmRatio,
       this.carState.isShifting,
+      this.carState.brakePressure,
+      this.carState.isDownshifting,
     );
 
     // Gently recenter mouse-look behind the car after driving without dragging

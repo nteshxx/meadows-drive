@@ -932,12 +932,23 @@ export const deltaRegion: RegionDefinition = {
       skipSample: (mx, mz) =>
         minDistSqToSamples(SNOW_MEADOWS_ROUNDABOUT_SAMPLES, mx, mz) < snowRoundaboutEdgeSq,
     });
+    const snowDashCount = dashMatrices.length;
     const roundaboutEdgeSq = (COASTAL_ROUNDABOUT.halfWidth + 4.4) ** 2;
     collectDashedLineMatrices(dashMatrices, entryTrimmed, false, {
       spacing: 5.4,
       yOffset: 0.032,
-      skipSample: (mx, mz) =>
-        minDistSqToSamples(COASTAL_ROUNDABOUT_SAMPLES, mx, mz) < roundaboutEdgeSq,
+      skipSample: (mx, mz) => {
+        if (minDistSqToSamples(COASTAL_ROUNDABOUT_SAMPLES, mx, mz) < roundaboutEdgeSq) {
+          return true;
+        }
+        const lastSnowDash = snowDashCount > 0 ? dashMatrices[snowDashCount - 1] : undefined;
+        if (lastSnowDash) {
+          const lx = lastSnowDash.elements[12] ?? 0;
+          const lz = lastSnowDash.elements[14] ?? 0;
+          if ((mx - lx) ** 2 + (mz - lz) ** 2 < 4.2 ** 2) return true;
+        }
+        return false;
+      },
     });
     const dashes = buildInstancedDashes(
       dashMatrices,

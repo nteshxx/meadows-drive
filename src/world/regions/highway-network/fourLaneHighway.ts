@@ -126,7 +126,7 @@ function addHighwayGantry(
   for (const side of [-1, 1] as const) {
     const sx = sample.x + nx * side * 3.9;
     const sz = sample.z + nz * side * 3.9;
-    const boardGeo = new THREE.BoxGeometry(5.2, 1.88, 0.16);
+    const boardGeo = new THREE.BoxGeometry(5.2, 1.88, 0.56);
     mtx.compose(pos.set(sx, sample.y + clearH + 0.55, sz), quat, scl.set(1, 1, 1));
     pushTransformedGeometry(signGeos, boardGeo, mtx);
     boardGeo.dispose();
@@ -139,9 +139,9 @@ function addHighwayGantry(
     for (const fDir of [-1, 1] as const) {
       const face = new THREE.Mesh(faceGeo, placardMat);
       face.position.set(
-        sx + sample.tx * fDir * 0.095,
+        sx + sample.tx * fDir * 0.295,
         sample.y + clearH + 0.55,
-        sz + sample.tz * fDir * 0.095,
+        sz + sample.tz * fDir * 0.295,
       );
       face.rotation.y = yaw + (fDir > 0 ? 0 : Math.PI);
       group.add(face);

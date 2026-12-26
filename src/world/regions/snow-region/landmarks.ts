@@ -454,13 +454,14 @@ function buildYetiCave(
   }
   const signTex = new THREE.CanvasTexture(signCanvas);
   signTex.colorSpace = THREE.SRGBColorSpace;
-  const signBoard = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.85, 0.14), [
+  const signFaceMat = new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.75 });
+  const signBoard = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.85, 0.34), [
     woodMat,
     woodMat,
     woodMat,
     woodMat,
-    new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.75 }),
-    woodMat,
+    signFaceMat,
+    signFaceMat,
   ]);
   signBoard.position.y = 1.85;
   signBoard.castShadow = true;

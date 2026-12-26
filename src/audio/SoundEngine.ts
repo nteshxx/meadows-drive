@@ -93,10 +93,93 @@ function makeSeamlessNoiseBuffer(
     }
   }
 
-  // Normalize peak cleanly
   let peak = 0.001;
   for (let i = 0; i < len; i++) peak = Math.max(peak, Math.abs(out[i] ?? 0));
   const norm = 0.7 / peak;
+  for (let i = 0; i < len; i++) out[i] = (out[i] ?? 0) * norm;
+  return out;
+}
+
+/** Generates a warm mechanical brake pad / rotor friction loop with subtle grain. */
+function makeBrakePadBuffer(): Float32Array {
+  const durationSec = 1.1;
+  const len = Math.floor(SAMPLE_RATE * durationSec);
+  const fadeLen = Math.floor(len * 0.15);
+  const raw = new Float32Array(len + fadeLen);
+  const rand = makeSeededRand(4417);
+
+  let lp1 = 0;
+  let lp2 = 0;
+  let hp = 0;
+  let prevIn = 0;
+  for (let i = 0; i < raw.length; i++) {
+    const t = i / SAMPLE_RATE;
+    const white = rand() * 2 - 1;
+    lp1 += 0.18 * (white - lp1);
+    hp = 0.94 * (hp + lp1 - prevIn);
+    prevIn = lp1;
+    // Subtle disc-rotor harmonic modulation + friction grain
+    const rotorHum = Math.sin(Math.PI * 2 * 145 * t) * 0.18 + Math.sin(Math.PI * 2 * 290 * t) * 0.1;
+    const grit = Math.tanh((hp * 1.45 + rotorHum) * 1.6);
+    lp2 += 0.28 * (grit - lp2);
+    raw[i] = lp2;
+  }
+
+  const out = new Float32Array(len);
+  for (let i = 0; i < len; i++) {
+    if (i < fadeLen) {
+      const w = i / fadeLen;
+      out[i] = (raw[i] ?? 0) * w + (raw[len + i] ?? 0) * (1 - w);
+    } else {
+      out[i] = raw[i] ?? 0;
+    }
+  }
+
+  let peak = 0.001;
+  for (let i = 0; i < len; i++) peak = Math.max(peak, Math.abs(out[i] ?? 0));
+  const norm = 0.65 / peak;
+  for (let i = 0; i < len; i++) out[i] = (out[i] ?? 0) * norm;
+  return out;
+}
+
+/** Generates a granular loose-surface (gravel, dirt, sand, snow) tire scrub loop. */
+function makeLooseScrubBuffer(): Float32Array {
+  const durationSec = 1.4;
+  const len = Math.floor(SAMPLE_RATE * durationSec);
+  const fadeLen = Math.floor(len * 0.15);
+  const raw = new Float32Array(len + fadeLen);
+  const rand = makeSeededRand(7721);
+
+  let lp = 0;
+  let hp = 0;
+  let prev = 0;
+  let pebble = 0;
+  for (let i = 0; i < raw.length; i++) {
+    const white = rand() * 2 - 1;
+    // Occasional pebble ticks mixed with filtered grit
+    if (rand() < 0.018) {
+      pebble = (rand() * 2 - 1) * 1.25;
+    }
+    pebble *= 0.86;
+    lp += 0.36 * (white + pebble - lp);
+    hp = 0.91 * (hp + lp - prev);
+    prev = lp;
+    raw[i] = hp;
+  }
+
+  const out = new Float32Array(len);
+  for (let i = 0; i < len; i++) {
+    if (i < fadeLen) {
+      const w = i / fadeLen;
+      out[i] = (raw[i] ?? 0) * w + (raw[len + i] ?? 0) * (1 - w);
+    } else {
+      out[i] = raw[i] ?? 0;
+    }
+  }
+
+  let peak = 0.001;
+  for (let i = 0; i < len; i++) peak = Math.max(peak, Math.abs(out[i] ?? 0));
+  const norm = 0.68 / peak;
   for (let i = 0; i < len; i++) out[i] = (out[i] ?? 0) * norm;
   return out;
 }
@@ -118,10 +201,15 @@ interface EngineAudioSpec {
   rateSpan: number;
   baseVol: number;
   loadVol: number;
+  filterMinHz: number;
+  filterMaxHz: number;
+  synthGain: number;
+  overrunVol: number;
+  crackleChance: number;
 }
 
 const ENGINE_SPECS: Record<EngineSoundKind, EngineAudioSpec> = {
-  // Apex GT: crisp twin-cam V6 scream with wide rev range
+  // Apex GT: crisp twin-cam V6 scream with wide rev range & sharp overrun
   peaky: {
     baseHz: 66,
     lopeHz: 33,
@@ -142,12 +230,17 @@ const ENGINE_SPECS: Record<EngineSoundKind, EngineAudioSpec> = {
       [6, 0.16],
     ],
     lowpassAlpha: 0.72,
-    idleRate: 0.78,
-    rateSpan: 1.38,
-    baseVol: 0.16,
-    loadVol: 0.22,
+    idleRate: 0.76,
+    rateSpan: 1.44,
+    baseVol: 0.15,
+    loadVol: 0.21,
+    filterMinHz: 420,
+    filterMaxHz: 3200,
+    synthGain: 0.055,
+    overrunVol: 0.11,
+    crackleChance: 0.16,
   },
-  // Alpine RS: uneven boxer/flat-4 rally burble + subtle turbo whistle under load
+  // Alpine RS: uneven boxer/flat-4 rally burble + turbo whistle under load + anti-lag pop
   gravel: {
     baseHz: 48,
     lopeHz: 24,
@@ -168,10 +261,15 @@ const ENGINE_SPECS: Record<EngineSoundKind, EngineAudioSpec> = {
     ],
     whistleHz: 1180,
     lowpassAlpha: 0.65,
-    idleRate: 0.76,
-    rateSpan: 1.12,
-    baseVol: 0.17,
+    idleRate: 0.75,
+    rateSpan: 1.18,
+    baseVol: 0.16,
     loadVol: 0.21,
+    filterMinHz: 360,
+    filterMaxHz: 2450,
+    synthGain: 0.05,
+    overrunVol: 0.12,
+    crackleChance: 0.22,
   },
   // Coastline Spider: warm smooth straight-6 touring exhaust
   cruise: {
@@ -193,9 +291,14 @@ const ENGINE_SPECS: Record<EngineSoundKind, EngineAudioSpec> = {
     ],
     lowpassAlpha: 0.6,
     idleRate: 0.74,
-    rateSpan: 1.16,
-    baseVol: 0.16,
+    rateSpan: 1.2,
+    baseVol: 0.15,
     loadVol: 0.19,
+    filterMinHz: 340,
+    filterMaxHz: 2250,
+    synthGain: 0.045,
+    overrunVol: 0.09,
+    crackleChance: 0.05,
   },
   // Meadows Bronco: deep low-frequency big-block / diesel 4x4 throb
   throb: {
@@ -217,20 +320,39 @@ const ENGINE_SPECS: Record<EngineSoundKind, EngineAudioSpec> = {
     ],
     lowpassAlpha: 0.42,
     idleRate: 0.72,
-    rateSpan: 0.92,
-    baseVol: 0.2,
-    loadVol: 0.22,
+    rateSpan: 0.96,
+    baseVol: 0.18,
+    loadVol: 0.21,
+    filterMinHz: 260,
+    filterMaxHz: 1550,
+    synthGain: 0.06,
+    overrunVol: 0.1,
+    crackleChance: 0.03,
   },
 };
 
 /** Generates a seamless 1.0s phase-locked engine layer tailored to vehicle character. */
-function makeEngineLayerBuffer(kind: EngineSoundKind, layer: 'base' | 'load'): Float32Array {
+function makeEngineLayerBuffer(
+  kind: EngineSoundKind,
+  layer: 'base' | 'load' | 'overrun',
+): Float32Array {
   const spec = ENGINE_SPECS[kind];
   const duration = 1.0;
   const len = Math.floor(SAMPLE_RATE * duration);
   const out = new Float32Array(len);
-  const partials = layer === 'base' ? spec.harmonics : spec.loadHarmonics;
-  const rand = makeSeededRand(kind.charCodeAt(0) * 131 + (layer === 'load' ? 97 : 13));
+  const partials =
+    layer === 'base'
+      ? spec.harmonics
+      : layer === 'load'
+        ? spec.loadHarmonics
+        : ([
+            [0.5, 0.42],
+            [1, 0.76],
+            [1.5, 0.34],
+            [2, 0.26],
+          ] as const);
+  const seedOffset = layer === 'load' ? 97 : layer === 'overrun' ? 211 : 13;
+  const rand = makeSeededRand(kind.charCodeAt(0) * 131 + seedOffset);
 
   let lp = 0;
   for (let i = 0; i < len; i++) {
@@ -242,11 +364,19 @@ function makeEngineLayerBuffer(kind: EngineSoundKind, layer: 'base' | 'load'): F
     if (layer === 'load' && spec.whistleHz) {
       sum += Math.sin(Math.PI * 2 * spec.whistleHz * t) * 0.085;
     }
+    const lopeDepth = layer === 'overrun' ? spec.lopeDepth * 1.45 + 0.12 : spec.lopeDepth;
     const lope =
-      1 - spec.lopeDepth * 0.5 + spec.lopeDepth * 0.5 * Math.sin(Math.PI * 2 * spec.lopeHz * t);
-    const grit = layer === 'load' ? (rand() * 2 - 1) * 0.045 : (rand() * 2 - 1) * 0.015;
-    const shaped = Math.tanh((sum * lope + grit) * spec.drive);
-    lp += spec.lowpassAlpha * (shaped - lp);
+      1 - lopeDepth * 0.5 + lopeDepth * 0.5 * Math.sin(Math.PI * 2 * spec.lopeHz * t);
+    const grit =
+      layer === 'load'
+        ? (rand() * 2 - 1) * 0.045
+        : layer === 'overrun'
+          ? (rand() * 2 - 1) * 0.06
+          : (rand() * 2 - 1) * 0.015;
+    const drive = layer === 'overrun' ? spec.drive * 0.92 : spec.drive;
+    const shaped = Math.tanh((sum * lope + grit) * drive);
+    const lpAlpha = layer === 'overrun' ? Math.min(0.45, spec.lowpassAlpha * 0.65) : spec.lowpassAlpha;
+    lp += lpAlpha * (shaped - lp);
     out[i] = lp;
   }
 
@@ -258,16 +388,25 @@ function makeEngineLayerBuffer(kind: EngineSoundKind, layer: 'base' | 'load'): F
 }
 
 /** Generates a brief characterful gear-shift exhaust/turbo cue one-shot. */
-function makeShiftBuffer(kind: EngineSoundKind): Float32Array {
-  const len = Math.floor(SAMPLE_RATE * 0.14);
+function makeShiftBuffer(kind: EngineSoundKind, isDownshift: boolean): Float32Array {
+  const duration = isDownshift ? 0.17 : 0.14;
+  const len = Math.floor(SAMPLE_RATE * duration);
   const out = new Float32Array(len);
-  const rand = makeSeededRand(kind.charCodeAt(1) * 313);
+  const rand = makeSeededRand(kind.charCodeAt(1) * 313 + (isDownshift ? 55 : 0));
   let phase = 0;
   for (let i = 0; i < len; i++) {
     const t = i / SAMPLE_RATE;
-    const env = Math.exp(-t * (kind === 'peaky' ? 28 : 20));
-    if (kind === 'gravel') {
-      // Subtle turbo blow-off flutter
+    const env = isDownshift
+      ? Math.min(1, t / 0.025) * Math.exp(-Math.max(0, t - 0.025) * 16)
+      : Math.exp(-t * (kind === 'peaky' ? 28 : 20));
+    if (isDownshift) {
+      const blipStart = kind === 'peaky' ? 128 : kind === 'throb' ? 76 : 104;
+      const freq = blipStart * (0.72 + 0.45 * Math.exp(-t * 14));
+      phase += (Math.PI * 2 * freq) / SAMPLE_RATE;
+      const bark = Math.tanh((Math.sin(phase) * 0.75 + Math.sin(phase * 2) * 0.45) * 1.5);
+      const rasp = (rand() * 2 - 1) * 0.22 * Math.exp(-t * 22);
+      out[i] = (bark + rasp) * env;
+    } else if (kind === 'gravel') {
       const flutter = 0.6 + 0.4 * Math.sin(Math.PI * 2 * 48 * t);
       const whistle = Math.sin(Math.PI * 2 * (1450 - t * 3200) * t) * 0.45;
       const air = (rand() * 2 - 1) * 0.4;
@@ -278,6 +417,23 @@ function makeShiftBuffer(kind: EngineSoundKind): Float32Array {
       const pop = Math.sin(phase) * 0.65 + (rand() * 2 - 1) * 0.25 * Math.exp(-t * 32);
       out[i] = pop * env;
     }
+  }
+  return out;
+}
+
+/** Generates a brief exhaust overrun pop/crackle one-shot. */
+function makeExhaustPopBuffer(): Float32Array {
+  const len = Math.floor(SAMPLE_RATE * 0.11);
+  const out = new Float32Array(len);
+  const rand = makeSeededRand(5519);
+  let phase = 0;
+  for (let i = 0; i < len; i++) {
+    const t = i / SAMPLE_RATE;
+    const freq = 105 * Math.exp(-t * 22) + 42;
+    phase += (Math.PI * 2 * freq) / SAMPLE_RATE;
+    const env = Math.exp(-t * 32);
+    const snap = (rand() * 2 - 1) * 0.45 * Math.exp(-t * 48);
+    out[i] = Math.tanh((Math.sin(phase) * 0.7 + snap) * 1.6) * env;
   }
   return out;
 }
@@ -299,12 +455,31 @@ function makeImpactBuffer(): Float32Array {
   return out;
 }
 
+interface SynthInductionRig {
+  oscMain: OscillatorNode;
+  oscHarm: OscillatorNode;
+  filter: BiquadFilterNode;
+  gain: GainNode;
+}
+
+interface EngineLoopSet {
+  base: Howl;
+  load: Howl;
+  overrun: Howl;
+  shift: Howl;
+  downshift: Howl;
+}
+
 export class SoundEngine {
   private readonly blobUrls: string[] = [];
-  private readonly engineLoops: Record<EngineSoundKind, { base: Howl; load: Howl; shift: Howl }>;
+  private readonly engineLoops: Record<EngineSoundKind, EngineLoopSet>;
   private readonly skidHowl: Howl;
+  private readonly brakePadHowl: Howl;
+  private readonly looseScrubHowl: Howl;
+  private readonly exhaustPopHowl: Howl;
   private readonly impactHowl: Howl;
   private readonly ambience: { name: Ambience; loop: Howl; gain: number }[] = [];
+  private synthRig: SynthInductionRig | null = null;
 
   private activeEngine: EngineSoundKind = 'cruise';
   private started = false;
@@ -315,10 +490,19 @@ export class SoundEngine {
   private lastAppliedRate = -1;
   private lastBaseVol = -1;
   private lastLoadVol = -1;
+  private lastOverrunVol = -1;
   private lastSkidVol = -1;
+  private lastBrakePadVol = -1;
+  private lastLooseScrubVol = -1;
   private throttleBlend = 0;
+  private prevThrottleBlend = 0;
+  private popCooldown = 0;
+  private absPhase = 0;
   private wasShifting = false;
+  private wasDownshifting = false;
   private skidVolume = 0;
+  private brakePadVolume = 0;
+  private looseScrubVolume = 0;
   private disposed = false;
 
   constructor() {
@@ -345,17 +529,22 @@ export class SoundEngine {
       });
     };
 
-    const loops = {} as Record<EngineSoundKind, { base: Howl; load: Howl; shift: Howl }>;
+    const loops = {} as Record<EngineSoundKind, EngineLoopSet>;
     for (const kind of ENGINE_KINDS) {
       const spec = ENGINE_SPECS[kind];
       loops[kind] = {
         base: createLoop(makeEngineLayerBuffer(kind, 'base'), spec.idleRate),
         load: createLoop(makeEngineLayerBuffer(kind, 'load'), spec.idleRate),
-        shift: createOneShot(makeShiftBuffer(kind), kind === 'gravel' ? 0.08 : 0.065),
+        overrun: createLoop(makeEngineLayerBuffer(kind, 'overrun'), spec.idleRate),
+        shift: createOneShot(makeShiftBuffer(kind, false), kind === 'gravel' ? 0.08 : 0.065),
+        downshift: createOneShot(makeShiftBuffer(kind, true), 0.085),
       };
     }
     this.engineLoops = loops;
     this.skidHowl = createLoop(makeSeamlessNoiseBuffer(1.2, 909, 0.55, 0.92));
+    this.brakePadHowl = createLoop(makeBrakePadBuffer());
+    this.looseScrubHowl = createLoop(makeLooseScrubBuffer());
+    this.exhaustPopHowl = createOneShot(makeExhaustPopBuffer(), 0.09);
     this.impactHowl = createOneShot(makeImpactBuffer());
     const layer = (name: Ambience, samples: Float32Array) => {
       this.ambience.push({ name, loop: createLoop(samples), gain: 0 });
@@ -365,6 +554,50 @@ export class SoundEngine {
     layer('rain', makeSeamlessNoiseBuffer(4, 19, 0.64, 0.93));
     layer('birds', fieldCalls(SAMPLE_RATE, false));
     layer('insects', fieldCalls(SAMPLE_RATE, true));
+  }
+
+  private ensureSynthRig(): void {
+    if (this.synthRig || !Howler.usingWebAudio || !Howler.ctx || !Howler.masterGain) return;
+    try {
+      const ctx = Howler.ctx;
+      const oscMain = ctx.createOscillator();
+      const oscHarm = ctx.createOscillator();
+      const harmGain = ctx.createGain();
+      const shaper = ctx.createWaveShaper();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+
+      oscMain.type = 'sawtooth';
+      oscHarm.type = 'triangle';
+      harmGain.gain.value = 0.45;
+
+      // Soft warm saturation curve for intake/exhaust body
+      const curve = new Float32Array(256);
+      for (let i = 0; i < 256; i++) {
+        const x = (i * 2) / 255 - 1;
+        curve[i] = Math.tanh(x * 1.8);
+      }
+      shaper.curve = curve;
+
+      filter.type = 'lowpass';
+      filter.frequency.value = 380;
+      filter.Q.value = 1.6;
+      gain.gain.value = 0;
+
+      oscMain.connect(shaper);
+      oscHarm.connect(harmGain);
+      harmGain.connect(shaper);
+      shaper.connect(filter);
+      filter.connect(gain);
+      gain.connect(Howler.masterGain);
+
+      oscMain.start();
+      oscHarm.start();
+
+      this.synthRig = { oscMain, oscHarm, filter, gain };
+    } catch {
+      this.synthRig = null;
+    }
   }
 
   public isMuted(): boolean {
@@ -390,10 +623,14 @@ export class SoundEngine {
   public unlock(): void {
     if (this.disposed || this.started) return;
     this.started = true;
+    this.ensureSynthRig();
     const active = this.engineLoops[this.activeEngine];
     active.base.play();
     active.load.play();
+    active.overrun.play();
     this.skidHowl.play();
+    this.brakePadHowl.play();
+    this.looseScrubHowl.play();
     for (const { loop } of this.ambience) loop.play();
   }
 
@@ -402,9 +639,11 @@ export class SoundEngine {
     const prev = this.engineLoops[this.activeEngine];
     prev.base.volume(0);
     prev.load.volume(0);
+    prev.overrun.volume(0);
     if (this.started) {
       prev.base.stop();
       prev.load.stop();
+      prev.overrun.stop();
     }
     this.activeEngine = kind;
     const spec = ENGINE_SPECS[kind];
@@ -412,14 +651,18 @@ export class SoundEngine {
     this.lastAppliedRate = -1;
     this.lastBaseVol = -1;
     this.lastLoadVol = -1;
+    this.lastOverrunVol = -1;
     if (this.started) {
       const next = this.engineLoops[kind];
       next.base.rate(spec.idleRate);
       next.load.rate(spec.idleRate);
+      next.overrun.rate(spec.idleRate);
       next.base.volume(0);
       next.load.volume(0);
+      next.overrun.volume(0);
       next.base.play();
       next.load.play();
+      next.overrun.play();
     }
   }
 
@@ -435,7 +678,7 @@ export class SoundEngine {
 
   public update(
     speedMps: number,
-    throttleActive: boolean,
+    throttleLevel: number,
     isBraking: boolean,
     surface: SurfaceType,
     dt: number,
@@ -446,6 +689,8 @@ export class SoundEngine {
     maxSpeedKmh = MAX_SPEED_KMH,
     rpmRatio?: number,
     isShifting = false,
+    brakePressure = 0,
+    isDownshifting = false,
   ): void {
     if (this.disposed || !this.started) return;
     if (engine !== this.activeEngine) {
@@ -479,34 +724,67 @@ export class SoundEngine {
     }
     this.wasShifting = isShifting;
 
-    const targetThrottle = throttleActive && !isShifting ? 1 : 0;
-    this.throttleBlend += (targetThrottle - this.throttleBlend) * (1 - Math.exp(-12 * dt));
+    if (isDownshifting && !this.wasDownshifting && !this.muted && !this.hidden) {
+      active.downshift.rate(0.92 + speedNorm * 0.22);
+      active.downshift.play();
+    }
+    this.wasDownshifting = isDownshifting;
 
-    const loadNorm = rpmRatio !== undefined ? speedNorm * 0.3 + rpmRatio * 0.7 : speedNorm;
+    const targetThrottle = isShifting ? 0 : Math.max(0, Math.min(1, throttleLevel));
+    this.prevThrottleBlend = this.throttleBlend;
+    this.throttleBlend += (targetThrottle - this.throttleBlend) * (1 - Math.exp(-14 * dt));
+
+    const rpm = rpmRatio ?? speedNorm;
+    const loadNorm = speedNorm * 0.25 + rpm * 0.75;
     const curvedLoad =
       this.activeEngine === 'peaky'
-        ? loadNorm ** 1.35
+        ? loadNorm ** 1.32
         : this.activeEngine === 'throb'
           ? loadNorm ** 0.8
           : loadNorm;
 
+    const downshiftBoost = isDownshifting ? 0.1 : 0;
     const targetRate =
       spec.idleRate +
       curvedLoad * spec.rateSpan +
-      this.throttleBlend * 0.06 +
-      driftIntensity * 0.08;
-    const pitchFollow = isShifting ? 22 : 16;
+      this.throttleBlend * 0.07 +
+      driftIntensity * 0.08 +
+      downshiftBoost;
+    const pitchFollow = isShifting ? 24 : isDownshifting ? 22 : 16;
     this.engineRate += (targetRate - this.engineRate) * (1 - Math.exp(-pitchFollow * dt));
 
-    const shiftDuck = isShifting ? 0.62 : 1;
-    const baseVol = (spec.baseVol + loadNorm * 0.09 + this.throttleBlend * 0.04) * shiftDuck;
+    const shiftDuck = isShifting ? 0.58 : 1;
+    const baseVol = (spec.baseVol + loadNorm * 0.08 + this.throttleBlend * 0.035) * shiftDuck;
     const loadVol =
-      spec.loadVol * (0.25 + 0.75 * loadNorm) * (0.35 + 0.65 * this.throttleBlend) * shiftDuck;
+      spec.loadVol * (0.18 + 0.82 * loadNorm) * (0.22 + 0.78 * this.throttleBlend) * shiftDuck;
+
+    // Off-throttle engine-braking overrun when decelerating from mid/high RPM
+    const coastingFactor = (1 - this.throttleBlend) * Math.max(0, Math.min(1, (rpm - 0.28) / 0.55));
+    const overrunVol =
+      spec.overrunVol * coastingFactor * (0.45 + 0.55 * speedNorm) * (isBraking ? 1.15 : 1);
+
+    // Occasional exhaust pop/burble when snapping off throttle from high RPM
+    this.popCooldown = Math.max(0, this.popCooldown - dt);
+    const snappedOffThrottle = this.prevThrottleBlend > 0.55 && targetThrottle < 0.15;
+    if (
+      (snappedOffThrottle || (coastingFactor > 0.55 && isBraking)) &&
+      rpm > 0.5 &&
+      this.popCooldown <= 0 &&
+      !this.muted &&
+      !this.hidden &&
+      Math.random() < spec.crackleChance * (snappedOffThrottle ? 2.5 : dt * 4.5)
+    ) {
+      this.popCooldown = 0.24;
+      this.exhaustPopHowl.rate(0.88 + Math.random() * 0.28);
+      this.exhaustPopHowl.volume(0.04 + rpm * 0.055);
+      this.exhaustPopHowl.play();
+    }
 
     if (Math.abs(this.engineRate - this.lastAppliedRate) > 0.002) {
       this.lastAppliedRate = this.engineRate;
       active.base.rate(this.engineRate);
       active.load.rate(this.engineRate);
+      active.overrun.rate(Math.max(0.55, this.engineRate * 0.94));
     }
     if (Math.abs(baseVol - this.lastBaseVol) > 0.002) {
       this.lastBaseVol = baseVol;
@@ -516,17 +794,74 @@ export class SoundEngine {
       this.lastLoadVol = loadVol;
       active.load.volume(loadVol);
     }
+    if (Math.abs(overrunVol - this.lastOverrunVol) > 0.002) {
+      this.lastOverrunVol = overrunVol;
+      active.overrun.volume(overrunVol);
+    }
 
-    // Subtle tire skid sound from braking and lateral drift slip (kept below engine level)
-    const brakeSkid =
-      grounded && isBraking && absSpeed > 6 ? Math.min(0.075, (absSpeed - 6) * 0.0045) : 0;
-    const surfaceSkidScale = HARD_SKID_SURFACES.has(surface) ? 1 : 0.45;
-    const driftSkid = grounded ? driftIntensity * 0.085 * surfaceSkidScale : 0;
-    const targetSkid = Math.max(brakeSkid, driftSkid);
+    // Real-time filtered Web Audio induction layer for crisp throttle opening & overrun closing
+    if (this.synthRig && Howler.ctx) {
+      const now = Howler.ctx.currentTime;
+      const fundamentalHz = spec.baseHz * this.engineRate;
+      const cutoff =
+        spec.filterMinHz +
+        (spec.filterMaxHz - spec.filterMinHz) *
+          Math.min(1, this.throttleBlend * 0.65 + curvedLoad * 0.35 + (isDownshifting ? 0.15 : 0));
+      const targetSynthGain =
+        spec.synthGain * (0.18 + 0.82 * this.throttleBlend) * (0.35 + 0.65 * loadNorm) * shiftDuck;
+
+      this.synthRig.oscMain.frequency.setTargetAtTime(fundamentalHz, now, 0.025);
+      this.synthRig.oscHarm.frequency.setTargetAtTime(fundamentalHz * 2, now, 0.025);
+      this.synthRig.filter.frequency.setTargetAtTime(cutoff, now, 0.03);
+      this.synthRig.gain.gain.setTargetAtTime(targetSynthGain, now, 0.03);
+    }
+
+    // Braking & surface traction sounds
+    const isHardSurface = HARD_SKID_SURFACES.has(surface);
+    const activeBrake = grounded && isBraking ? Math.max(0.15, brakePressure) : 0;
+
+    // 1. Mechanical brake pad/rotor friction (audible across all speeds above 0.7 m/s, including low-speed stop bite)
+    const speedFactor = Math.min(1, absSpeed / 22);
+    const lowSpeedBite = absSpeed > 0.7 && absSpeed < 5.5 ? (1 - (absSpeed - 0.7) / 4.8) * 0.35 : 0;
+    const targetBrakePad =
+      grounded && isBraking && absSpeed > 0.7
+        ? Math.min(0.115, activeBrake * (0.045 + 0.07 * speedFactor + lowSpeedBite * 0.045))
+        : 0;
+    this.brakePadVolume += (targetBrakePad - this.brakePadVolume) * (1 - Math.exp(-15 * dt));
+    if (Math.abs(this.brakePadVolume - this.lastBrakePadVol) > 0.002) {
+      this.lastBrakePadVol = this.brakePadVolume;
+      this.brakePadHowl.volume(this.brakePadVolume);
+      this.brakePadHowl.rate(0.82 + speedFactor * 0.42);
+    }
+
+    // 2. Hard-surface tire squeal (drift slip + threshold braking with subtle ABS pulse)
+    this.absPhase = (this.absPhase + dt * 15) % 1;
+    const absPulse = 0.75 + 0.25 * Math.sin(this.absPhase * Math.PI * 2);
+    const thresholdBrakeSkid =
+      grounded && isBraking && isHardSurface && absSpeed > 7.5 && activeBrake > 0.65
+        ? Math.min(0.085, ((absSpeed - 7.5) / 28) * (activeBrake - 0.6) * 0.22) * absPulse
+        : 0;
+    const driftSkid = grounded && isHardSurface ? driftIntensity * 0.095 : 0;
+    const targetSkid = Math.max(thresholdBrakeSkid, driftSkid);
     this.skidVolume += (targetSkid - this.skidVolume) * (1 - Math.exp(-12 * dt));
     if (Math.abs(this.skidVolume - this.lastSkidVol) > 0.002) {
       this.lastSkidVol = this.skidVolume;
       this.skidHowl.volume(this.skidVolume);
+    }
+
+    // 3. Loose-surface gravel/sand/snow/grass tire scrub under braking or sliding
+    const targetLooseScrub =
+      grounded && !isHardSurface
+        ? Math.max(
+            isBraking && absSpeed > 1.5 ? activeBrake * Math.min(0.11, absSpeed * 0.007) : 0,
+            driftIntensity * 0.12,
+          )
+        : 0;
+    this.looseScrubVolume += (targetLooseScrub - this.looseScrubVolume) * (1 - Math.exp(-12 * dt));
+    if (Math.abs(this.looseScrubVolume - this.lastLooseScrubVol) > 0.002) {
+      this.lastLooseScrubVol = this.looseScrubVolume;
+      this.looseScrubHowl.volume(this.looseScrubVolume);
+      this.looseScrubHowl.rate(0.85 + speedNorm * 0.38);
     }
   }
 
@@ -534,13 +869,32 @@ export class SoundEngine {
     if (this.disposed) return;
     this.disposed = true;
 
+    if (this.synthRig) {
+      try {
+        this.synthRig.oscMain.stop();
+        this.synthRig.oscHarm.stop();
+        this.synthRig.oscMain.disconnect();
+        this.synthRig.oscHarm.disconnect();
+        this.synthRig.filter.disconnect();
+        this.synthRig.gain.disconnect();
+      } catch {
+        // Ignore already-stopped oscillator errors
+      }
+      this.synthRig = null;
+    }
+
     for (const kind of ENGINE_KINDS) {
       const set = this.engineLoops[kind];
       set.base.unload();
       set.load.unload();
+      set.overrun.unload();
       set.shift.unload();
+      set.downshift.unload();
     }
     this.skidHowl.unload();
+    this.brakePadHowl.unload();
+    this.looseScrubHowl.unload();
+    this.exhaustPopHowl.unload();
     this.impactHowl.unload();
     for (const { loop } of this.ambience) loop.unload();
     for (const url of this.blobUrls) URL.revokeObjectURL(url);

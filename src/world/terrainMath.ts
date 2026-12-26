@@ -1086,20 +1086,8 @@ function buildSeaBridgeSamples(): RoadSample[] {
 
 export const SEA_BRIDGE_SAMPLES: RoadSample[] = buildSeaBridgeSamples();
 
-/** Coastal Roundabout west arm → Delta Village (continues seamlessly southwest into Delta Snow Link). */
-export const DELTA_ENTRY_SAMPLES: RoadSample[] = buildRoadSamples(
-  [
-    [-99.8, 216.5],
-    [-122, 228],
-    [-142, 250],
-    [-160, 276],
-  ],
-  54,
-  false,
-);
-
-/** Snow-Meadows Roundabout south arm → sweeping alpine snow curve down into Delta Village. */
-function buildDeltaSnowLinkSamples(): RoadSample[] {
+/** Continuous coastal-to-snow corridor through Delta Village so the bend at (-160, 276) has C2 curvature continuity. */
+const DELTA_CORRIDOR_SAMPLES: readonly RoadSample[] = (() => {
   const samples = buildRoadSamples(
     [
       [-172, ROAD_BASE_Y, 12],
@@ -1114,20 +1102,23 @@ function buildDeltaSnowLinkSamples(): RoadSample[] {
       [-272, 0.22, 178],
       [-278, 0.12, 214],
       [-280, ROAD_BASE_Y, 250],
-      [-262, ROAD_BASE_Y, 284],
-      [-228, ROAD_BASE_Y, 296],
-      [-195, ROAD_BASE_Y, 295],
-      [-178, ROAD_BASE_Y, 287],
+      [-270, ROAD_BASE_Y, 272],
+      [-246, ROAD_BASE_Y, 291],
+      [-214, ROAD_BASE_Y, 296],
+      [-184, ROAD_BASE_Y, 291],
       [-160, ROAD_BASE_Y, 276],
+      [-141, ROAD_BASE_Y, 251],
+      [-122, ROAD_BASE_Y, 228],
+      [-99.8, ROAD_BASE_Y, 216.5],
     ],
-    184,
+    260,
     false,
   );
   // Mark samples over the meandering west stream as a low footbridge with smooth approach ramps
   const streamCenter = (sz: number): number => -196 + 14 * Math.sin(sz * 0.026);
   const streamHalf = (sz: number): number => 11 + 2.4 * Math.sin(sz * 0.04);
   for (const s of samples) {
-    if (s.z < 260 || s.x < -215) continue;
+    if (s.z < 260 || s.x < -215 || s.x > -152) continue;
     const dx = Math.abs(s.x - streamCenter(s.z));
     const deckEnd = streamHalf(s.z) + 2;
     const rampEnd = deckEnd + 11.5;
@@ -1138,8 +1129,35 @@ function buildDeltaSnowLinkSamples(): RoadSample[] {
     }
   }
   return samples;
-}
-export const DELTA_SNOW_LINK_SAMPLES: RoadSample[] = buildDeltaSnowLinkSamples();
+})();
+
+const DELTA_CORRIDOR_SEAM_INDEX = (() => {
+  let best = 0;
+  let bestDist = Infinity;
+  for (let i = 0; i < DELTA_CORRIDOR_SAMPLES.length; i++) {
+    const s = DELTA_CORRIDOR_SAMPLES[i];
+    if (!s) continue;
+    const d = Math.hypot(s.x - -160, s.z - 276);
+    if (d < bestDist) {
+      bestDist = d;
+      best = i;
+    }
+  }
+  return best;
+})();
+
+/** Coastal Roundabout west arm → Delta Village (continues seamlessly southwest into Delta Snow Link). */
+export const DELTA_ENTRY_SAMPLES: RoadSample[] = DELTA_CORRIDOR_SAMPLES.slice(
+  DELTA_CORRIDOR_SEAM_INDEX,
+)
+  .reverse()
+  .map((s) => ({ ...s, tx: -s.tx, tz: -s.tz }));
+
+/** Snow-Meadows Roundabout south arm → sweeping alpine snow curve down into Delta Village. */
+export const DELTA_SNOW_LINK_SAMPLES: RoadSample[] = DELTA_CORRIDOR_SAMPLES.slice(
+  0,
+  DELTA_CORRIDOR_SEAM_INDEX + 1,
+).map((s) => ({ ...s }));
 
 /** Great Pyramid west overlook rotunda plaza allowing smooth panoramic turnaround at the top of the ramp. */
 export const PYRAMID_TURNAROUND = {
@@ -1280,12 +1298,6 @@ const snowRoadStart = SNOW_LOOP_SAMPLES[0];
 if (canyonRoadEnd && snowRoadStart) {
   canyonRoadEnd.tx = snowRoadStart.tx;
   canyonRoadEnd.tz = snowRoadStart.tz;
-}
-const deltaLinkEnd = DELTA_SNOW_LINK_SAMPLES[DELTA_SNOW_LINK_SAMPLES.length - 1];
-const deltaEntryEnd = DELTA_ENTRY_SAMPLES[DELTA_ENTRY_SAMPLES.length - 1];
-if (deltaLinkEnd && deltaEntryEnd) {
-  deltaLinkEnd.tx = -deltaEntryEnd.tx;
-  deltaLinkEnd.tz = -deltaEntryEnd.tz;
 }
 
 /** Skyline Circuit (northeast): counter-clockwise GP loop with elevated Carousel & Overpass Bridge. */

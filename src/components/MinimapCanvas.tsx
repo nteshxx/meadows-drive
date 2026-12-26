@@ -359,9 +359,9 @@ export function MinimapCanvas({
     }
 
     // Subtle forward heading cone
-    const arrowScale = followCar ? 1.3 : 0.95;
-    const coneLen = 28 * arrowScale;
-    const coneHalfW = 14 * arrowScale;
+    const arrowScale = followCar ? 1.95 : 1.425;
+    const coneLen = 24 * arrowScale;
+    const coneHalfW = 12 * arrowScale;
     const coneGrad = ctx.createLinearGradient(0, 0, 0, -coneLen);
     coneGrad.addColorStop(0, 'rgba(255, 224, 102, 0.24)');
     coneGrad.addColorStop(1, 'rgba(255, 224, 102, 0)');

@@ -419,13 +419,13 @@ export function createLakeLandmarks(scene: THREE.Scene): LakeLandmarksRig {
       map: getWayfindingSignTexture('LAKEWOOD MARINA', 'SCENIC TIMBER PIER', '#f5b942', '#173742'),
       roughness: 0.5,
     });
-    const board = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.25, 4.6), harborMat);
+    const board = new THREE.Mesh(new THREE.BoxGeometry(0.44, 1.25, 4.6), harborMat);
     board.position.set(archX, archDeckY + 4.65, PIER_Z);
     group.add(board);
     const signFaceGeo = new THREE.PlaneGeometry(4.4, 1.12);
     for (const dir of [-1, 1] as const) {
       const sf = new THREE.Mesh(signFaceGeo, signMat);
-      sf.position.set(archX + dir * 0.095, archDeckY + 4.65, PIER_Z);
+      sf.position.set(archX + dir * 0.235, archDeckY + 4.65, PIER_Z);
       sf.rotation.y = dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
       group.add(sf);
     }

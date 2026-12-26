@@ -186,7 +186,7 @@ export const microLandmarksOverlay: RegionDefinition = {
         );
         pushTransformedGeometry(
           signGeos,
-          new THREE.BoxGeometry(0.14, 0.68, 2.6),
+          new THREE.BoxGeometry(0.42, 0.68, 2.6),
           new THREE.Matrix4().makeTranslation(ax, topY - 0.46, az),
         );
       }

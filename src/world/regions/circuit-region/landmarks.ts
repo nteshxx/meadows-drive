@@ -432,7 +432,7 @@ export function createCircuitLandmarks(scene: THREE.Scene): CircuitLandmarksRig 
     }
     addMergedMesh(group, trussGeos, steelMat, true, true);
 
-    const backing = new THREE.Mesh(new THREE.BoxGeometry(0.24, 2.35, 11.4), darkMat);
+    const backing = new THREE.Mesh(new THREE.BoxGeometry(1.56, 2.35, 11.4), darkMat);
     backing.position.set(sx, gantryY + 0.35, sz);
     backing.castShadow = true;
     group.add(backing);
@@ -440,7 +440,7 @@ export function createCircuitLandmarks(scene: THREE.Scene): CircuitLandmarksRig 
     const gantryBannerGeo = new THREE.PlaneGeometry(11.1, 2.15);
     for (const faceDir of [-1, 1] as const) {
       const face = new THREE.Mesh(gantryBannerGeo, gantryBannerMat);
-      face.position.set(sx + faceDir * 0.14, gantryY + 0.35, sz);
+      face.position.set(sx + faceDir * 0.795, gantryY + 0.35, sz);
       face.rotation.y = faceDir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
       group.add(face);
     }
@@ -497,7 +497,7 @@ export function createCircuitLandmarks(scene: THREE.Scene): CircuitLandmarksRig 
       const boardWrap = new THREE.Group();
       boardWrap.position.set(bx, deckY + archH + 0.45, bz);
       boardWrap.rotation.y = yaw;
-      const overpassBoard = new THREE.Mesh(new THREE.BoxGeometry(10.8, 2.05, 0.26), darkMat);
+      const overpassBoard = new THREE.Mesh(new THREE.BoxGeometry(10.8, 2.05, 0.56), darkMat);
       boardWrap.add(overpassBoard);
       const overpassBannerMat = new THREE.MeshStandardMaterial({
         map: getCircuitGantryTexture(),
@@ -506,7 +506,7 @@ export function createCircuitLandmarks(scene: THREE.Scene): CircuitLandmarksRig 
       const opPlaneGeo = new THREE.PlaneGeometry(10.5, 1.9);
       for (const faceZ of [-1, 1] as const) {
         const f = new THREE.Mesh(opPlaneGeo, overpassBannerMat);
-        f.position.set(0, 0, faceZ * 0.145);
+        f.position.set(0, 0, faceZ * 0.295);
         f.rotation.y = faceZ > 0 ? 0 : Math.PI;
         boardWrap.add(f);
       }
@@ -687,13 +687,13 @@ export function createCircuitLandmarks(scene: THREE.Scene): CircuitLandmarksRig 
       map: getWayfindingSignTexture(title, sub, '#f5b942', '#132744'),
       roughness: 0.45,
     });
-    const signBox = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.3, 4.8), darkMat);
+    const signBox = new THREE.Mesh(new THREE.BoxGeometry(0.44, 1.3, 4.8), darkMat);
     signBox.position.set(px, ROAD_BASE_Y + archH + 0.55, -104);
     group.add(signBox);
     const signPlaneGeo = new THREE.PlaneGeometry(4.6, 1.15);
     for (const fDir of [-1, 1] as const) {
       const sp = new THREE.Mesh(signPlaneGeo, signMat);
-      sp.position.set(px + fDir * 0.11, ROAD_BASE_Y + archH + 0.55, -104);
+      sp.position.set(px + fDir * 0.235, ROAD_BASE_Y + archH + 0.55, -104);
       sp.rotation.y = fDir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
       group.add(sp);
     }
@@ -810,11 +810,11 @@ export function createCircuitLandmarks(scene: THREE.Scene): CircuitLandmarksRig 
     boardGroup.rotation.y = Math.atan2(-s.tx, -s.tz);
 
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1.75, 6), steelMat);
-    post.position.set(0, 0.875, -0.1);
+    post.position.set(0, 0.875, 0);
     boardGroup.add(post);
 
     const panel = new THREE.Mesh(
-      new THREE.BoxGeometry(1.15, 0.95, 0.12),
+      new THREE.BoxGeometry(1.15, 0.95, 0.26),
       new THREE.MeshStandardMaterial({ map: makeBrakeBoardTexture(label), roughness: 0.5 }),
     );
     panel.position.set(0, 1.65, 0);
@@ -904,7 +904,7 @@ export function createCircuitLandmarks(scene: THREE.Scene): CircuitLandmarksRig 
 
     pushTransformedGeometry(
       bannerBackings,
-      new THREE.BoxGeometry(0.14, 0.92, 6.24).translate(0, 1.54, 0),
+      new THREE.BoxGeometry(0.26, 0.92, 6.24).translate(0, 1.54, 0),
       mat,
     );
     for (const pz of [-2.4, 2.4]) {
@@ -919,8 +919,8 @@ export function createCircuitLandmarks(scene: THREE.Scene): CircuitLandmarksRig 
     if (!bannerMat) continue;
     for (const faceSign of [-1, 1] as const) {
       const decal = new THREE.Mesh(bannerPlaneGeo, bannerMat);
-      const nx = Math.cos(yaw) * faceSign * 0.075;
-      const nz = -Math.sin(yaw) * faceSign * 0.075;
+      const nx = Math.cos(yaw) * faceSign * 0.14;
+      const nz = -Math.sin(yaw) * faceSign * 0.14;
       decal.position.set(bx + nx, by + 1.54, bz + nz);
       decal.rotation.y = yaw + (faceSign > 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
       group.add(decal);
@@ -1017,19 +1017,24 @@ export function createCircuitLandmarks(scene: THREE.Scene): CircuitLandmarksRig 
     );
     pushTransformedGeometry(
       bannerBackings,
-      new THREE.BoxGeometry(6.2, 2.25, 0.22).translate(0, 2.55, 0),
+      new THREE.BoxGeometry(6.2, 2.25, 0.34).translate(0, 2.55, 0),
       m,
     );
-    const face = new THREE.Mesh(
-      new THREE.PlaneGeometry(5.9, 2.05),
-      new THREE.MeshStandardMaterial({
-        map: getWayfindingSignTexture(title, sub, '#f5b942', '#132744'),
-        roughness: 0.5,
-      }),
-    );
-    face.position.set(bx + Math.sin(yaw) * 0.13, by + 2.55, bz + Math.cos(yaw) * 0.13);
-    face.rotation.y = yaw;
-    group.add(face);
+    const billboardPlaneGeo = new THREE.PlaneGeometry(5.9, 2.05);
+    const billboardMat = new THREE.MeshStandardMaterial({
+      map: getWayfindingSignTexture(title, sub, '#f5b942', '#132744'),
+      roughness: 0.5,
+    });
+    for (const faceDir of [-1, 1] as const) {
+      const face = new THREE.Mesh(billboardPlaneGeo, billboardMat);
+      face.position.set(
+        bx + Math.sin(yaw) * faceDir * 0.185,
+        by + 2.55,
+        bz + Math.cos(yaw) * faceDir * 0.185,
+      );
+      face.rotation.y = yaw + (faceDir > 0 ? 0 : Math.PI);
+      group.add(face);
+    }
     colliders.push({ x: bx, z: bz, radius: 1.5, minY: by - 0.5, maxY: by + 4.0 });
   }
 
