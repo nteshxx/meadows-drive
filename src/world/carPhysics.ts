@@ -9,11 +9,16 @@ import type {
 import { BASELINE_PROFILE } from './carProfiles';
 import {
   ALL_ROAD_SPECS,
+  CIRCUIT_START_LINE,
   getDriveableSurfaceHeight,
   getTerrainHeight,
+  HIGHWAY_4L_HALF_WIDTH,
   MOUNTAIN_OVERLOOK,
   PLAYABLE_RADIUS,
   ROAD_HALF_WIDTH,
+  SNOW_TUNNEL_END_Z,
+  SNOW_TUNNEL_START_Z,
+  SNOW_TUNNEL_X,
   TUNNEL_CEILING_CLEARANCE,
   TUNNEL_FLOOR_Y,
   TUNNEL_PORTAL_HALF_X,
@@ -104,66 +109,157 @@ function getWallGrid(walls: readonly WallCollider[]): WallGrid {
 
 interface RoadSpawnPoint {
   x: number;
+  y: number;
   z: number;
   heading: number;
 }
 
-const SPAWN_ROAD_POOLS: RoadSpawnPoint[][] = ALL_ROAD_SPECS.filter(
-  (spec) =>
-    !spec.isTunnel &&
-    spec.id !== 'turtle-crossing' &&
-    spec.id !== 'desert-pier-sandbar' &&
-    spec.id !== 'lake-wooden-pier' &&
-    spec.id !== 'desert-pyramid-ramp' &&
-    spec.id !== 'circuit-pit',
-)
-  .map((spec) => {
-    const pts: RoadSpawnPoint[] = [];
-    for (let i = 0; i < spec.samples.length; i++) {
-      const s = spec.samples[i];
-      if (!s || s.isBridge) continue;
-      if (!spec.closed && (i < 3 || i > spec.samples.length - 4)) continue;
-      if (Math.abs(s.z - TUNNEL_Z) < 7 && Math.abs(s.x) < TUNNEL_PORTAL_HALF_X + 6) continue;
-      if (Math.hypot(s.x - MOUNTAIN_OVERLOOK.x, s.z - MOUNTAIN_OVERLOOK.z) < 11) continue;
+const EXCLUDED_SPAWN_ROAD_IDS = new Set([
+  'turtle-crossing',
+  'desert-pier-sandbar',
+  'lake-wooden-pier',
+  'desert-pyramid-ramp',
+  'desert-pyramid-link',
+  'circuit-pit',
+  'stadium-driveway',
+  'bank-driveway',
+  'city-museum-driveway',
+  'east-trumpet-ne-ramp',
+  'east-trumpet-se-ramp',
+  'snow-interchange-sw-ramp',
+  'snow-interchange-ne-ramp',
+  'east-connector',
+  'east-lake-connector',
+  'circuit-south-link',
+  'city-south-link',
+  'city-museum-west-link',
+]);
+
+function isNearOtherRoadAtSameLevel(
+  x: number,
+  y: number,
+  z: number,
+  selfId: string,
+  selfHalfWidth: number,
+): boolean {
+  for (const other of ALL_ROAD_SPECS) {
+    if (other.id === selfId) continue;
+    const minClearSq = (selfHalfWidth + other.halfWidth + 4.5) ** 2;
+    for (const s of other.samples) {
+      if (Math.abs(s.y - y) > 2.2) continue;
+      if ((s.x - x) ** 2 + (s.z - z) ** 2 < minClearSq) return true;
+    }
+  }
+  return false;
+}
+
+const ALL_SPAWN_POINTS: RoadSpawnPoint[] = ALL_ROAD_SPECS.filter(
+  (spec) => !spec.isTunnel && !EXCLUDED_SPAWN_ROAD_IDS.has(spec.id),
+).flatMap((spec) => {
+  const pts: RoadSpawnPoint[] = [];
+  const isDivided4L = (s: { x: number; z: number }) =>
+    (spec.id === 'highway-4l' && s.z <= 195) ||
+    (spec.id === 'colossal-hill-road' && s.x > -235);
+  let distSinceLast = Infinity;
+  let prevSample = spec.samples[0];
+
+  for (let i = 0; i < spec.samples.length; i++) {
+    const s = spec.samples[i];
+    if (!s) continue;
+    if (prevSample) {
+      distSinceLast += Math.hypot(s.x - prevSample.x, s.z - prevSample.z);
+    }
+    prevSample = s;
+
+    const prev = spec.samples[i - 1];
+    const next = spec.samples[i + 1];
+    if (s.isBridge || prev?.isBridge || next?.isBridge) continue;
+    if (!spec.closed && (i < 4 || i > spec.samples.length - 5)) continue;
+
+    // Skip Hill Tunnel & Snow Mountain Tunnel bores and portal aprons
+    if (Math.abs(s.z - TUNNEL_Z) < 9 && Math.abs(s.x) < TUNNEL_PORTAL_HALF_X + 9) continue;
+    if (
+      Math.abs(s.x - SNOW_TUNNEL_X) < 12 &&
+      s.z >= SNOW_TUNNEL_START_Z - 10 &&
+      s.z <= SNOW_TUNNEL_END_Z + 10
+    ) {
+      continue;
+    }
+
+    // Skip Mountain Overlook loop, Circuit Start/Finish gantry, and Highway gantries
+    if (Math.hypot(s.x - MOUNTAIN_OVERLOOK.x, s.z - MOUNTAIN_OVERLOOK.z) < 12) continue;
+    if (Math.hypot(s.x - CIRCUIT_START_LINE.x, s.z - CIRCUIT_START_LINE.z) < 12) continue;
+    if (spec.id === 'highway-4l' && (Math.abs(s.z + 124) < 8 || Math.abs(s.z - 124) < 8)) {
+      continue;
+    }
+
+    // Skip junctions/intersections with other roads at the same elevation
+    const hw = spec.getHalfWidth ? spec.getHalfWidth(s) : spec.halfWidth;
+    if (isNearOtherRoadAtSameLevel(s.x, s.y, s.z, spec.id, hw)) continue;
+
+    // Space candidates evenly (~14 m apart) so dense splines don't cluster
+    if (distSinceLast < 14) continue;
+    distSinceLast = 0;
+
+    if (isDivided4L(s)) {
+      // Alternate carriageways in the right-hand lane, clear of the center Jersey median
+      const dir = pts.length % 2 === 0 ? 1 : -1;
+      const tx = dir * s.tx;
+      const tz = dir * s.tz;
+      const laneOffset = Math.min(3.85, HIGHWAY_4L_HALF_WIDTH * 0.5);
+      pts.push({
+        x: s.x + -tz * laneOffset,
+        y: s.y,
+        z: s.z + tx * laneOffset,
+        heading: Math.atan2(-tx, -tz),
+      });
+    } else {
       pts.push({
         x: s.x,
+        y: s.y,
         z: s.z,
         heading: Math.atan2(-s.tx, -s.tz),
       });
     }
-    return pts;
-  })
-  .filter((pool) => pool.length > 0);
+  }
+  return pts;
+});
 
 function pickRandomRoadSpawn(): RoadSpawnPoint {
-  const pool = SPAWN_ROAD_POOLS[Math.floor(Math.random() * SPAWN_ROAD_POOLS.length)];
-  const pt = pool ? pool[Math.floor(Math.random() * pool.length)] : undefined;
-  return pt ?? { x: 55.43, z: 32, heading: -Math.PI / 6 };
+  const pt = ALL_SPAWN_POINTS[Math.floor(Math.random() * ALL_SPAWN_POINTS.length)];
+  return pt ?? { x: 55.43, y: 0.08, z: 32, heading: -Math.PI / 6 };
 }
 
-/** Picks a random spawn point biased toward pools near (refX, refZ). */
+/** Picks the nearest clean road spawn point to (refX, refZ), falling back to the closest road overall. */
 function pickRegionWeightedSpawn(refX: number, refZ: number): RoadSpawnPoint {
-  const nearPools: RoadSpawnPoint[] = [];
-  for (const pool of SPAWN_ROAD_POOLS) {
-    for (const pt of pool) {
-      if (Math.hypot(pt.x - refX, pt.z - refZ) < 90) nearPools.push(pt);
+  if (ALL_SPAWN_POINTS.length === 0) return pickRandomRoadSpawn();
+
+  const closePoints: RoadSpawnPoint[] = [];
+  let closest = ALL_SPAWN_POINTS[0];
+  let closestDistSq = Infinity;
+
+  for (const pt of ALL_SPAWN_POINTS) {
+    const dSq = (pt.x - refX) ** 2 + (pt.z - refZ) ** 2;
+    if (dSq < closestDistSq) {
+      closestDistSq = dSq;
+      closest = pt;
+    }
+    if (dSq < 42 * 42) {
+      closePoints.push(pt);
     }
   }
-  if (nearPools.length === 0) return pickRandomRoadSpawn();
-  return (
-    nearPools[Math.floor(Math.random() * nearPools.length)] ?? {
-      x: 55.43,
-      z: 32,
-      heading: -Math.PI / 6,
-    }
-  );
+
+  if (closePoints.length > 0) {
+    return closePoints[Math.floor(Math.random() * closePoints.length)] ?? closest ?? pickRandomRoadSpawn();
+  }
+  return closest ?? pickRandomRoadSpawn();
 }
 
 export function createInitialCarState(preferRegion?: { x: number; z: number }): CarState {
   const spawn = preferRegion
     ? pickRegionWeightedSpawn(preferRegion.x, preferRegion.z)
     : pickRandomRoadSpawn();
-  const surfaceInfo = getDriveableSurfaceHeight(spawn.x, spawn.z);
+  const surfaceInfo = getDriveableSurfaceHeight(spawn.x, spawn.z, spawn.y);
   return {
     x: spawn.x,
     y: surfaceInfo.y,

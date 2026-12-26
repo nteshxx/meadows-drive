@@ -509,7 +509,7 @@ function buildSnowCoastBridgeSamples(): RoadSample[] {
       s.isBridge = false;
     } else if (s.x < -330 && s.z > SNOW_TUNNEL_END_Z && s.z <= 28) {
       s.isBridge = true;
-    } else if (s.x >= -288 && s.x <= -248 && s.z >= 136 && s.z <= 164 && s.y > 3.6) {
+    } else if (s.x >= -303 && s.x <= -248 && s.z >= 136 && s.z <= 164 && s.y > 3.6) {
       s.isBridge = true;
     }
   }
@@ -518,6 +518,59 @@ function buildSnowCoastBridgeSamples(): RoadSample[] {
 
 /** Canyon Mesa → Snow Mountain Tunnel → Landwasser Multi-Arch Snow Viaduct → Coastal Loop. */
 export const SNOW_COAST_BRIDGE_SAMPLES: RoadSample[] = buildSnowCoastBridgeSamples();
+
+export const SNOW_INTERCHANGE_RAMP_HALF_WIDTH = 3.2;
+export const SNOW_INTERCHANGE_GORE_FILLET_RADIUS = 2.0;
+
+/** Frost Peak direct slip ramp (SW quadrant): Snow Coast Bridge (West) → Delta Snow Link (South). */
+export const SNOW_INTERCHANGE_SW_RAMP_SAMPLES: RoadSample[] = (() => {
+  const samples = buildRoadSamples(
+    [
+      [-324.8, 8.87, 143.7],
+      [-314.7, 8.01, 147.2],
+      [-306.5, 7.45, 149.3],
+      [-300.5, 7.15, 151.3],
+      [-295.4, 6.84, 154.8],
+      [-290.6, 5.95, 160.8],
+      [-286.6, 3.75, 169.2],
+      [-283.6, 1.48, 178.5],
+      [-281.0, 0.42, 187.2],
+      [-278.4, 0.19, 194.5],
+      [-276.8, 0.15, 201.5],
+      [-277.3, 0.13, 208.5],
+      [-278.5, 0.11, 217.9],
+    ],
+    108,
+    false,
+  );
+  for (const s of samples) {
+    s.isBridge = s.y > 0.72 && s.x > -303;
+  }
+  return samples;
+})();
+
+/** Frost Peak direct slip ramp (NE quadrant): Delta Snow Link (North) → Snow Coast Bridge (East). */
+export const SNOW_INTERCHANGE_NE_RAMP_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [-239.1, 2.96, 89.9],
+    [-243.7, 2.61, 98.5],
+    [-245.5, 2.22, 108.0],
+    [-243.2, 2.22, 118.8],
+    [-236.5, 2.32, 131.5],
+    [-226.5, 2.36, 144.2],
+    [-214.5, 2.38, 156.2],
+    [-204.5, 1.85, 164.2],
+    [-197.5, 1.50, 167.0],
+    [-192.5, 1.30, 167.7],
+  ],
+  96,
+  false,
+);
+
+export const SNOW_BRIDGE_INTERCHANGE_RAMPS: readonly RoadSample[][] = [
+  SNOW_INTERCHANGE_SW_RAMP_SAMPLES,
+  SNOW_INTERCHANGE_NE_RAMP_SAMPLES,
+];
 
 const SOUTH_COASTAL_CORRIDOR: readonly RoadSample[] = buildRoadSamples(
   [
@@ -1002,18 +1055,45 @@ export const DESERT_PIER_ROAD_SAMPLES: RoadSample[] = buildRoadSamples(
   false,
 );
 
-/** Curved East road branch → 4-Lane Expressway South Slip Ramp (meets East Connector at (110, 0)). */
-export const DESERT_HIGHWAY_SAMPLES: RoadSample[] = buildRoadSamples(
+export const EAST_TRUMPET_RAMP_HALF_WIDTH = 3.2;
+
+/** East Trumpet North-East outer curve: 4-Lane Expressway North ↔ East Lake Connector. */
+export const EAST_TRUMPET_NE_RAMP_SAMPLES: RoadSample[] = buildRoadSamples(
   [
-    [110, 0],
-    [110, 12],
-    [114, 32],
-    [116, 54],
-    [115, 74],
+    [93.5, -96.0],
+    [97.5, -83.0],
+    [103.5, -70.0],
+    [112.0, -54.0],
+    [120.5, -33.5],
+    [124.2, -15.0],
+    [127.0, -4.0],
+    [137.0, 0.0],
   ],
-  40,
+  110,
   false,
 );
+
+/** East Trumpet South-East outer curve: 4-Lane Expressway South ↔ East Lake Connector. */
+export const EAST_TRUMPET_SE_RAMP_SAMPLES: RoadSample[] = buildRoadSamples(
+  [
+    [122.0, 108.0],
+    [125.5, 93.0],
+    [127.2, 80.0],
+    [126.8, 66.0],
+    [124.2, 48.0],
+    [122.5, 30.0],
+    [124.0, 13.5],
+    [128.5, 3.2],
+    [137.5, 0.0],
+  ],
+  110,
+  false,
+);
+
+export const EAST_TRUMPET_OUTER_RAMPS: readonly RoadSample[][] = [
+  EAST_TRUMPET_NE_RAMP_SAMPLES,
+  EAST_TRUMPET_SE_RAMP_SAMPLES,
+];
 
 /** Continuous 4-Lane Divided North-South Expressway (Colossal Alpine Pass → Central Flyover → Desert Roundabout). */
 export const HIGHWAY_4L_SAMPLES: RoadSample[] = (() => {
@@ -1051,6 +1131,7 @@ export const HIGHWAY_4L_SAMPLES: RoadSample[] = (() => {
     false,
   );
   for (const s of samples) {
+    if (s.y < ROAD_BASE_Y) s.y = ROAD_BASE_Y;
     s.isBridge = s.z >= -44 && s.z <= 44 && s.y >= 0.75;
   }
   return samples;
@@ -1582,6 +1663,20 @@ export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
     surface: 'road',
   },
   {
+    id: 'snow-interchange-sw-ramp',
+    samples: SNOW_INTERCHANGE_SW_RAMP_SAMPLES,
+    closed: false,
+    halfWidth: SNOW_INTERCHANGE_RAMP_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'snow-interchange-ne-ramp',
+    samples: SNOW_INTERCHANGE_NE_RAMP_SAMPLES,
+    closed: false,
+    halfWidth: SNOW_INTERCHANGE_RAMP_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
     id: 'city-west-ave',
     samples: CITY_WEST_AVE_SAMPLES,
     closed: false,
@@ -1694,10 +1789,17 @@ export const ALL_ROAD_SPECS: readonly RoadSplineSpec[] = [
     surface: 'sand',
   },
   {
-    id: 'desert-highway',
-    samples: DESERT_HIGHWAY_SAMPLES,
+    id: 'east-trumpet-ne-ramp',
+    samples: EAST_TRUMPET_NE_RAMP_SAMPLES,
     closed: false,
-    halfWidth: ROAD_HALF_WIDTH,
+    halfWidth: EAST_TRUMPET_RAMP_HALF_WIDTH,
+    surface: 'road',
+  },
+  {
+    id: 'east-trumpet-se-ramp',
+    samples: EAST_TRUMPET_SE_RAMP_SAMPLES,
+    closed: false,
+    halfWidth: EAST_TRUMPET_RAMP_HALF_WIDTH,
     surface: 'road',
   },
   {
@@ -1794,6 +1896,136 @@ function specToSegments(spec: RoadSplineSpec): Segment2D[] {
 
 const ALL_ROAD_SEGMENTS: Segment2D[] = ALL_ROAD_SPECS.flatMap(specToSegments);
 const LAND_ROAD_SEGMENTS: Segment2D[] = ALL_ROAD_SEGMENTS.filter((s) => !s.isBridge && !s.isTunnel);
+const SNOW_INTERCHANGE_BRIDGE_SEGMENTS: Segment2D[] = ALL_ROAD_SPECS.filter(
+  (spec) => spec.id === 'snow-coast-bridge' || spec.id === 'snow-interchange-sw-ramp',
+)
+  .flatMap(specToSegments)
+  .filter((s) => s.isBridge && s.ax >= -304 && s.ax <= -246 && s.az >= 134 && s.az <= 192);
+
+interface SnowGorePad {
+  vx: number;
+  vz: number;
+  vy: number;
+  ax: number;
+  az: number;
+  ay: number;
+  bx: number;
+  bz: number;
+  by: number;
+  cx: number;
+  cz: number;
+  radius: number;
+}
+
+const SNOW_INTERCHANGE_GORE_PAD: SnowGorePad | null = (() => {
+  const offsetPts = (samples: readonly RoadSample[], offset: number) =>
+    samples.map((s) => ({ x: s.x + -s.tz * offset, y: s.y, z: s.z + s.tx * offset }));
+  const findHit = (
+    polyA: readonly { x: number; y: number; z: number }[],
+    polyB: readonly { x: number; y: number; z: number }[],
+  ) => {
+    for (let i = 0; i < polyA.length - 1; i++) {
+      const a1 = polyA[i];
+      const a2 = polyA[i + 1];
+      if (!a1 || !a2) continue;
+      for (let j = 0; j < polyB.length - 1; j++) {
+        const b1 = polyB[j];
+        const b2 = polyB[j + 1];
+        if (!b1 || !b2) continue;
+        const dax = a2.x - a1.x;
+        const daz = a2.z - a1.z;
+        const dbx = b2.x - b1.x;
+        const dbz = b2.z - b1.z;
+        const det = dax * -dbz - daz * -dbx;
+        if (Math.abs(det) < 1e-6) continue;
+        const dx = b1.x - a1.x;
+        const dz = b1.z - a1.z;
+        const t = (dx * -dbz - dz * -dbx) / det;
+        const u = (dax * dz - daz * dx) / det;
+        if (t >= 0 && t <= 1 && u >= 0 && u <= 1) {
+          return {
+            x: a1.x + dax * t,
+            y: a1.y + (a2.y - a1.y) * t,
+            z: a1.z + daz * t,
+          };
+        }
+      }
+    }
+    return null;
+  };
+  const projectPt = (
+    poly: readonly { x: number; y: number; z: number }[],
+    cx: number,
+    cz: number,
+  ) => {
+    let bestD2 = Infinity;
+    let best = { x: cx, y: 0, z: cz };
+    for (let i = 0; i < poly.length - 1; i++) {
+      const a = poly[i];
+      const b = poly[i + 1];
+      if (!a || !b) continue;
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const lenSq = dx * dx + dz * dz;
+      const t = lenSq > 0 ? Math.max(0, Math.min(1, ((cx - a.x) * dx + (cz - a.z) * dz) / lenSq)) : 0;
+      const px = a.x + dx * t;
+      const pz = a.z + dz * t;
+      const d2 = (cx - px) ** 2 + (cz - pz) ** 2;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        best = { x: px, y: a.y + (b.y - a.y) * t, z: pz };
+      }
+    }
+    return best;
+  };
+
+  const r = SNOW_INTERCHANGE_GORE_FILLET_RADIUS;
+  const brLocal = SNOW_COAST_BRIDGE_SAMPLES.filter((s) => s.x >= -304 && s.x <= -250 && s.z > 100);
+  const swLocal = SNOW_INTERCHANGE_SW_RAMP_SAMPLES.filter((s) => s.x >= -304 && s.y > 0.72);
+  const brDeck = offsetPts(brLocal, ROAD_HALF_WIDTH);
+  const swDeck = offsetPts(swLocal, -SNOW_INTERCHANGE_RAMP_HALF_WIDTH);
+  const vDeck = findHit(brDeck, swDeck);
+  const center = findHit(
+    offsetPts(brLocal, ROAD_HALF_WIDTH + 0.25 + r),
+    offsetPts(swLocal, -(SNOW_INTERCHANGE_RAMP_HALF_WIDTH + 0.25 + r)),
+  );
+  if (!vDeck || !center) return null;
+  const pA = projectPt(brDeck, center.x, center.z);
+  const pB = projectPt(swDeck, center.x, center.z);
+  return {
+    vx: vDeck.x,
+    vz: vDeck.z,
+    vy: vDeck.y,
+    ax: pA.x,
+    az: pA.z,
+    ay: pA.y,
+    bx: pB.x,
+    bz: pB.z,
+    by: pB.y,
+    cx: center.x,
+    cz: center.z,
+    radius: r,
+  };
+})();
+
+function sampleSnowGorePadY(x: number, z: number): number | null {
+  const g = SNOW_INTERCHANGE_GORE_PAD;
+  if (!g) return null;
+  if (Math.hypot(x - g.cx, z - g.cz) < g.radius - 0.15) return null;
+  const v0x = g.ax - g.vx;
+  const v0z = g.az - g.vz;
+  const v1x = g.bx - g.vx;
+  const v1z = g.bz - g.vz;
+  const v2x = x - g.vx;
+  const v2z = z - g.vz;
+  const det = v0x * v1z - v1x * v0z;
+  if (Math.abs(det) < 1e-6) return null;
+  const u = (v2x * v1z - v1x * v2z) / det;
+  const v = (v0x * v2z - v2x * v0z) / det;
+  if (u < -0.05 || v < -0.05 || u + v > 1.05) return null;
+  const w = 1 - u - v;
+  return g.vy * w + g.ay * u + g.by * v + 0.025;
+}
 
 const ROAD_GRID_CELL = 24;
 const ROAD_GRID_MIN = -480;
@@ -2053,6 +2285,27 @@ export function getRoadProximity(x: number, z: number, referenceY?: number): Roa
   const isTunnel = activeTurn ? false : best.isTunnel;
   const onRoad = distance <= halfWidth + CURB_WIDTH;
   const onBridge = isBridge && distance <= halfWidth + 0.35;
+
+  if (!onBridge && x >= -295 && x <= -284 && z >= 153 && z <= 160) {
+    const goreY = sampleSnowGorePadY(x, z);
+    if (
+      goreY !== null &&
+      (referenceY === undefined || Math.abs(goreY - referenceY) <= 2.5)
+    ) {
+      return {
+        distance: 0,
+        closestX: x,
+        closestZ: z,
+        y: goreY,
+        halfWidth: 1.5,
+        surface: 'bridge',
+        isBridge: true,
+        isTunnel: false,
+        onRoad: true,
+        onBridge: true,
+      };
+    }
+  }
 
   return {
     distance,
@@ -2384,6 +2637,33 @@ export function getTerrainHeight(x: number, z: number): number {
   const underRoadRecess = 0.18 * (1 - smoothstep(1.2, 4.4, edgeDist));
   const roadGroundY = Math.max(WATER_LEVEL - 0.25, TERRAIN_ROAD_SCRATCH.y - underRoadRecess);
   height = height * (1 - flatten) + roadGroundY * flatten;
+
+  // Depress terrain cleanly beneath elevated Frost Peak interchange bridge spans so the west hillside abutment never pokes into the gore or SW ramp
+  if (x >= -304 && x <= -248 && z >= 140 && z <= 190) {
+    let bestBrDist = Infinity;
+    let bestBrY = Infinity;
+    for (const s of SNOW_INTERCHANGE_BRIDGE_SEGMENTS) {
+      const abx = s.bx - s.ax;
+      const abz = s.bz - s.az;
+      const lenSq = abx * abx + abz * abz;
+      const t =
+        lenSq > 0 ? Math.max(0, Math.min(1, ((x - s.ax) * abx + (z - s.az) * abz) / lenSq)) : 0;
+      const px = s.ax + abx * t;
+      const pz = s.az + abz * t;
+      const e = Math.max(0, Math.hypot(x - px, z - pz) - s.halfWidth);
+      if (e < bestBrDist) {
+        bestBrDist = e;
+        bestBrY = s.ay + (s.by - s.ay) * t;
+      }
+    }
+    if (bestBrDist < 8.5) {
+      const spanMask = (1 - smoothstep(3.5, 8.5, bestBrDist)) * smoothstep(-302.5, -298.0, x);
+      const cap = bestBrY - 0.58;
+      if (height > cap && spanMask > 0) {
+        height = height * (1 - spanMask) + cap * spanMask;
+      }
+    }
+  }
 
   // Deepen the rocky gorge under the Colossal Hill wooden truss bridge (x in [-184, -144]) so terrain never pokes through deck
   if (x >= -188 && x <= -140 && z >= -364 && z <= -318) {

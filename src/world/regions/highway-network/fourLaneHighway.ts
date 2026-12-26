@@ -13,17 +13,17 @@ import {
   createCurbGeometry,
   createRibbonGeometry,
   createSolidStripeGeometry,
-  isCurbInsideRoad,
   minDistSqToSamples,
   trimBranchSamples,
 } from '../../shared/roadBuilder';
 import {
   CURB_WIDTH,
-  DESERT_HIGHWAY_SAMPLES,
   DESERT_ROUNDABOUT,
   DESERT_ROUNDABOUT_SAMPLES,
-  EAST_CONNECTOR_SAMPLES,
   EAST_LAKE_CONNECTOR_SAMPLES,
+  EAST_TRUMPET_NE_RAMP_SAMPLES,
+  EAST_TRUMPET_RAMP_HALF_WIDTH,
+  EAST_TRUMPET_SE_RAMP_SAMPLES,
   getHighway4LHalfWidth,
   HIGHWAY_4L_HALF_WIDTH,
   HIGHWAY_4L_SAMPLES,
@@ -223,37 +223,49 @@ export function buildFourLaneHighway(group: THREE.Group): {
   mainMesh.receiveShadow = true;
   group.add(mainMesh);
 
-  // South Slip Ramp linking East Connector <-> 4-Lane Expressway
-  const rampGeos: THREE.BufferGeometry[] = [];
-  const slipConfigs: {
-    samples: RoadSample[];
-    startParent: {
-      samples: readonly RoadSample[];
-      closed: boolean;
-      halfWidth: number;
-      yOffset: number;
-    };
-    extraStartParents?: readonly {
-      samples: readonly RoadSample[];
-      closed: boolean;
-      halfWidth: number;
-      yOffset: number;
-    }[];
-  }[] = [
-    {
-      samples: trimBranchSamples(
-        DESERT_HIGHWAY_SAMPLES,
-        rHW,
-        EAST_CONNECTOR_SAMPLES,
-        HIGHWAY_4L_SAMPLES,
-      ),
-      startParent: {
-        samples: EAST_CONNECTOR_SAMPLES,
-        closed: false,
-        halfWidth: rHW,
-        yOffset: 0.028,
-      },
-      extraStartParents: [
+  const curbGeos: THREE.BufferGeometry[] = [];
+  const yellowDashMatrices: THREE.Matrix4[] = [];
+  const whiteDashMatrices: THREE.Matrix4[] = [];
+
+  // Two East-Side Slip Connectors (NE & SE) linking 4-Lane Expressway <-> East Lake Connector
+  const rampHW = EAST_TRUMPET_RAMP_HALF_WIDTH;
+  const eastRampMat = new THREE.MeshStandardMaterial({
+    color: '#ffffff',
+    vertexColors: true,
+    roughness: 0.89,
+    metalness: 0.04,
+    flatShading: true,
+    polygonOffset: true,
+    polygonOffsetFactor: -0.4,
+    polygonOffsetUnits: -0.4,
+  });
+  const rampHwyColor = new THREE.Color('#5a616a');
+  const rampLakeColor = new THREE.Color('#7f868e');
+  const rampCol = new THREE.Color();
+
+  const trimmedOuterTrumpetRamps: RoadSample[][] = [];
+
+  for (const rawRamp of [EAST_TRUMPET_NE_RAMP_SAMPLES, EAST_TRUMPET_SE_RAMP_SAMPLES]) {
+    const rampSamples = trimBranchSamples(
+      rawRamp,
+      rampHW,
+      HIGHWAY_4L_SAMPLES,
+      EAST_LAKE_CONNECTOR_SAMPLES,
+      1.5,
+      1.4,
+    );
+    trimmedOuterTrumpetRamps.push(rampSamples);
+
+    const rampGeo = createRibbonGeometry(rampSamples, false, -rampHW, rampHW, 0.024, 4);
+    conformBranchRibbonToParents(
+      rampGeo,
+      [
+        {
+          samples: HIGHWAY_4L_SAMPLES,
+          closed: false,
+          halfWidth: hw,
+          yOffset: 0.032,
+        },
         {
           samples: EAST_LAKE_CONNECTOR_SAMPLES,
           closed: false,
@@ -261,76 +273,60 @@ export function buildFourLaneHighway(group: THREE.Group): {
           yOffset: 0.028,
         },
       ],
-    },
-  ];
-
-  const curbGeos: THREE.BufferGeometry[] = [];
-  const yellowDashMatrices: THREE.Matrix4[] = [];
-  const whiteDashMatrices: THREE.Matrix4[] = [];
-
-  for (const cfg of slipConfigs) {
-    const g = createRibbonGeometry(cfg.samples, false, -rHW, rHW, 0.026, 3);
-    conformBranchRibbonToParents(
-      g,
-      [
-        cfg.startParent,
-        ...(cfg.extraStartParents ?? []),
-        {
-          samples: HIGHWAY_4L_SAMPLES,
-          closed: false,
-          halfWidth: hw,
-          yOffset: 0.032,
-        },
-      ],
-      2.6,
+      3.6,
     );
-    rampGeos.push(g);
+    const rPos = rampGeo.attributes.position;
+    if (rPos) {
+      const rCols = new Float32Array(rPos.count * 3);
+      for (let i = 0; i < rPos.count; i++) {
+        const blend = 1 - smoothstep(12, 42, Math.abs(rPos.getZ(i)));
+        rampCol.copy(rampHwyColor).lerp(rampLakeColor, blend);
+        rCols[i * 3] = rampCol.r;
+        rCols[i * 3 + 1] = rampCol.g;
+        rCols[i * 3 + 2] = rampCol.b;
+      }
+      rampGeo.setAttribute('color', new THREE.BufferAttribute(rCols, 3));
+    }
+    const rampMesh = new THREE.Mesh(rampGeo, eastRampMat);
+    rampMesh.receiveShadow = true;
+    group.add(rampMesh);
 
     for (const side of [-1, 1] as const) {
       curbGeos.push(
         createCurbGeometry(
-          cfg.samples,
+          rampSamples,
           false,
-          rHW,
+          rampHW,
           side,
           0.01,
-          (a, b) =>
-            isCurbInsideRoad(a, b, side, rHW, HIGHWAY_4L_SAMPLES, hw + 0.3),
+          undefined,
           undefined,
           (a, b) => {
-            let seg: [RoadSample, RoadSample] | null = [a, b];
-            for (const sp of [cfg.startParent, ...(cfg.extraStartParents ?? [])]) {
-              seg = clipCurbOutsideRoad(
-                seg[0],
-                seg[1],
-                side,
-                rHW,
-                sp.samples,
-                sp.halfWidth,
-                sp.closed,
-              );
-              if (!seg) return null;
-            }
-            return seg;
+            const clippedHwy = clipCurbOutsideRoad(a, b, side, rampHW, HIGHWAY_4L_SAMPLES, hw);
+            if (!clippedHwy) return null;
+            return clipCurbOutsideRoad(
+              clippedHwy[0],
+              clippedHwy[1],
+              side,
+              rampHW,
+              EAST_LAKE_CONNECTOR_SAMPLES,
+              rHW,
+            );
           },
         ),
       );
     }
 
-    collectDashedLineMatrices(yellowDashMatrices, cfg.samples, false, {
+    collectDashedLineMatrices(yellowDashMatrices, rampSamples, false, {
       spacing: 4.4,
       yOffset: 0.048,
       skipSample: (mx, mz) =>
-        minDistSqToSamples(cfg.startParent.samples, mx, mz) < (cfg.startParent.halfWidth + 0.8) ** 2 ||
-        (cfg.extraStartParents?.some(
-          (sp) => minDistSqToSamples(sp.samples, mx, mz) < (sp.halfWidth + 0.8) ** 2,
-        ) ??
-          false) ||
-        minDistSqToSamples(HIGHWAY_4L_SAMPLES, mx, mz) < (hw + 0.8) ** 2,
+        minDistSqToSamples(HIGHWAY_4L_SAMPLES, mx, mz) < (hw + 0.9) ** 2 ||
+        minDistSqToSamples(EAST_LAKE_CONNECTOR_SAMPLES, mx, mz) < (rHW + 0.9) ** 2,
     });
   }
 
-  // Outer curbs along the 4-lane highway (clipped at Mountain Bridge junction, slip-ramp merge, Desert Roundabout, and flyover deck)
+  // Outer curbs along the 4-lane highway (clipped at Mountain Bridge junction, East Trumpet ramps, Desert Roundabout, and flyover deck)
   for (const side of [-1, 1] as const) {
     curbGeos.push(
       createCurbGeometry(
@@ -339,14 +335,11 @@ export function buildFourLaneHighway(group: THREE.Group): {
         (s) => getHighway4LHalfWidth(s.z),
         side,
         0.01,
-        (a, b) =>
-          a.isBridge ||
-          b.isBridge ||
-          isCurbInsideRoad(a, b, side, hw, DESERT_HIGHWAY_SAMPLES, rHW + 0.4),
+        (a, b) => a.isBridge || b.isBridge,
         undefined,
         (a, b) => {
           const curHw = getHighway4LHalfWidth((a.z + b.z) * 0.5);
-          const clippedBridge = clipCurbOutsideRoad(
+          let seg = clipCurbOutsideRoad(
             a,
             b,
             side,
@@ -354,10 +347,14 @@ export function buildFourLaneHighway(group: THREE.Group): {
             MOUNTAIN_BRIDGE_SAMPLES,
             rHW,
           );
-          if (!clippedBridge) return null;
+          if (!seg) return null;
+          for (const ramp of trimmedOuterTrumpetRamps) {
+            seg = clipCurbOutsideRoad(seg[0], seg[1], side, curHw, ramp, rampHW);
+            if (!seg) return null;
+          }
           return clipCurbOutsideRoad(
-            clippedBridge[0],
-            clippedBridge[1],
+            seg[0],
+            seg[1],
             side,
             curHw,
             DESERT_ROUNDABOUT_SAMPLES,
@@ -402,6 +399,19 @@ export function buildFourLaneHighway(group: THREE.Group): {
         minDistSqToSamples(DESERT_ROUNDABOUT_SAMPLES, mx, mz) < shoulderSkipSq)
     );
   };
+  const skipEastShoulder = (a: RoadSample, b: RoadSample): boolean => {
+    if (skipSouthShoulder(a, b)) return true;
+    const mx = (a.x + b.x) * 0.5;
+    const mz = (a.z + b.z) * 0.5;
+    if (mz < -98 || mz > 106) return false;
+    const offset = -(getHighway4LHalfWidth(mz) - 0.65);
+    const tx = (a.tx + b.tx) * 0.5;
+    const tz = (a.tz + b.tz) * 0.5;
+    const sx = mx + -tz * offset;
+    const sz = mz + tx * offset;
+    const rampLimitSq = (rampHW + 0.6) ** 2;
+    return trimmedOuterTrumpetRamps.some((ramp) => minDistSqToSamples(ramp, sx, sz) < rampLimitSq);
+  };
   const skipSouthMedian = (a: RoadSample, b: RoadSample): boolean => (a.z + b.z) * 0.5 > 202;
   const whiteStripeGeos = [
     createSolidStripeGeometry(
@@ -410,7 +420,7 @@ export function buildFourLaneHighway(group: THREE.Group): {
       (s) => -(getHighway4LHalfWidth(s.z) - 0.65),
       0.14,
       0.046,
-      skipSouthShoulder,
+      skipEastShoulder,
     ),
     createSolidStripeGeometry(
       trimmedMain,
@@ -436,7 +446,6 @@ export function buildFourLaneHighway(group: THREE.Group): {
       const mz = (a.z + b.z) * 0.5;
       if (mz < -226 || mz > 202) return false;
       if (mz > -112 && minDistSqToSamples(MOUNTAIN_BRIDGE_SAMPLES, mx, mz) < 15 ** 2) return false;
-      if (minDistSqToSamples(DESERT_HIGHWAY_SAMPLES, mx, mz) < 15 ** 2) return false;
       return true;
     },
     wallColliders,
@@ -486,15 +495,6 @@ export function buildFourLaneHighway(group: THREE.Group): {
     ]);
   }
 
-  const rampMat = new THREE.MeshStandardMaterial({
-    color: '#626972',
-    roughness: 0.89,
-    metalness: 0.04,
-    flatShading: true,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
-  });
   const curbMat = new THREE.MeshStandardMaterial({
     color: '#c4cad0',
     roughness: 0.88,
@@ -527,7 +527,6 @@ export function buildFourLaneHighway(group: THREE.Group): {
     flatShading: true,
   });
 
-  addMergedMesh(group, rampGeos, rampMat, false);
   addMergedMesh(group, curbGeos, curbMat, false);
   addMergedMesh(group, whiteStripeGeos, whiteLineMat, false);
   addMergedMesh(group, yellowStripeGeos, yellowLineMat, false);

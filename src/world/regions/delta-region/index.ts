@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { CircleCollider, WallCollider } from '../../../types/world';
+import type { CircleCollider, RoadSample, WallCollider } from '../../../types/world';
 import { buildInstancedMesh } from '../../shared/foliageFactory';
 import {
   addMergedMesh,
@@ -15,6 +15,7 @@ import {
   conformBranchRibbonToParents,
   createCurbGeometry,
   createRibbonGeometry,
+  isCurbInsideRoad,
   minDistSqToSamples,
   trimBranchSamples,
 } from '../../shared/roadBuilder';
@@ -31,6 +32,10 @@ import {
   getTerrainHeight,
   PLAYABLE_RADIUS,
   ROAD_HALF_WIDTH,
+  SNOW_COAST_BRIDGE_SAMPLES,
+  SNOW_INTERCHANGE_NE_RAMP_SAMPLES,
+  SNOW_INTERCHANGE_RAMP_HALF_WIDTH,
+  SNOW_INTERCHANGE_SW_RAMP_SAMPLES,
   SNOW_MEADOWS_ROUNDABOUT,
   SNOW_MEADOWS_ROUNDABOUT_SAMPLES,
   WATER_LEVEL,
@@ -865,6 +870,25 @@ export const deltaRegion: RegionDefinition = {
     snowLinkMesh.receiveShadow = true;
     group.add(snowLinkMesh);
 
+    const rampHW = SNOW_INTERCHANGE_RAMP_HALF_WIDTH;
+    const trimmedSlipRamps = [
+      trimBranchSamples(
+        SNOW_INTERCHANGE_SW_RAMP_SAMPLES,
+        rampHW,
+        SNOW_COAST_BRIDGE_SAMPLES,
+        DELTA_SNOW_LINK_SAMPLES,
+        0.25,
+        0.25,
+      ),
+      trimBranchSamples(
+        SNOW_INTERCHANGE_NE_RAMP_SAMPLES,
+        rampHW,
+        DELTA_SNOW_LINK_SAMPLES,
+        SNOW_COAST_BRIDGE_SAMPLES,
+        1.4,
+      ),
+    ];
+
     // Snow road curbs from Frost Peak end through the underpass, tapering cleanly as snow transitions into Delta
     const curbGeos: THREE.BufferGeometry[] = [];
     for (const side of [-1, 1] as const) {
@@ -875,18 +899,31 @@ export const deltaRegion: RegionDefinition = {
           ROAD_HALF_WIDTH,
           side,
           0.015,
-          (a, b) => a.isBridge || b.isBridge || a.z > 205 || b.z > 205,
-          undefined,
           (a, b) =>
-            clipCurbOutsideRoad(
-              a,
-              b,
+            a.isBridge ||
+            b.isBridge ||
+            a.z > 205 ||
+            b.z > 205 ||
+            trimmedSlipRamps.some((ramp) =>
+              isCurbInsideRoad(a, b, side, ROAD_HALF_WIDTH, ramp, rampHW),
+            ),
+          undefined,
+          (a, b) => {
+            let seg: [RoadSample, RoadSample] | null = [a, b];
+            for (const ramp of trimmedSlipRamps) {
+              seg = clipCurbOutsideRoad(seg[0], seg[1], side, ROAD_HALF_WIDTH, ramp, rampHW);
+              if (!seg) return null;
+            }
+            return clipCurbOutsideRoad(
+              seg[0],
+              seg[1],
               side,
               ROAD_HALF_WIDTH,
               SNOW_MEADOWS_ROUNDABOUT_SAMPLES,
               SNOW_MEADOWS_ROUNDABOUT.halfWidth + CURB_WIDTH,
               true,
-            ),
+            );
+          },
         ),
       );
     }
@@ -926,11 +963,13 @@ export const deltaRegion: RegionDefinition = {
 
     const dashMatrices: THREE.Matrix4[] = [];
     const snowRoundaboutEdgeSq = (SNOW_MEADOWS_ROUNDABOUT.halfWidth + 0.8) ** 2;
+    const rampEdgeSq = (rampHW + 0.8) ** 2;
     collectDashedLineMatrices(dashMatrices, snowLinkSamples, false, {
       spacing: 5.4,
       yOffset: 0.032,
       skipSample: (mx, mz) =>
-        minDistSqToSamples(SNOW_MEADOWS_ROUNDABOUT_SAMPLES, mx, mz) < snowRoundaboutEdgeSq,
+        minDistSqToSamples(SNOW_MEADOWS_ROUNDABOUT_SAMPLES, mx, mz) < snowRoundaboutEdgeSq ||
+        trimmedSlipRamps.some((ramp) => minDistSqToSamples(ramp, mx, mz) < rampEdgeSq),
     });
     const snowDashCount = dashMatrices.length;
     const roundaboutEdgeSq = (COASTAL_ROUNDABOUT.halfWidth + 4.4) ** 2;

@@ -20,9 +20,10 @@ export function trimBranchSamples(
   startLoop?: readonly RoadSample[],
   endLoop?: readonly RoadSample[],
   minClearanceFromParentCenter = 1.3,
+  endClearanceFromParentCenter = minClearanceFromParentCenter,
 ): RoadSample[] {
-  const minDistSq = minClearanceFromParentCenter ** 2;
-  const tooClose = (s: RoadSample, loop: readonly RoadSample[]): boolean => {
+  const tooClose = (s: RoadSample, loop: readonly RoadSample[], clearance: number): boolean => {
+    const minDistSq = clearance ** 2;
     const cSq = minDistSqToSamples(loop, s.x, s.z);
     const lSq = minDistSqToSamples(
       loop,
@@ -41,14 +42,14 @@ export function trimBranchSamples(
   if (startLoop) {
     while (start < end - 2) {
       const s = samples[start];
-      if (!s || !tooClose(s, startLoop)) break;
+      if (!s || !tooClose(s, startLoop, minClearanceFromParentCenter)) break;
       start++;
     }
   }
   if (endLoop) {
     while (end > start + 2) {
       const s = samples[end - 1];
-      if (!s || !tooClose(s, endLoop)) break;
+      if (!s || !tooClose(s, endLoop, endClearanceFromParentCenter)) break;
       end--;
     }
   }
@@ -119,6 +120,7 @@ export interface BranchParentSpec {
   closed: boolean;
   halfWidth: number;
   yOffset: number;
+  maxYDiff?: number;
 }
 
 function closestPointOnRoadSamples(
@@ -182,6 +184,7 @@ export function conformBranchRibbonToParents(
         vx,
         vz,
         vy - parent.yOffset,
+        parent.maxYDiff,
       );
       const d = Math.sqrt(distSq);
       const inner = parent.halfWidth + 0.15;
@@ -486,6 +489,282 @@ export function createSolidStripeGeometry(
   );
 }
 
+export interface Point3D {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface PolylineHit {
+  indexA: number;
+  tA: number;
+  indexB: number;
+  tB: number;
+  point: Point3D;
+}
+
+export interface PolylineProjection {
+  index: number;
+  t: number;
+  point: Point3D;
+  distance: number;
+}
+
+export interface CircularFilletResult {
+  center: { x: number; z: number };
+  tangentA: PolylineProjection;
+  tangentB: PolylineProjection;
+  arc: Point3D[];
+  combined: Point3D[];
+}
+
+/** Evaluates a lateral-offset 3D polyline along road samples. */
+export function sampleOffsetPolyline(
+  samples: readonly RoadSample[],
+  lateralOffset: number,
+): Point3D[] {
+  return samples.map((s) => ({
+    x: s.x + -s.tz * lateralOffset,
+    y: s.y,
+    z: s.z + s.tx * lateralOffset,
+  }));
+}
+
+/** Finds the first XZ segment intersection between two 3D polylines. */
+export function findPolylineIntersection(
+  polyA: readonly Point3D[],
+  polyB: readonly Point3D[],
+): PolylineHit | null {
+  for (let i = 0; i < polyA.length - 1; i++) {
+    const a1 = polyA[i];
+    const a2 = polyA[i + 1];
+    if (!a1 || !a2) continue;
+    for (let j = 0; j < polyB.length - 1; j++) {
+      const b1 = polyB[j];
+      const b2 = polyB[j + 1];
+      if (!b1 || !b2) continue;
+      const dax = a2.x - a1.x;
+      const daz = a2.z - a1.z;
+      const dbx = b2.x - b1.x;
+      const dbz = b2.z - b1.z;
+      const det = dax * -dbz - daz * -dbx;
+      if (Math.abs(det) < 1e-6) continue;
+      const dx = b1.x - a1.x;
+      const dz = b1.z - a1.z;
+      const tA = (dx * -dbz - dz * -dbx) / det;
+      const tB = (dax * dz - daz * dx) / det;
+      if (tA >= 0 && tA <= 1 && tB >= 0 && tB <= 1) {
+        return {
+          indexA: i,
+          tA,
+          indexB: j,
+          tB,
+          point: {
+            x: a1.x + dax * tA,
+            y: a1.y + (a2.y - a1.y) * tA,
+            z: a1.z + daz * tA,
+          },
+        };
+      }
+    }
+  }
+  return null;
+}
+
+/** Projects a 2D (x, z) coordinate onto the closest point of a 3D polyline. */
+export function projectOntoPolyline(
+  poly: readonly Point3D[],
+  x: number,
+  z: number,
+): PolylineProjection | null {
+  let bestDistSq = Infinity;
+  let best: PolylineProjection | null = null;
+  for (let i = 0; i < poly.length - 1; i++) {
+    const a = poly[i];
+    const b = poly[i + 1];
+    if (!a || !b) continue;
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const lenSq = dx * dx + dz * dz;
+    const t =
+      lenSq > 1e-6 ? Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / lenSq)) : 0;
+    const px = a.x + dx * t;
+    const pz = a.z + dz * t;
+    const dSq = (x - px) ** 2 + (z - pz) ** 2;
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      best = {
+        index: i,
+        t,
+        point: { x: px, y: a.y + (b.y - a.y) * t, z: pz },
+        distance: Math.sqrt(dSq),
+      };
+    }
+  }
+  return best;
+}
+
+/**
+ * Joins two intersecting polylines with a G1-tangent circular arc of `radius` using their
+ * offset curves `offPolyA` and `offPolyB` to locate the exact osculating circle center.
+ */
+export function buildCircularFillet(
+  polyA: readonly Point3D[],
+  polyB: readonly Point3D[],
+  offPolyA: readonly Point3D[],
+  offPolyB: readonly Point3D[],
+  radius: number,
+  arcSegments = 14,
+): CircularFilletResult | null {
+  const hit = findPolylineIntersection(offPolyA, offPolyB);
+  if (!hit) return null;
+  const cx = hit.point.x;
+  const cz = hit.point.z;
+  const tangentA = projectOntoPolyline(polyA, cx, cz);
+  const tangentB = projectOntoPolyline(polyB, cx, cz);
+  if (!tangentA || !tangentB) return null;
+
+  const startAngle = Math.atan2(tangentA.point.z - cz, tangentA.point.x - cx);
+  const endAngle = Math.atan2(tangentB.point.z - cz, tangentB.point.x - cx);
+  let sweep = endAngle - startAngle;
+  while (sweep > Math.PI) sweep -= Math.PI * 2;
+  while (sweep < -Math.PI) sweep += Math.PI * 2;
+
+  const arc: Point3D[] = [];
+  for (let k = 0; k <= arcSegments; k++) {
+    const u = k / arcSegments;
+    const angle = startAngle + sweep * u;
+    const smoothU = u * u * (3 - 2 * u);
+    arc.push({
+      x: cx + Math.cos(angle) * radius,
+      y: tangentA.point.y + (tangentB.point.y - tangentA.point.y) * smoothU,
+      z: cz + Math.sin(angle) * radius,
+    });
+  }
+
+  const combined: Point3D[] = [];
+  const appendUnique = (pt: Point3D): void => {
+    const prev = combined.at(-1);
+    if (prev && Math.hypot(pt.x - prev.x, pt.z - prev.z) < 0.05) return;
+    combined.push(pt);
+  };
+  for (let i = 0; i <= tangentA.index; i++) {
+    const p = polyA[i];
+    if (p) appendUnique(p);
+  }
+  for (const p of arc) appendUnique(p);
+  for (let i = tangentB.index + 1; i < polyB.length; i++) {
+    const p = polyB[i];
+    if (p) appendUnique(p);
+  }
+
+  return { center: { x: cx, z: cz }, tangentA, tangentB, arc, combined };
+}
+
+function pushGuardrailSegment(
+  railGeos: THREE.BufferGeometry[],
+  postMatrices: THREE.Matrix4[],
+  dummy: THREE.Object3D,
+  ax: number,
+  ay: number,
+  az: number,
+  bx: number,
+  by: number,
+  bz: number,
+  forcePost: boolean,
+  postAccum: number,
+  wallColliders?: WallCollider[],
+): number {
+  const railHeight = 0.62;
+  const halfThick = 0.07;
+  const halfHeight = 0.12;
+
+  const dx = bx - ax;
+  const dz = bz - az;
+  const dy = by - ay;
+  const horizLen = Math.hypot(dx, dz);
+  if (horizLen < 0.05) return postAccum;
+
+  wallColliders?.push({
+    ax,
+    ay,
+    az,
+    bx,
+    by,
+    bz,
+    halfThickness: halfThick,
+  });
+
+  const len3D = Math.hypot(horizLen, dy);
+  const yaw = Math.atan2(dx, dz);
+  const pitch = -Math.atan2(dy, horizLen);
+
+  const railGeo = new THREE.BoxGeometry(halfThick * 2, halfHeight * 2, len3D + 0.06);
+  dummy.position.set((ax + bx) * 0.5, (ay + by) * 0.5 + railHeight, (az + bz) * 0.5);
+  dummy.rotation.set(pitch, yaw, 0, 'YXZ');
+  dummy.scale.set(1, 1, 1);
+  dummy.updateMatrix();
+  railGeo.applyMatrix4(dummy.matrix);
+  railGeos.push(railGeo);
+
+  const nextAccum = postAccum + horizLen;
+  if (nextAccum >= 3.8 || forcePost) {
+    dummy.position.set(ax, ay + 0.34, az);
+    dummy.rotation.set(0, yaw, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    postMatrices.push(dummy.matrix.clone());
+    return 0;
+  }
+  return nextAccum;
+}
+
+/** Builds a continuous extruded guardrail rail and collects post matrices along a 3D point polyline. */
+export function addGuardrailAlongPoints(
+  railGeos: THREE.BufferGeometry[],
+  postMatrices: THREE.Matrix4[],
+  points: readonly Point3D[],
+  closed: boolean,
+  wallColliders?: WallCollider[],
+): void {
+  const segCount = closed ? points.length : points.length - 1;
+  const dummy = new THREE.Object3D();
+  let postAccum = 0;
+
+  for (let i = 0; i < segCount; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % points.length];
+    if (!a || !b) continue;
+    postAccum = pushGuardrailSegment(
+      railGeos,
+      postMatrices,
+      dummy,
+      a.x,
+      a.y,
+      a.z,
+      b.x,
+      b.y,
+      b.z,
+      i === 0,
+      postAccum,
+      wallColliders,
+    );
+  }
+
+  if (!closed && points.length >= 2 && postAccum > 1.0) {
+    const prev = points[points.length - 2];
+    const end = points[points.length - 1];
+    if (prev && end) {
+      const yaw = Math.atan2(end.x - prev.x, end.z - prev.z);
+      dummy.position.set(end.x, end.y + 0.34, end.z);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      postMatrices.push(dummy.matrix.clone());
+    }
+  }
+}
+
 /** Builds a continuous extruded guardrail rail and collects post matrices along a spline run. */
 export function addGuardrailAlongSamples(
   railGeos: THREE.BufferGeometry[],
@@ -495,67 +774,43 @@ export function addGuardrailAlongSamples(
   lateralOffset: number | ((s: RoadSample) => number),
   includeSegment: (a: RoadSample, b: RoadSample) => boolean,
   wallColliders?: WallCollider[],
+  clipSegment?: (a: RoadSample, b: RoadSample) => [RoadSample, RoadSample] | null,
 ): void {
   const segCount = closed ? samples.length : samples.length - 1;
   const dummy = new THREE.Object3D();
-  const railHeight = 0.62;
-  const halfThick = 0.07;
-  const halfHeight = 0.12;
   const resolveOffset = typeof lateralOffset === 'function' ? lateralOffset : () => lateralOffset;
   let postAccum = 0;
 
   for (let i = 0; i < segCount; i++) {
-    const a = samples[i];
-    const b = samples[(i + 1) % samples.length];
-    if (!a || !b) continue;
-    if (!includeSegment(a, b)) {
+    const rawA = samples[i];
+    const rawB = samples[(i + 1) % samples.length];
+    if (!rawA || !rawB || !includeSegment(rawA, rawB)) {
       postAccum = 0;
       continue;
     }
+    const clipped = clipSegment ? clipSegment(rawA, rawB) : ([rawA, rawB] as const);
+    if (!clipped) {
+      postAccum = 0;
+      continue;
+    }
+    const [a, b] = clipped;
 
     const offsetA = resolveOffset(a);
     const offsetB = resolveOffset(b);
-    const ax = a.x + -a.tz * offsetA;
-    const az = a.z + a.tx * offsetA;
-    const bx = b.x + -b.tz * offsetB;
-    const bz = b.z + b.tx * offsetB;
-    const dx = bx - ax;
-    const dz = bz - az;
-    const dy = b.y - a.y;
-    const horizLen = Math.hypot(dx, dz);
-    if (horizLen < 0.05) continue;
-
-    wallColliders?.push({
-      ax,
-      ay: a.y,
-      az,
-      bx,
-      by: b.y,
-      bz,
-      halfThickness: halfThick,
-    });
-
-    const len3D = Math.hypot(horizLen, dy);
-    const yaw = Math.atan2(dx, dz);
-    const pitch = -Math.atan2(dy, horizLen);
-
-    const railGeo = new THREE.BoxGeometry(halfThick * 2, halfHeight * 2, len3D + 0.06);
-    dummy.position.set((ax + bx) * 0.5, (a.y + b.y) * 0.5 + railHeight, (az + bz) * 0.5);
-    dummy.rotation.set(pitch, yaw, 0, 'YXZ');
-    dummy.scale.set(1, 1, 1);
-    dummy.updateMatrix();
-    railGeo.applyMatrix4(dummy.matrix);
-    railGeos.push(railGeo);
-
-    postAccum += horizLen;
-    if (postAccum >= 3.8 || i === 0) {
-      postAccum = 0;
-      dummy.position.set(ax, a.y + 0.34, az);
-      dummy.rotation.set(0, yaw, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      postMatrices.push(dummy.matrix.clone());
-    }
+    postAccum = pushGuardrailSegment(
+      railGeos,
+      postMatrices,
+      dummy,
+      a.x + -a.tz * offsetA,
+      a.y,
+      a.z + a.tx * offsetA,
+      b.x + -b.tz * offsetB,
+      b.y,
+      b.z + b.tx * offsetB,
+      i === 0,
+      postAccum,
+      wallColliders,
+    );
   }
 }
 

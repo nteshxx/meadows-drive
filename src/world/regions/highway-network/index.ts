@@ -14,11 +14,13 @@ import {
 } from '../../shared/roadBuilder';
 import {
   BANK_DRIVEWAY_SAMPLES,
-  CURB_WIDTH,
   DELTA_SNOW_LINK_SAMPLES,
-  DESERT_HIGHWAY_SAMPLES,
   EAST_CONNECTOR_SAMPLES,
   EAST_LAKE_CONNECTOR_SAMPLES,
+  EAST_TRUMPET_NE_RAMP_SAMPLES,
+  EAST_TRUMPET_RAMP_HALF_WIDTH,
+  EAST_TRUMPET_SE_RAMP_SAMPLES,
+  HIGHWAY_4L_SAMPLES,
   LAKEFRONT_LOOP_SAMPLES,
   MEADOWS_LOOP_SAMPLES,
   ROAD_BASE_Y,
@@ -79,6 +81,23 @@ export const highwayNetworkRegion: RegionDefinition = {
 
     // 2-Lane Connector Roads (curbs & dashes clipped cleanly at loop and roundabout junctions)
     const roadEdgeDistSq = (ROAD_HALF_WIDTH + 0.25) ** 2;
+    const trumpetRampHW = EAST_TRUMPET_RAMP_HALF_WIDTH;
+    const trimmedTrumpetNE = trimBranchSamples(
+      EAST_TRUMPET_NE_RAMP_SAMPLES,
+      trumpetRampHW,
+      HIGHWAY_4L_SAMPLES,
+      EAST_LAKE_CONNECTOR_SAMPLES,
+      1.5,
+      1.4,
+    );
+    const trimmedTrumpetSE = trimBranchSamples(
+      EAST_TRUMPET_SE_RAMP_SAMPLES,
+      trumpetRampHW,
+      HIGHWAY_4L_SAMPLES,
+      EAST_LAKE_CONNECTOR_SAMPLES,
+      1.5,
+      1.4,
+    );
 
     const connectorGroups: {
       samples: readonly RoadSample[];
@@ -100,20 +119,21 @@ export const highwayNetworkRegion: RegionDefinition = {
         samples: EAST_CONNECTOR_SAMPLES,
         yOffset: 0.028,
         insideJunction: (x, z) =>
-          x < 68.5 ||
-          minDistSqToSamples(DESERT_HIGHWAY_SAMPLES, x, z) < roadEdgeDistSq ||
-          minDistSqToSamples(MEADOWS_LOOP_SAMPLES, x, z) < roadEdgeDistSq,
+          x < 68.5 || minDistSqToSamples(MEADOWS_LOOP_SAMPLES, x, z) < roadEdgeDistSq,
         targetSamples: MEADOWS_LOOP_SAMPLES,
-        clipCurbsAt: [{ samples: DESERT_HIGHWAY_SAMPLES, hw: ROAD_HALF_WIDTH + CURB_WIDTH }],
       },
       {
         samples: EAST_LAKE_CONNECTOR_SAMPLES,
         yOffset: 0.028,
         insideJunction: (x, z) =>
-          minDistSqToSamples(DESERT_HIGHWAY_SAMPLES, x, z) < roadEdgeDistSq ||
-          minDistSqToSamples(LAKEFRONT_LOOP_SAMPLES, x, z) < roadEdgeDistSq,
+          minDistSqToSamples(LAKEFRONT_LOOP_SAMPLES, x, z) < roadEdgeDistSq ||
+          minDistSqToSamples(trimmedTrumpetNE, x, z) < (trumpetRampHW + 0.5) ** 2 ||
+          minDistSqToSamples(trimmedTrumpetSE, x, z) < (trumpetRampHW + 0.5) ** 2,
         targetSamples: LAKEFRONT_LOOP_SAMPLES,
-        clipCurbsAt: [{ samples: DESERT_HIGHWAY_SAMPLES, hw: ROAD_HALF_WIDTH + CURB_WIDTH }],
+        clipCurbsAt: [
+          { samples: trimmedTrumpetNE, hw: trumpetRampHW },
+          { samples: trimmedTrumpetSE, hw: trumpetRampHW },
+        ],
         trimEnd: LAKEFRONT_LOOP_SAMPLES,
         conformParents: [
           {
