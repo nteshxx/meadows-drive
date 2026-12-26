@@ -834,26 +834,30 @@ kbd {
 
 .hud-minimap {
   position: relative;
-  padding: 0.44rem;
+  padding: 0.3rem;
   border-radius: 999px;
   border-color: rgba(255, 255, 255, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 10px 28px rgba(7, 14, 19, 0.44);
 }
 
 .minimap-north {
   position: absolute;
-  top: -0.34rem;
+  top: -0.42rem;
   left: 50%;
   transform: translateX(-50%);
-  padding: 0.02rem 0.34rem;
+  padding: 0.04rem 0.38rem;
   border-radius: 999px;
-  background: rgba(14, 24, 30, 0.94);
-  border: 1px solid rgba(245, 185, 66, 0.62);
+  background: rgba(12, 20, 26, 0.96);
+  border: 1px solid rgba(245, 185, 66, 0.65);
   color: var(--accent-gold);
   font-size: 0.56rem;
   font-weight: 800;
   line-height: 1.2;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.06em;
   pointer-events: none;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
 }
 
 .minimap-canvas {

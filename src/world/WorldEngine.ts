@@ -150,10 +150,10 @@ const REGION_TELEPORT_TARGETS: Record<RegionId, { x: number; z: number; heading:
   mountains: { x: 36, z: -212, heading: -Math.PI * 0.5 },
   'pine-forest': { x: -48, z: -216, heading: Math.atan2(20, 12) },
   lake: { x: 284, z: 54, heading: 0 },
-  snow: { x: -168, z: 0, heading: 0 },
-  desert: { x: 186, z: 258, heading: -Math.PI * 0.5 },
-  delta: { x: -160, z: 276, heading: Math.PI * 0.5 },
-  canyon: { x: -186, z: -304, heading: Math.PI * 0.5 },
+  snow: { x: -195, z: -36.5, heading: Math.atan2(16.5, 13.5) },
+  desert: { x: 194, z: 254.6, heading: Math.atan2(-13, -7.5) },
+  delta: { x: -160, z: 276, heading: Math.atan2(0.84, -0.54) },
+  canyon: { x: -288, z: -306, heading: Math.atan2(12, -3.5) },
   circuit: { x: 240, z: -118, heading: -Math.PI * 0.5 },
   city: { x: -116, z: 166, heading: 0 },
 };
@@ -1422,7 +1422,7 @@ export class WorldEngine {
     );
     this.sound.update(
       this.carState.speed,
-      this.driveInput.forward || this.driveInput.backward,
+      this.carState.throttleLevel,
       this.carState.isBraking,
       this.carState.surface,
       dt,
@@ -1440,6 +1440,8 @@ export class WorldEngine {
       this.carProfile.maxSpeedKmh,
       this.carState.rpmRatio,
       this.carState.isShifting,
+      this.carState.brakePressure,
+      this.carState.isDownshifting,
     );
 
     // Gently recenter mouse-look behind the car after driving without dragging

@@ -90,6 +90,9 @@ export interface CarState {
   gear: GearLabel;
   rpmRatio: number; // 0..1 normalized engine RPM within active gear
   isShifting: boolean;
+  isDownshifting: boolean;
+  throttleLevel: number; // 0..1 smoothed drive pedal input
+  brakePressure: number; // 0..1 smoothed brake bite pressure
   driftIntensity: number; // 0..1 lateral slip intensity
   steerAngle: number;
   wheelSpin: number;
@@ -211,6 +214,8 @@ export interface CarProfile {
   gripMul: Partial<Record<SurfaceType, number>>;
   /** Global accel multiplier on launch/cruise constants. */
   accelMul: number;
+  /** Braking deceleration multiplier (baseline = 1). */
+  brakeMul: number;
   /** Reverse speed multiplier (fraction of baseline 14 m/s). */
   reverseMul: number;
   /** Steering rate multiplier. */

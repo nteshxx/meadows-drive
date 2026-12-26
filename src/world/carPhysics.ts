@@ -9,11 +9,16 @@ import type {
 import { BASELINE_PROFILE } from './carProfiles';
 import {
   ALL_ROAD_SPECS,
+  CIRCUIT_START_LINE,
   getDriveableSurfaceHeight,
   getTerrainHeight,
+  HIGHWAY_4L_HALF_WIDTH,
   MOUNTAIN_OVERLOOK,
   PLAYABLE_RADIUS,
   ROAD_HALF_WIDTH,
+  SNOW_TUNNEL_END_Z,
+  SNOW_TUNNEL_START_Z,
+  SNOW_TUNNEL_X,
   TUNNEL_CEILING_CLEARANCE,
   TUNNEL_FLOOR_Y,
   TUNNEL_PORTAL_HALF_X,
@@ -104,66 +109,157 @@ function getWallGrid(walls: readonly WallCollider[]): WallGrid {
 
 interface RoadSpawnPoint {
   x: number;
+  y: number;
   z: number;
   heading: number;
 }
 
-const SPAWN_ROAD_POOLS: RoadSpawnPoint[][] = ALL_ROAD_SPECS.filter(
-  (spec) =>
-    !spec.isTunnel &&
-    spec.id !== 'turtle-crossing' &&
-    spec.id !== 'desert-pier-sandbar' &&
-    spec.id !== 'lake-wooden-pier' &&
-    spec.id !== 'desert-pyramid-ramp' &&
-    spec.id !== 'circuit-pit',
-)
-  .map((spec) => {
-    const pts: RoadSpawnPoint[] = [];
-    for (let i = 0; i < spec.samples.length; i++) {
-      const s = spec.samples[i];
-      if (!s || s.isBridge) continue;
-      if (!spec.closed && (i < 3 || i > spec.samples.length - 4)) continue;
-      if (Math.abs(s.z - TUNNEL_Z) < 7 && Math.abs(s.x) < TUNNEL_PORTAL_HALF_X + 6) continue;
-      if (Math.hypot(s.x - MOUNTAIN_OVERLOOK.x, s.z - MOUNTAIN_OVERLOOK.z) < 11) continue;
+const EXCLUDED_SPAWN_ROAD_IDS = new Set([
+  'turtle-crossing',
+  'desert-pier-sandbar',
+  'lake-wooden-pier',
+  'desert-pyramid-ramp',
+  'desert-pyramid-link',
+  'circuit-pit',
+  'stadium-driveway',
+  'bank-driveway',
+  'city-museum-driveway',
+  'east-trumpet-ne-ramp',
+  'east-trumpet-se-ramp',
+  'snow-interchange-sw-ramp',
+  'snow-interchange-ne-ramp',
+  'east-connector',
+  'east-lake-connector',
+  'circuit-south-link',
+  'city-south-link',
+  'city-museum-west-link',
+]);
+
+function isNearOtherRoadAtSameLevel(
+  x: number,
+  y: number,
+  z: number,
+  selfId: string,
+  selfHalfWidth: number,
+): boolean {
+  for (const other of ALL_ROAD_SPECS) {
+    if (other.id === selfId) continue;
+    const minClearSq = (selfHalfWidth + other.halfWidth + 4.5) ** 2;
+    for (const s of other.samples) {
+      if (Math.abs(s.y - y) > 2.2) continue;
+      if ((s.x - x) ** 2 + (s.z - z) ** 2 < minClearSq) return true;
+    }
+  }
+  return false;
+}
+
+const ALL_SPAWN_POINTS: RoadSpawnPoint[] = ALL_ROAD_SPECS.filter(
+  (spec) => !spec.isTunnel && !EXCLUDED_SPAWN_ROAD_IDS.has(spec.id),
+).flatMap((spec) => {
+  const pts: RoadSpawnPoint[] = [];
+  const isDivided4L = (s: { x: number; z: number }) =>
+    (spec.id === 'highway-4l' && s.z <= 195) ||
+    (spec.id === 'colossal-hill-road' && s.x > -235);
+  let distSinceLast = Infinity;
+  let prevSample = spec.samples[0];
+
+  for (let i = 0; i < spec.samples.length; i++) {
+    const s = spec.samples[i];
+    if (!s) continue;
+    if (prevSample) {
+      distSinceLast += Math.hypot(s.x - prevSample.x, s.z - prevSample.z);
+    }
+    prevSample = s;
+
+    const prev = spec.samples[i - 1];
+    const next = spec.samples[i + 1];
+    if (s.isBridge || prev?.isBridge || next?.isBridge) continue;
+    if (!spec.closed && (i < 4 || i > spec.samples.length - 5)) continue;
+
+    // Skip Hill Tunnel & Snow Mountain Tunnel bores and portal aprons
+    if (Math.abs(s.z - TUNNEL_Z) < 9 && Math.abs(s.x) < TUNNEL_PORTAL_HALF_X + 9) continue;
+    if (
+      Math.abs(s.x - SNOW_TUNNEL_X) < 12 &&
+      s.z >= SNOW_TUNNEL_START_Z - 10 &&
+      s.z <= SNOW_TUNNEL_END_Z + 10
+    ) {
+      continue;
+    }
+
+    // Skip Mountain Overlook loop, Circuit Start/Finish gantry, and Highway gantries
+    if (Math.hypot(s.x - MOUNTAIN_OVERLOOK.x, s.z - MOUNTAIN_OVERLOOK.z) < 12) continue;
+    if (Math.hypot(s.x - CIRCUIT_START_LINE.x, s.z - CIRCUIT_START_LINE.z) < 12) continue;
+    if (spec.id === 'highway-4l' && (Math.abs(s.z + 124) < 8 || Math.abs(s.z - 124) < 8)) {
+      continue;
+    }
+
+    // Skip junctions/intersections with other roads at the same elevation
+    const hw = spec.getHalfWidth ? spec.getHalfWidth(s) : spec.halfWidth;
+    if (isNearOtherRoadAtSameLevel(s.x, s.y, s.z, spec.id, hw)) continue;
+
+    // Space candidates evenly (~14 m apart) so dense splines don't cluster
+    if (distSinceLast < 14) continue;
+    distSinceLast = 0;
+
+    if (isDivided4L(s)) {
+      // Alternate carriageways in the right-hand lane, clear of the center Jersey median
+      const dir = pts.length % 2 === 0 ? 1 : -1;
+      const tx = dir * s.tx;
+      const tz = dir * s.tz;
+      const laneOffset = Math.min(3.85, HIGHWAY_4L_HALF_WIDTH * 0.5);
+      pts.push({
+        x: s.x + -tz * laneOffset,
+        y: s.y,
+        z: s.z + tx * laneOffset,
+        heading: Math.atan2(-tx, -tz),
+      });
+    } else {
       pts.push({
         x: s.x,
+        y: s.y,
         z: s.z,
         heading: Math.atan2(-s.tx, -s.tz),
       });
     }
-    return pts;
-  })
-  .filter((pool) => pool.length > 0);
+  }
+  return pts;
+});
 
 function pickRandomRoadSpawn(): RoadSpawnPoint {
-  const pool = SPAWN_ROAD_POOLS[Math.floor(Math.random() * SPAWN_ROAD_POOLS.length)];
-  const pt = pool ? pool[Math.floor(Math.random() * pool.length)] : undefined;
-  return pt ?? { x: 55.43, z: 32, heading: -Math.PI / 6 };
+  const pt = ALL_SPAWN_POINTS[Math.floor(Math.random() * ALL_SPAWN_POINTS.length)];
+  return pt ?? { x: 55.43, y: 0.08, z: 32, heading: -Math.PI / 6 };
 }
 
-/** Picks a random spawn point biased toward pools near (refX, refZ). */
+/** Picks the nearest clean road spawn point to (refX, refZ), falling back to the closest road overall. */
 function pickRegionWeightedSpawn(refX: number, refZ: number): RoadSpawnPoint {
-  const nearPools: RoadSpawnPoint[] = [];
-  for (const pool of SPAWN_ROAD_POOLS) {
-    for (const pt of pool) {
-      if (Math.hypot(pt.x - refX, pt.z - refZ) < 90) nearPools.push(pt);
+  if (ALL_SPAWN_POINTS.length === 0) return pickRandomRoadSpawn();
+
+  const closePoints: RoadSpawnPoint[] = [];
+  let closest = ALL_SPAWN_POINTS[0];
+  let closestDistSq = Infinity;
+
+  for (const pt of ALL_SPAWN_POINTS) {
+    const dSq = (pt.x - refX) ** 2 + (pt.z - refZ) ** 2;
+    if (dSq < closestDistSq) {
+      closestDistSq = dSq;
+      closest = pt;
+    }
+    if (dSq < 42 * 42) {
+      closePoints.push(pt);
     }
   }
-  if (nearPools.length === 0) return pickRandomRoadSpawn();
-  return (
-    nearPools[Math.floor(Math.random() * nearPools.length)] ?? {
-      x: 55.43,
-      z: 32,
-      heading: -Math.PI / 6,
-    }
-  );
+
+  if (closePoints.length > 0) {
+    return closePoints[Math.floor(Math.random() * closePoints.length)] ?? closest ?? pickRandomRoadSpawn();
+  }
+  return closest ?? pickRandomRoadSpawn();
 }
 
 export function createInitialCarState(preferRegion?: { x: number; z: number }): CarState {
   const spawn = preferRegion
     ? pickRegionWeightedSpawn(preferRegion.x, preferRegion.z)
     : pickRandomRoadSpawn();
-  const surfaceInfo = getDriveableSurfaceHeight(spawn.x, spawn.z);
+  const surfaceInfo = getDriveableSurfaceHeight(spawn.x, spawn.z, spawn.y);
   return {
     x: spawn.x,
     y: surfaceInfo.y,
@@ -177,6 +273,9 @@ export function createInitialCarState(preferRegion?: { x: number; z: number }): 
     gear: 'N',
     rpmRatio: 0.18,
     isShifting: false,
+    isDownshifting: false,
+    throttleLevel: 0,
+    brakePressure: 0,
     driftIntensity: 0,
     steerAngle: 0,
     wheelSpin: 0,
@@ -214,6 +313,8 @@ interface SurfaceFeelState {
 
 const surfaceFeelCache = new WeakMap<CarState, SurfaceFeelState>();
 const shiftTimerCache = new WeakMap<CarState, number>();
+const downshiftTimerCache = new WeakMap<CarState, number>();
+const reverseHoldCache = new WeakMap<CarState, number>();
 
 function computeRpmTorqueMultiplier(engine: CarProfile['engine'], rpmRatio: number): number {
   const band = Math.max(0, Math.min(1, (rpmRatio - 0.22) / 0.76));
@@ -255,10 +356,10 @@ export function stepCarPhysics(
 
   const maxForwardSpeed = (MAX_FORWARD_SPEED_MPS * profile.maxSpeedKmh) / MAX_SPEED_KMH;
   const maxReverseSpeed = 14 * profile.reverseMul;
-  const baseDriveAccel = 8.4 * profile.accelMul * MASS_INERTIA_INV;
-  const reverseAccel = 6 * profile.accelMul * MASS_INERTIA_INV;
-  const brakeDecel = 78 * MASS_INERTIA_INV;
-  const coastDrag = 8.5 * MASS_INERTIA_INV;
+  const baseDriveAccel = 8.8 * profile.accelMul * MASS_INERTIA_INV;
+  const reverseAccel = 6.2 * profile.accelMul * MASS_INERTIA_INV;
+  const brakeDecel = 31 * profile.brakeMul * MASS_INERTIA_INV;
+  const coastDrag = 6.4 * MASS_INERTIA_INV;
 
   const throttle = (input.forward ? 1 : 0) - (input.backward ? 1 : 0);
   const keyboardSteer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
@@ -281,7 +382,38 @@ export function stepCarPhysics(
   const totalSpeed = Math.hypot(state.vx, state.vz);
   const speedNorm = Math.min(1, totalSpeed / 7.5);
 
-  // Automatic gearbox state, upshift clutch-cut timer, and per-gear RPM
+  // Brief reverse lockout hold when braking to a stop from forward motion
+  let reverseHold = reverseHoldCache.get(state) ?? 0;
+  if (throttle < 0 && !input.brake) {
+    if (forwardSpeed > 0.35) {
+      reverseHold = 0.18;
+    } else if (reverseHold > 0) {
+      reverseHold = Math.max(0, reverseHold - clampedDt);
+    }
+  } else {
+    reverseHold = 0;
+  }
+  reverseHoldCache.set(state, reverseHold);
+
+  const isBrakingIntent =
+    input.brake ||
+    (throttle < 0 && forwardSpeed > 0.35) ||
+    (throttle > 0 && forwardSpeed < -0.35) ||
+    (throttle < 0 && reverseHold > 0);
+  const isDriveIntent = !isBrakingIntent && throttle !== 0;
+  const isLaunchRev = state.grounded && input.brake && throttle > 0 && Math.abs(forwardSpeed) < 0.8;
+
+  const targetThrottleLevel = isDriveIntent || isLaunchRev ? 1 : 0;
+  const throttleRate = isDriveIntent || isLaunchRev ? (profile.engine === 'gravel' ? 11 : 14) : 18;
+  state.throttleLevel +=
+    (targetThrottleLevel - state.throttleLevel) * Math.min(1, 1 - Math.exp(-throttleRate * clampedDt));
+
+  const targetBrakePressure = isBrakingIntent ? 1 : 0;
+  const brakeRate = isBrakingIntent ? 13 : 16;
+  state.brakePressure +=
+    (targetBrakePressure - state.brakePressure) * Math.min(1, 1 - Math.exp(-brakeRate * clampedDt));
+
+  // Automatic gearbox state, upshift clutch-cut timer, downshift rev-match blip, and per-gear RPM
   const upshifts =
     profile.gearUpshiftNorms.length > 0
       ? profile.gearUpshiftNorms
@@ -290,15 +422,27 @@ export function stepCarPhysics(
   const prevGear = state.gear;
   let gearIdx = 0;
   let shiftTimer = Math.max(0, (shiftTimerCache.get(state) ?? 0) - clampedDt);
+  let downshiftTimer = Math.max(0, (downshiftTimerCache.get(state) ?? 0) - clampedDt);
 
-  if (forwardSpeed < -0.4 || (Math.abs(forwardSpeed) <= 0.4 && throttle < 0 && !input.brake)) {
+  if (isLaunchRev) {
+    state.gear = '1';
+    shiftTimer = 0;
+    downshiftTimer = 0;
+    const launchTargetRpm = 0.22 + 0.62 * state.throttleLevel;
+    state.rpmRatio += (launchTargetRpm - state.rpmRatio) * Math.min(1, clampedDt * 12);
+  } else if (
+    forwardSpeed < -0.35 ||
+    (Math.abs(forwardSpeed) <= 0.35 && throttle < 0 && !input.brake && reverseHold <= 0)
+  ) {
     state.gear = 'R';
     shiftTimer = 0;
+    downshiftTimer = 0;
     const revNorm = Math.min(1, Math.abs(forwardSpeed) / Math.max(1, maxReverseSpeed));
     state.rpmRatio = 0.22 + revNorm * 0.73;
-  } else if (Math.abs(forwardSpeed) < 0.4 && throttle <= 0) {
+  } else if (Math.abs(forwardSpeed) <= 0.35 && (throttle <= 0 || isBrakingIntent)) {
     state.gear = 'N';
     shiftTimer = 0;
+    downshiftTimer = 0;
     state.rpmRatio = 0.18;
   } else {
     gearIdx =
@@ -314,13 +458,21 @@ export function stepCarPhysics(
     state.gear = String(gearIdx + 1) as GearLabel;
     if (
       state.grounded &&
-      throttle > 0 &&
-      !input.brake &&
       prevGear !== 'N' &&
       prevGear !== 'R' &&
-      Number(state.gear) > Number(prevGear)
+      Number(state.gear) > Number(prevGear) &&
+      throttle > 0 &&
+      !input.brake
     ) {
       shiftTimer = profile.shiftTimeSec;
+      downshiftTimer = 0;
+    } else if (
+      state.grounded &&
+      prevGear !== 'N' &&
+      prevGear !== 'R' &&
+      Number(state.gear) < Number(prevGear)
+    ) {
+      downshiftTimer = 0.18;
     }
     const bandLow = gearIdx === 0 ? 0 : (upshifts[gearIdx - 1] ?? 0) * 0.72;
     const bandHigh = upshifts[gearIdx] ?? 1;
@@ -328,14 +480,20 @@ export function stepCarPhysics(
       0,
       Math.min(1, (forwardNorm - bandLow) / Math.max(0.05, bandHigh - bandLow)),
     );
-    state.rpmRatio = 0.22 + bandProgress * 0.76;
+    const downshiftBlip = downshiftTimer > 0 ? 0.16 * (downshiftTimer / 0.18) : 0;
+    state.rpmRatio = Math.min(0.98, 0.22 + bandProgress * 0.76 + downshiftBlip);
   }
 
   if (!state.grounded || throttle <= 0 || input.brake) {
     shiftTimer = 0;
   }
+  if (!state.grounded) {
+    downshiftTimer = 0;
+  }
   shiftTimerCache.set(state, shiftTimer);
+  downshiftTimerCache.set(state, downshiftTimer);
   state.isShifting = shiftTimer > 0;
+  state.isDownshifting = downshiftTimer > 0;
 
   const isHandbrakeDrift =
     state.grounded && input.brake && totalSpeed > 4.5 && Math.abs(steerInput) > 0.05;
@@ -347,45 +505,61 @@ export function stepCarPhysics(
   let braking = false;
   let activeGearPull = 1;
   if (state.grounded) {
+    const brakeSurfaceScale = 0.62 + 0.38 * Math.min(1.15, surfaceFeel.grip);
+    const activeBrakeDecel = brakeDecel * brakeSurfaceScale * (0.32 + 0.68 * state.brakePressure);
+
     if (input.brake) {
       braking = true;
       if (isHandbrakeDrift) {
         // Handbrake drift scrubs speed gently while kicking the tail out
-        const driftScrub = (throttle > 0 ? 9.5 : 16) * (1 - profile.driftKeep) * MASS_INERTIA_INV;
+        const driftScrub = (throttle > 0 ? 8.5 : 14.5) * (1 - profile.driftKeep) * MASS_INERTIA_INV;
         forwardSpeed = approachZero(forwardSpeed, driftScrub * clampedDt);
       } else {
-        forwardSpeed = approachZero(forwardSpeed, brakeDecel * 1.35 * clampedDt);
+        forwardSpeed = approachZero(forwardSpeed, activeBrakeDecel * 1.15 * clampedDt);
       }
     } else if (throttle > 0) {
-      if (forwardSpeed < -0.5) {
+      if (forwardSpeed < -0.35) {
         braking = true;
-        forwardSpeed += brakeDecel * clampedDt;
+        forwardSpeed = Math.min(0, forwardSpeed + activeBrakeDecel * clampedDt);
       } else if (state.isShifting) {
-        // Momentum loss while clutch is disengaged during an upshift
-        const shiftDecel = 3 * (coastDrag * 0.75 + Math.abs(forwardSpeed) * 0.24) * clampedDt;
-        const minShiftFloor =
-          gearIdx > 0 ? (upshifts[gearIdx - 1] ?? 0) * 0.78 * maxForwardSpeed : 0;
-        forwardSpeed = Math.max(minShiftFloor, approachZero(forwardSpeed, shiftDecel));
-        activeGearPull = -0.45;
+        // Brief clutch-cut without artificial reverse lurch
+        forwardSpeed = approachZero(forwardSpeed, coastDrag * 0.45 * clampedDt);
+        activeGearPull = 0;
       } else {
         const gearProgress = gearIdx / Math.max(1, upshifts.length - 1);
         const gearPull =
           profile.lowGearPull - gearProgress * (profile.lowGearPull - profile.topGearPull);
         const rpmCurve = computeRpmTorqueMultiplier(profile.engine, state.rpmRatio);
         const topFade = forwardNorm > 0.93 ? Math.max(0.22, 1 - (forwardNorm - 0.93) / 0.085) : 1;
-        const currentAccel = baseDriveAccel * gearPull * rpmCurve * topFade;
+        const launchTraction =
+          gearIdx === 0
+            ? Math.min(1.06, 0.72 + 0.28 * surfaceFeel.grip)
+            : Math.min(1.04, 0.85 + 0.15 * surfaceFeel.grip);
+        const pedalScale = 0.25 + 0.75 * state.throttleLevel;
+        const currentAccel = baseDriveAccel * gearPull * rpmCurve * topFade * launchTraction * pedalScale;
         activeGearPull = gearPull;
         forwardSpeed = Math.min(maxForwardSpeed, forwardSpeed + currentAccel * clampedDt);
       }
     } else if (throttle < 0) {
-      if (forwardSpeed > 0.5) {
+      if (forwardSpeed > 0.35) {
         braking = true;
-        forwardSpeed -= brakeDecel * clampedDt;
+        forwardSpeed = Math.max(0, forwardSpeed - activeBrakeDecel * clampedDt);
+      } else if (reverseHold > 0) {
+        braking = true;
+        forwardSpeed = 0;
       } else {
-        forwardSpeed = Math.max(-maxReverseSpeed, forwardSpeed - reverseAccel * clampedDt);
+        forwardSpeed = Math.max(
+          -maxReverseSpeed,
+          forwardSpeed - reverseAccel * (0.3 + 0.7 * state.throttleLevel) * clampedDt,
+        );
       }
     } else {
       forwardSpeed = approachZero(forwardSpeed, coastDrag * clampedDt);
+    }
+
+    // Subtle longitudinal slope gravity when rolling (parked cars stay planted)
+    if (!braking && !(Math.abs(forwardSpeed) < 0.35 && throttle === 0)) {
+      forwardSpeed += -GRAVITY * Math.sin(state.pitch) * 0.42 * clampedDt;
     }
 
     // Off-road surface drag (smoothed across road-to-offroad borders, scaled inversely with mass inertia)
@@ -410,11 +584,19 @@ export function stepCarPhysics(
       ? profile.aeroGripBonus
       : 1;
 
-  // Steering yaw rate scales with speed, smoothed surface grip, and handbrake drift boost
+  // Steering yaw rate scales with speed, smoothed surface grip, trail braking, and handbrake drift boost
   if (state.grounded) {
     const steerDir = forwardSpeed >= -0.2 ? 1 : -1;
     const grip = surfaceFeel.grip;
-    const yawBoost = isHandbrakeDrift ? 1.42 * profile.driftYawMul : isPowersliding ? 1.14 : 1;
+    const isTrailBraking =
+      braking && !isHandbrakeDrift && state.brakePressure > 0.2 && Math.abs(steerInput) > 0.05 && totalSpeed > 5;
+    const yawBoost = isHandbrakeDrift
+      ? 1.42 * profile.driftYawMul
+      : isPowersliding
+        ? 1.14
+        : isTrailBraking
+          ? 1.12
+          : 1;
     const turnRate = 2.35 * grip * yawBoost * profile.steerMul * MASS_INERTIA_INV ** 0.65;
     state.heading += state.steerAngle * turnRate * speedNorm * steerDir * clampedDt;
   }
@@ -785,11 +967,18 @@ export function stepCarPhysics(
   }
 
   // Weight transfer squat/dive & cornering/drift body roll scaled by car mass & gear torque
-  const squatScale = throttle > 0 ? Math.max(-0.5, Math.min(1.28, activeGearPull)) : 1;
+  const squatScale = throttle > 0 ? Math.max(0, Math.min(1.28, activeGearPull)) : 1;
+  const pitchForce = braking
+    ? -0.052 * state.brakePressure
+    : throttle > 0
+      ? state.throttleLevel * 0.026 * squatScale
+      : throttle < 0
+        ? -state.throttleLevel * 0.02
+        : 0;
   const targetBodyPitch = state.grounded
-    ? (braking ? -0.045 : throttle * 0.025 * squatScale) *
+    ? pitchForce *
       CAR_WEIGHT_MULTIPLIER *
-      (Math.abs(state.speed) > 0.5 || throttle !== 0 ? 1 : 0)
+      (Math.abs(state.speed) > 0.5 || throttle !== 0 || braking ? 1 : 0)
     : 0;
   const driftRoll = state.grounded
     ? Math.max(-0.14, Math.min(0.14, finalLateral * 0.0085 * CAR_WEIGHT_MULTIPLIER))
